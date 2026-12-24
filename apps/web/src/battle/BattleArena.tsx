@@ -5,9 +5,10 @@ import {
   OFFICIAL_REGISTRY,
   type WsSignal,
 } from "@s4sa-field/shared";
-import { ArrowLeft, Menu, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Menu, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CardCost } from "../cards/GameCard";
+import { compareInHand } from "../cards/gist";
 import { HandCard } from "../cards/HandCard";
 import { CelestialChart, SceneArt } from "../components/emblems";
 import { Button, INPUT_CLASS, Notice, Segmented } from "../components/ui";
@@ -344,8 +345,7 @@ export function BattleArena({
       const nth = myHandIds.slice(0, index).filter((id) => id === cardId).length;
       return [{ key: `${cardId}#${nth}`, card, index, check }];
     })
-    // いま使えるカードを左に寄せる
-    .sort((a, b) => Number(b.check.playable) - Number(a.check.playable));
+    .sort((a, b) => compareInHand(a.card, b.card));
   const handUsable = handSlots.some((slot) => slot.check.playable);
   const selectedDefenseCard = handSlots.find((slot) => slot.index === selectedDefenseIndex)?.card;
   const winnerPlayer = view.winnerId ? view.players.find((p) => p.id === view.winnerId) : null;
@@ -361,7 +361,7 @@ export function BattleArena({
     const event = [...events].reverse().find((ev) => ev.type === "action.declared" && ev.cardId);
     if (!event?.cardId) return null;
     const card = view.knownCards[event.cardId] ?? OFFICIAL_REGISTRY.cards[event.cardId];
-    return card ? { seq: event.seq, card } : null;
+    return card ? { seq: event.seq, card, from: event.actorId, to: event.targetId } : null;
   }, [events, view.knownCards]);
   // その攻撃を受けたカード。攻撃カードの隣に置く
   const guardCard = useMemo(() => {
@@ -414,6 +414,23 @@ export function BattleArena({
             key: "wait",
             title: isFinished ? "決着" : `${waitingPlayer?.name ?? "相手"}が考えています…`,
           };
+  // だれからだれへの一手か。自分のための札では出さない
+  const route = playing
+    ? { from: lastPlayed?.from, to: lastPlayed?.to }
+    : isMyDefenseTurn
+      ? { from: incomingAttacker?.id, to: selfPlayer?.id }
+      : isMyActionTurn && selectedCard
+        ? { from: selfPlayer?.id, to: effectiveTargetId }
+        : {};
+  const hitsAll =
+    view.players.length > 2 &&
+    stage.card?.targetScope === "aoe" &&
+    route.from !== undefined &&
+    !isMyDefenseTurn;
+  const callName = (id: string) =>
+    id === selfPlayer?.id
+      ? "あなた"
+      : (view.players.find((p) => p.id === id && p.name !== selfPlayer?.name)?.name ?? "相手");
   const spendCard = isMyDefenseTurn ? selectedDefenseCard : selectedCard;
   const needsTargetChoice =
     selectedCard?.targetScope === "single" && (selectedCardValidTargets?.length ?? 0) > 1;
@@ -569,6 +586,13 @@ export function BattleArena({
             </div>
           ) : null}
           <div className={`max-w-xs ${stage.card ? "" : "text-center"}`} aria-live="polite">
+            {route.from && (hitsAll || (route.to && route.from !== route.to)) ? (
+              <p className="mb-2 flex items-center gap-2 text-sm text-vellum-soft">
+                <span className="truncate">{callName(route.from)}</span>
+                <ArrowRight aria-label="から" className="h-4 w-4 shrink-0 text-[#ff9b7a]" />
+                <span className="truncate">{hitsAll ? "敵全員" : callName(route.to ?? "")}</span>
+              </p>
+            ) : null}
             <p className="font-serif text-xl leading-snug font-medium text-balance sm:text-3xl">
               {stage.title}
             </p>
@@ -696,12 +720,16 @@ export function BattleArena({
             </div>
           ) : null}
 
-          <ul className="-mx-3 flex gap-2 overflow-x-auto px-3 pt-3.5 pb-2 sm:mx-auto sm:w-fit sm:max-w-full">
+          <ul className="flex flex-wrap justify-center gap-1.5 pt-1.5 pb-2 sm:flex-nowrap sm:gap-2 sm:pt-3.5">
             {handSlots.map(({ key, card, index, check }) => {
               const toggle = (prev: number | null) => (prev === index ? null : index);
               return (
-                <li key={key} className="w-26 shrink-0 sm:w-28">
+                <li
+                  key={key}
+                  className="w-[calc((100%-1.5rem)/5)] sm:w-auto sm:min-w-0 sm:max-w-28 sm:flex-1"
+                >
                   <HandCard
+                    small
                     card={card}
                     selected={
                       (isMyDefenseTurn ? selectedDefenseIndex : selectedCardIndex) === index

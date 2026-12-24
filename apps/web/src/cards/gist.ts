@@ -66,3 +66,22 @@ export function cardGist(
   if (typeof status?.statusId === "string") return { label: getStatusMeta(status.statusId).label };
   return { label: CATEGORY_LABELS[card.category] };
 }
+
+const HAND_GROUPS = ["攻撃", "即死", "防御", "無効", "反射"];
+
+/**
+ * 手札の並び。攻める札、守る札、その他の順で、同じ仲間は数字の小さい順。
+ * 番が変わっても札の場所が動かないよう、いま使えるかどうかは見ない。
+ */
+export function compareInHand(a: CardDefinition, b: CardDefinition): number {
+  const [x, y] = [cardGist(a), cardGist(b)];
+  const group = (label: string) => {
+    const index = HAND_GROUPS.indexOf(label);
+    return index < 0 ? HAND_GROUPS.length : index;
+  };
+  return (
+    group(x.label) - group(y.label) ||
+    Number.parseInt(x.value ?? "0", 10) - Number.parseInt(y.value ?? "0", 10) ||
+    a.name.localeCompare(b.name, "ja")
+  );
+}

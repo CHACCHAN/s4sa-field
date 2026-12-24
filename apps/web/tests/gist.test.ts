@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type BattleEvent, OFFICIAL_CARDS } from "@s4sa-field/shared";
 import { headlineOf } from "../src/battle/headline";
-import { cardGist } from "../src/cards/gist";
+import { cardGist, compareInHand } from "../src/cards/gist";
 
 const gistOf = (name: string) => {
   const card = OFFICIAL_CARDS.find((c) => c.name === name);
@@ -67,4 +67,11 @@ describe("盤面の1行", () => {
     expect(of({ ...hit, actorId: "you", targetId: "me" })).toBe("あなたは6ダメージを受けた");
     expect(of({ ...hit, actorId: "me", targetId: "you" })).toBe("相手は6ダメージを受けた");
   });
+});
+
+test("手札は攻める札、守る札、その他の順で、数字の小さい順に並ぶ", () => {
+  const names = ["回復薬", "鉄の鎧", "大地の槌", "鏡の羽衣", "鉄の剣", "木の盾"];
+  const hand = names.flatMap((name) => OFFICIAL_CARDS.filter((c) => c.name === name));
+  const sorted = [...hand].sort(compareInHand).map((c) => c.name);
+  expect(sorted).toEqual(["鉄の剣", "大地の槌", "木の盾", "鉄の鎧", "鏡の羽衣", "回復薬"]);
 });

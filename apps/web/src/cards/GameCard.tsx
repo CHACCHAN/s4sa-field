@@ -30,13 +30,16 @@ export function CardCost({ costMp, costGold }: Pick<CardFace, "costMp" | "costGo
 /** カードの絵。画像がまだ無いカードは線画で補う。 */
 export function CardArt({
   card,
+  windowClass = "aspect-[4/5]",
 }: {
   card: Pick<CardFace, "id" | "element" | "category" | "imageUrl">;
+  /** 絵の窓の縦横比 */
+  windowClass?: string;
 }) {
   const art = cardArtUrl(card);
   return (
     <span
-      className={`relative block aspect-[4/5] w-full overflow-hidden rounded-[5px] bg-white ${ELEMENT_META[card.element].textClass}`}
+      className={`relative block ${windowClass} w-full overflow-hidden rounded-[5px] bg-white ${ELEMENT_META[card.element].textClass}`}
     >
       {art ? (
         <img src={art} alt="" loading="lazy" className="h-full w-full object-cover" />

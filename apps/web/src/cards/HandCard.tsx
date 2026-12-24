@@ -5,6 +5,7 @@ import { cardGist } from "./gist";
 
 /**
  * 対戦中のカード。絵・名前・「攻撃 10」だけを見せる。
+ * 手札に並べるとき（small）、狭い画面では名前も省いて全部の札を一度に見せる。
  * 細かい効果と費用は、選んだときに盤面で伝える。図鑑や工房では GameCard を使う。
  */
 export function HandCard({
@@ -12,23 +13,27 @@ export function HandCard({
   selected = false,
   disabled = false,
   note,
+  small = false,
   onClick,
 }: {
   card: CardDefinition;
   selected?: boolean;
   disabled?: boolean;
   note?: string;
+  small?: boolean;
   onClick?: () => void;
 }) {
   const gist = cardGist(card);
   const face = (
     <>
-      <CardArt card={card} />
-      <span className="mt-1.5 block truncate text-center font-serif text-[13px] leading-tight font-semibold">
+      <CardArt card={card} windowClass={small ? "aspect-square sm:aspect-[4/5]" : undefined} />
+      <span
+        className={`mt-1.5 truncate text-center font-serif text-[13px] leading-tight font-semibold ${small ? "hidden sm:block" : "block"}`}
+      >
         {card.name}
       </span>
       <span
-        className={`mt-0.5 flex items-baseline justify-center gap-1 text-[13px] font-medium ${ELEMENT_META[card.element].textClass}`}
+        className={`mt-0.5 flex items-baseline justify-center gap-1 whitespace-nowrap font-medium ${small ? "text-[11px] sm:text-[13px]" : "text-[13px]"} ${ELEMENT_META[card.element].textClass}`}
       >
         {note ? (
           <span className="text-blood">{note}</span>
@@ -36,7 +41,9 @@ export function HandCard({
           <>
             {gist.label}
             {gist.value ? (
-              <span className="numerals text-xl leading-none font-semibold">{gist.value}</span>
+              <span className="numerals text-lg leading-none font-semibold sm:text-xl">
+                {gist.value}
+              </span>
             ) : null}
           </>
         )}
@@ -53,6 +60,9 @@ export function HandCard({
       type="button"
       disabled={disabled}
       aria-pressed={selected}
+      aria-label={[card.name, note ?? gist.label, note ? "" : (gist.value ?? "")]
+        .filter(Boolean)
+        .join(" ")}
       onClick={onClick}
       className={`${frame} transition-[transform,border-color,opacity] duration-150 ${
         disabled
