@@ -65,7 +65,9 @@ export function Hero({
       }`}
     >
       <header className="max-w-2xl pb-6">
-        <h1 className="font-serif text-[2.5rem] leading-[1.15] font-medium break-words sm:text-6xl">
+        <h1
+          className={`font-serif leading-[1.15] font-medium break-words ${title.length > 6 ? "text-[1.8rem] sm:text-5xl" : "text-[2.5rem] sm:text-6xl"}`}
+        >
           {title}
         </h1>
         {lead ? <p className="mt-4 leading-relaxed text-ink-soft sm:text-lg">{lead}</p> : null}

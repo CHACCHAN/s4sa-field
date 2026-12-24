@@ -16,6 +16,7 @@ import {
   type OnEdgesChange,
   type OnNodesChange,
   ReactFlow,
+  type ReactFlowInstance,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -37,6 +38,8 @@ import { NODE_CATEGORY_META, NODE_CATEGORY_ORDER, PORT_TYPE_META } from "./types
 const NODE_TYPES: NodeTypes = {
   irNode: IrFlowNodeComponent,
 };
+
+const FIT_VIEW = { padding: "8%", maxZoom: 1 } as const;
 
 export function NodeGraphEditor({
   graph,
@@ -66,6 +69,14 @@ export function NodeGraphEditor({
   const lastEmittedRef = useRef<EffectGraphV1 | null>(null);
   const graphIdRef = useRef(graph.id);
   graphIdRef.current = graph.id;
+  const flowRef = useRef<ReactFlowInstance<IrFlowNode, IrFlowEdge> | null>(null);
+
+  // 助手の案や取り消しで図がまるごと入れ替わったら、全体が見えるように合わせ直す
+  useEffect(() => {
+    if (lastEmittedRef.current === graph) return;
+    const timer = window.setTimeout(() => void flowRef.current?.fitView(FIT_VIEW), 60);
+    return () => window.clearTimeout(timer);
+  }, [graph]);
 
   useEffect(() => {
     if (lastEmittedRef.current === graph) {
@@ -344,7 +355,10 @@ export function NodeGraphEditor({
           }}
           fitView
           minZoom={0.3}
-          fitViewOptions={{ padding: "8%", maxZoom: 1 }}
+          fitViewOptions={FIT_VIEW}
+          onInit={(instance) => {
+            flowRef.current = instance;
+          }}
           deleteKeyCode={["Backspace", "Delete"]}
           defaultEdgeOptions={{ type: "smoothstep" }}
           proOptions={{ hideAttribution: true }}

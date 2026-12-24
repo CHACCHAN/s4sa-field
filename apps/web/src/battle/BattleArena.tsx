@@ -196,7 +196,7 @@ export function BattleArena({
       {/* 盤面。1 対 1 の広い画面では、相手をまん中に据え、札とことばを左右に置く */}
       <section
         aria-label="盤面"
-        className={`relative flex flex-1 flex-col px-3 pt-13 sm:px-6 short:w-[46%] short:flex-none short:pt-2 ${
+        className={`relative flex flex-1 flex-col px-3 pt-12 low:pt-11 sm:px-6 short:w-[46%] short:flex-none short:pt-2 ${
           duel
             ? "lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-14 lg:pt-8"
             : "sm:pt-10"
@@ -234,7 +234,7 @@ export function BattleArena({
       {self ? (
         <section
           aria-label="あなたの手元"
-          className="pb-safe relative z-10 mx-auto grid w-full max-w-[88rem] gap-x-8 gap-y-3 px-3 pt-2 sm:px-6 xl:grid-cols-[13rem_1fr_13rem] xl:items-center xl:pb-5 short:min-w-0 short:flex-1 short:content-start short:gap-y-2 short:overflow-y-auto short:pr-3 short:pl-0"
+          className="pb-safe relative z-10 mx-auto grid w-full max-w-[88rem] gap-x-8 gap-y-2.5 px-3 pt-2 sm:px-6 xl:grid-cols-[13rem_1fr_13rem] xl:items-center xl:pb-5 short:min-w-0 short:flex-1 short:content-start short:gap-y-2 short:overflow-y-auto short:pr-3 short:pl-0"
         >
           <div className="mx-auto w-full max-w-xl short:max-w-none short:pr-11">
             <SelfPlate player={self} impact={impacts[self.id]} />

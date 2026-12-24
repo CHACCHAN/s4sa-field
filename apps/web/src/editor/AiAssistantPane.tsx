@@ -403,7 +403,7 @@ export function AiAssistantPane({
                   void sendMessage();
                 }
               }}
-              placeholder="どんなカードにしたいですか"
+              placeholder="例: 水の盾がほしい"
               className={`${INPUT_CLASS} resize-none`}
             />
             {streaming ? (
