@@ -1,17 +1,48 @@
 @import "tailwindcss";
 
+/*
+ * 配色と書体の唯一の定義場所。
+ * 紙（paper）とインク（ink）を基調に、朱土（clay）を「選択・主操作」だけに使う。
+ * 盤面だけは夜空（night）に沈め、演出の光が映えるようにする。
+ */
 @theme {
   --font-sans:
-    "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo",
-    ui-sans-serif, system-ui, sans-serif;
-  --font-mono:
-    "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+  --font-serif: "EB Garamond", "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --color-obsidian-950: #090c12;
-  --color-obsidian-900: #0f141e;
-  --color-obsidian-850: #141b28;
-  --color-obsidian-800: #1a2333;
-  --color-obsidian-700: #253247;
+  --color-paper: #faf9f5;
+  --color-paper-deep: #f0eee6;
+  --color-paper-edge: #e6e3d8;
+  --color-rule: #d9d5c7;
+  --color-ink: #141413;
+  --color-ink-soft: #4a4843;
+  --color-ink-faint: #706d65;
+
+  --color-clay: #c6613f;
+  --color-clay-deep: #a34a2c;
+  --color-clay-wash: #f6e6dd;
+
+  --color-moss: #4f6b3e;
+  --color-moss-wash: #e7ecdd;
+  --color-blood: #a3312a;
+  --color-blood-wash: #f7e3df;
+  --color-gold: #94702a;
+  --color-gold-wash: #f3e9cf;
+
+  --color-night: #1b1a18;
+  --color-night-raised: #282623;
+  --color-night-rule: #45413a;
+  --color-vellum: #efe9d9;
+  --color-vellum-soft: #b9b2a1;
+
+  --color-elem-none: #6b6860;
+  --color-elem-fire: #b8492b;
+  --color-elem-water: #386a8c;
+  --color-elem-wood: #55753f;
+  --color-elem-earth: #8a662f;
+  --color-elem-light: #a67c1c;
+  --color-elem-dark: #5d4a78;
 }
 
 @layer base {
@@ -22,34 +53,80 @@
   }
 
   body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
     font-family: var(--font-sans);
-    background-color: #090c12;
-    background-image:
-      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(245, 158, 11, 0.11), transparent 60%),
-      radial-gradient(ellipse 60% 45% at 95% 15%, rgba(56, 189, 248, 0.06), transparent 55%),
-      linear-gradient(to bottom, rgba(15, 20, 30, 0.4), rgba(9, 12, 18, 1));
-    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    word-break: auto-phrase;
+  }
+
+  p {
+    text-wrap: pretty;
+    word-break: auto-phrase;
   }
 
   button:not(:disabled),
-  a[href] {
+  a[href],
+  select:not(:disabled) {
     cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-clay);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-clay-wash);
   }
 }
 
-.tactical-grid {
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
-  background-size: 28px 28px;
+/* 数字は桁を揃え、本文と高さの合うライニング数字にする */
+@utility numerals {
+  font-family: var(--font-serif);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
-.gold-border-glow {
-  box-shadow:
-    0 0 0 1px rgba(245, 158, 11, 0.22),
-    0 12px 32px -12px rgba(245, 158, 11, 0.18);
+/* 礼拝堂の窓を模した、絵を収めるための枠 */
+@utility arch {
+  border-radius: 999px 999px 6px 6px;
 }
 
-.pb-safe {
+@utility pb-safe {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.375rem);
+}
+
+.chart-drift {
+  transform-origin: center;
+  animation: chart-drift 240s linear infinite;
+}
+
+@keyframes chart-drift {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.card-reveal {
+  animation: card-reveal 420ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes card-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(14px) rotate(-2deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-drift,
+  .card-reveal {
+    animation: none;
+  }
 }

@@ -16,6 +16,16 @@ export interface BalanceConfig {
   exceptionMaxDrawWeight: number;
 }
 
+/** 環境変数で上書きされない場合の既定値（docs/02 §3 と一致）。標準カードはこの基準で検証する。 */
+export const DEFAULT_BALANCE_CONFIG: BalanceConfig = {
+  baseMaxHp: 40,
+  standardHpRatioCap: 0.8,
+  maxStandardPower: 24,
+  exceptionMaxProcRate: 0.2,
+  exceptionMinCost: 12,
+  exceptionMaxDrawWeight: 10,
+};
+
 export interface BalanceEvaluationInput {
   effectGraph: EffectGraphV1;
   costMp: number;
@@ -245,7 +255,7 @@ export function evaluateCardBalance(
             violations.push({
               code: "EXCEEDS_STANDARD_HP_CAP",
               severity: "info",
-              message: `Percent damage ${round2(node.params.amount * 100)}% exceeds standard cap ${round2(config.standardHpRatioCap * 100)}%`,
+              message: `割合ダメージ${round2(node.params.amount * 100)}%が、通常の上限${round2(config.standardHpRatioCap * 100)}%を超えています`,
               nodeId: node.id,
             });
           }
@@ -257,7 +267,7 @@ export function evaluateCardBalance(
             violations.push({
               code: "EXCEEDS_STANDARD_HP_CAP",
               severity: "info",
-              message: `Damage ${node.params.amount} exceeds standard 80% HP cap (${hpCapValue})`,
+              message: `ダメージ${node.params.amount}が、通常の上限${hpCapValue}を超えています`,
               nodeId: node.id,
             });
           }
@@ -278,7 +288,7 @@ export function evaluateCardBalance(
             violations.push({
               code: "EXCEEDS_STANDARD_HP_CAP",
               severity: "info",
-              message: `Percent heal ${round2(node.params.amount * 100)}% exceeds standard cap ${round2(config.standardHpRatioCap * 100)}%`,
+              message: `割合回復${round2(node.params.amount * 100)}%が、通常の上限${round2(config.standardHpRatioCap * 100)}%を超えています`,
               nodeId: node.id,
             });
           }
@@ -290,7 +300,7 @@ export function evaluateCardBalance(
             violations.push({
               code: "EXCEEDS_STANDARD_HP_CAP",
               severity: "info",
-              message: `Heal ${node.params.amount} exceeds standard 80% HP cap (${hpCapValue})`,
+              message: `回復量${node.params.amount}が、通常の上限${hpCapValue}を超えています`,
               nodeId: node.id,
             });
           }
@@ -308,7 +318,7 @@ export function evaluateCardBalance(
           violations.push({
             code: "EXCEEDS_STANDARD_HP_CAP",
             severity: "info",
-            message: `Max HP increase ${amount} exceeds standard 80% HP cap (${hpCapValue})`,
+            message: `最大HPの増加${amount}が、通常の上限${hpCapValue}を超えています`,
             nodeId: node.id,
           });
         }
@@ -367,7 +377,7 @@ export function evaluateCardBalance(
         violations.push({
           code: "CONTAINS_INSTANT_DEFEAT",
           severity: "info",
-          message: "Contains action.instant_defeat (classified as exception tier)",
+          message: "即死の効果を含むため、例外枠になります",
           nodeId: node.id,
         });
         positivePower += config.baseMaxHp * 1.5 * prob;
@@ -420,7 +430,7 @@ export function evaluateCardBalance(
     violations.push({
       code: "EXCEEDS_MAX_STANDARD_POWER",
       severity: "info",
-      message: `NetPower ${netPower} exceeds standard limit ${config.maxStandardPower}`,
+      message: `強さ${netPower}が、通常の上限${config.maxStandardPower}を超えています`,
     });
   }
 
@@ -452,21 +462,21 @@ export function evaluateCardBalance(
       violations.push({
         code: "EXCEPTION_PROC_RATE_EXCEEDED",
         severity: "error",
-        message: `Exception proc rate ${round2(effectiveProcRate * 100)}% exceeds max ${round2(config.exceptionMaxProcRate * 100)}%`,
+        message: `例外枠の発動率は${round2(config.exceptionMaxProcRate * 100)}%までです（現在${round2(effectiveProcRate * 100)}%）`,
       });
     }
     if (totalCost < config.exceptionMinCost) {
       violations.push({
         code: "EXCEPTION_MIN_COST_NOT_MET",
         severity: "error",
-        message: `Exception total cost (${totalCost}) must be at least ${config.exceptionMinCost}`,
+        message: `例外枠のコストは合計${config.exceptionMinCost}以上にしてください（現在${totalCost}）`,
       });
     }
     if (effectiveDrawWeight > config.exceptionMaxDrawWeight) {
       violations.push({
         code: "EXCEPTION_DRAW_WEIGHT_EXCEEDED",
         severity: "error",
-        message: `Exception drawWeight (${effectiveDrawWeight}) exceeds max ${config.exceptionMaxDrawWeight}`,
+        message: `例外枠の引きやすさは${config.exceptionMaxDrawWeight}までです（現在${effectiveDrawWeight}）`,
       });
     }
   }

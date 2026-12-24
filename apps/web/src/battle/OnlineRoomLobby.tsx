@@ -1,19 +1,18 @@
 import type { RoomMode, RoomView, WsSignal } from "@s4sa-field/shared";
-import {
-  AlertCircle,
-  CheckCircle2,
-  Circle,
-  Crown,
-  LogOut,
-  Play,
-  Radio,
-  Settings2,
-  Users,
-} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Panel, StatusBadge } from "../components/StatusBadge";
+import {
+  Button,
+  CheckRow,
+  INPUT_CLASS,
+  Notice,
+  PageHeader,
+  Section,
+  Segmented,
+} from "../components/ui";
 import { ApiRequestError, api, type MatchResponse } from "../lib/api";
+import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
+import { formatTeamLabel } from "./labels";
 
 export function OnlineRoomLobby({
   initialRoom,
@@ -33,7 +32,6 @@ export function OnlineRoomLobby({
   const [room, setRoom] = useState<RoomView>(initialRoom);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const versionRef = useRef(initialRoom.version);
   const matchLaunchedRef = useRef(false);
@@ -50,9 +48,7 @@ export function OnlineRoomLobby({
         onMatchStartedRef.current(match, nextRoom);
       } catch (err) {
         matchLaunchedRef.current = false;
-        if (err instanceof ApiRequestError) {
-          setError(`${err.message} (${err.code})`);
-        }
+        setError(describeError(err, "対戦を開けませんでした。ページを読み込み直してください。"));
       }
     }
   }, []);
@@ -100,7 +96,6 @@ export function OnlineRoomLobby({
   const isHost = room.hostPlayerId === viewerId || Boolean(me?.isHost);
   const isTeamMode = room.settings.mode === "team";
 
-  const readyCount = room.members.filter((m) => m.ready).length;
   const canStart =
     isHost && room.members.length >= 2 && room.members.every((m) => m.ready || m.isHost);
 
@@ -110,13 +105,7 @@ export function OnlineRoomLobby({
     try {
       await fn();
     } catch (err) {
-      if (err instanceof ApiRequestError) {
-        setError(`${err.message} (${err.code})`);
-      } else if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError("ルーム操作に失敗しました");
-      }
+      setError(describeError(err, "操作できませんでした。もう一度お試しください。"));
     } finally {
       setBusy(false);
     }
@@ -174,266 +163,162 @@ export function OnlineRoomLobby({
     playerCountOptions.push(n);
   }
 
+  const myTeam: "A" | "B" = me?.teamId?.toUpperCase().endsWith("B") ? "B" : "A";
+  const vacancies = Math.max(0, room.settings.maxPlayers - room.members.length);
+
   return (
-    <div className="space-y-4">
-      <Panel highlight className="tactical-grid p-5">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge tone="cyan">
-                {isTeamMode ? "チーム戦" : "バトルロイヤル (FFA)"}
-              </StatusBadge>
-              <StatusBadge tone={room.settings.allowExceptionCards ? "violet" : "slate"}>
-                例外枠: {room.settings.allowExceptionCards ? "許可" : "無効"}
-              </StatusBadge>
-              <StatusBadge
-                tone={
-                  wsStatus === "open" ? "emerald" : wsStatus === "reconnecting" ? "amber" : "slate"
-                }
-              >
-                <Radio className="h-3 w-3" />
-                <span>{wsStatus === "open" ? "WS 接続中" : wsStatus}</span>
-              </StatusBadge>
-            </div>
-            <h2 className="text-xl font-bold text-slate-50">
-              待機ロビー（{room.members.length}/{room.settings.maxPlayers} 人）
-            </h2>
-            <p className="font-mono text-[11px] text-slate-400">
-              Room ID: {room.roomId} • v{room.version} • Ready {readyCount}/{room.members.length}
-            </p>
-          </div>
+    <>
+      <PageHeader
+        title="待合室"
+        actions={
+          <Button variant="quiet" disabled={busy} onClick={handleLeave}>
+            部屋を出る
+          </Button>
+        }
+      >
+        {room.members.length < 2
+          ? "合言葉を伝えて、参加者を待ちましょう。"
+          : "全員の準備ができたら、主催者が対戦を始めます。"}
+      </PageHeader>
 
-          <div className="flex flex-wrap gap-2">
-            {isHost ? (
-              <button
-                type="button"
-                onClick={() => setSettingsOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-amber-400/50"
-              >
-                <Settings2 className="h-4 w-4" />
-                <span>ルール設定</span>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleLeave}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
-            >
-              <LogOut className="h-4 w-4" />
-              <span>退室</span>
-            </button>
-          </div>
-        </div>
-      </Panel>
-
+      {wsStatus === "reconnecting" ? (
+        <Notice className="mb-6">接続が切れました。つなぎ直しています…</Notice>
+      ) : null}
       {error ? (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-950/40 px-4 py-2.5 text-xs text-rose-200"
+        <Notice tone="error" onDismiss={() => setError(null)} className="mb-6">
+          {error}
+        </Notice>
+      ) : null}
+
+      <div className="grid gap-x-14 lg:grid-cols-[1fr_20rem]">
+        <Section
+          title="参加者"
+          aside={
+            <span className="text-sm text-ink-soft">
+              {room.members.length} / {room.settings.maxPlayers}人
+            </span>
+          }
         >
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-          <span>{error}</span>
-        </div>
-      ) : null}
-
-      {/* Host Settings Panel */}
-      {isHost && settingsOpen ? (
-        <Panel className="p-4">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <p className="mb-1.5 text-xs font-semibold text-slate-300">対戦モード</p>
-              <div className="flex overflow-hidden rounded-lg border border-slate-700 bg-[#0b0f17]">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleUpdateSettings({ mode: "ffa" })}
-                  className={`flex-1 py-2 text-xs font-semibold transition ${
-                    room.settings.mode === "ffa"
-                      ? "bg-amber-500 text-slate-950"
-                      : "text-slate-300 hover:bg-slate-800"
-                  }`}
+          <ul>
+            {room.members.map((member) => (
+              <li
+                key={member.playerId}
+                className="flex items-center justify-between gap-3 border-b border-rule py-3.5 first:pt-0"
+              >
+                <span className="min-w-0 truncate">
+                  <span className="font-serif text-lg font-semibold">{member.displayName}</span>
+                  <span className="ml-3 text-sm text-ink-faint">
+                    {[
+                      member.isHost ? "主催者" : null,
+                      member.playerId === viewerId ? "あなた" : null,
+                      isTeamMode && member.teamId ? formatTeamLabel(member.teamId) : null,
+                    ]
+                      .filter(Boolean)
+                      .join("・")}
+                  </span>
+                </span>
+                <span
+                  className={`shrink-0 text-sm ${member.ready ? "font-medium text-moss" : "text-ink-faint"}`}
                 >
-                  FFA
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleUpdateSettings({ mode: "team" })}
-                  className={`flex-1 py-2 text-xs font-semibold transition ${
-                    room.settings.mode === "team"
-                      ? "bg-sky-500 text-slate-950"
-                      : "text-slate-300 hover:bg-slate-800"
-                  }`}
-                >
-                  チーム戦
-                </button>
-              </div>
-            </div>
+                  {member.ready ? "準備完了" : "準備中"}
+                </span>
+              </li>
+            ))}
+            {vacancies > 0 ? (
+              <li className="py-3.5 text-sm text-ink-faint">あと{vacancies}人入れます</li>
+            ) : null}
+          </ul>
 
-            <div>
-              <label
-                htmlFor="lobby-max-players"
-                className="mb-1.5 block text-xs font-semibold text-slate-300"
-              >
-                最大人数
-              </label>
-              <select
-                id="lobby-max-players"
-                disabled={busy}
-                value={room.settings.maxPlayers}
-                onChange={(e) =>
-                  handleUpdateSettings({
-                    maxPlayers: Number.parseInt(e.target.value, 10),
-                  })
-                }
-                className="w-full rounded-lg border border-slate-700 bg-[#0b0f17] px-3 py-2 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
-              >
-                {playerCountOptions.map((n) => (
-                  <option key={n} value={n}>
-                    {n} 人
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#141b28]/70 px-3 py-2 text-xs">
-              <span className="font-semibold text-slate-200">例外枠カード許可</span>
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={room.settings.allowExceptionCards}
-                onChange={(e) => handleUpdateSettings({ allowExceptionCards: e.target.checked })}
-                className="h-4 w-4 accent-amber-500"
-              />
-            </label>
-          </div>
-        </Panel>
-      ) : null}
-
-      {/* Members List */}
-      <Panel className="p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
-            <Users className="h-4.5 w-4.5 text-amber-300" />
-            <span>参加メンバー</span>
-          </div>
-          {isTeamMode && me ? (
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="text-slate-400">自分のチーム:</span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleSwitchTeam("A")}
-                className={`rounded-lg border px-2.5 py-1 font-bold transition ${
-                  me.teamId === "A" || me.teamId === "teamA"
-                    ? "border-sky-400 bg-sky-500/25 text-sky-100"
-                    : "border-slate-700 bg-slate-900 text-slate-400 hover:border-sky-400/50"
-                }`}
-              >
-                Team A
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleSwitchTeam("B")}
-                className={`rounded-lg border px-2.5 py-1 font-bold transition ${
-                  me.teamId === "B" || me.teamId === "teamB"
-                    ? "border-rose-400 bg-rose-500/25 text-rose-100"
-                    : "border-slate-700 bg-slate-900 text-slate-400 hover:border-rose-400/50"
-                }`}
-              >
-                Team B
-              </button>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {room.members.map((member) => (
-            <div
-              key={member.playerId}
-              className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 ${
-                member.playerId === viewerId
-                  ? "border-amber-400/40 bg-amber-500/10"
-                  : "border-slate-800 bg-[#141b28]/75"
-              }`}
+          <div className="mt-7 flex flex-wrap items-center gap-3">
+            <Button
+              variant={me?.ready || isHost ? "secondary" : "primary"}
+              disabled={busy}
+              onClick={handleToggleReady}
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  {member.isHost ? <Crown className="h-3.5 w-3.5 shrink-0 text-amber-300" /> : null}
-                  <span className="truncate text-xs font-bold text-slate-100">
-                    {member.displayName}
-                  </span>
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
-                  <StatusBadge tone={member.kind === "registered" ? "amber" : "cyan"}>
-                    {member.kind === "registered" ? "登録済" : "ゲスト"}
-                  </StatusBadge>
-                  {isTeamMode && member.teamId ? (
-                    <StatusBadge
-                      tone={member.teamId === "A" || member.teamId === "teamA" ? "cyan" : "rose"}
-                    >
-                      {member.teamId === "A" || member.teamId === "teamA" ? "Team A" : "Team B"}
-                    </StatusBadge>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="shrink-0">
-                {member.ready ? (
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300">
-                    <CheckCircle2 className="h-4 w-4" />
-                    準備OK
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                    <Circle className="h-4 w-4" />
-                    待機中
-                  </span>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Lobby Footer Controls */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleToggleReady}
-            className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold transition disabled:opacity-50 ${
-              me?.ready
-                ? "border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
-                : "bg-sky-500 text-slate-950 hover:bg-sky-400"
-            }`}
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{me?.ready ? "準備完了を解除" : "準備完了にする"}</span>
-          </button>
-
-          {isHost ? (
-            <button
-              type="button"
-              disabled={busy || !canStart}
-              onClick={handleStartMatch}
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <Play className="h-4 w-4 fill-current" />
-              <span>
+              {me?.ready ? "準備を取り消す" : "準備完了にする"}
+            </Button>
+            {isHost ? (
+              <Button variant="primary" disabled={busy || !canStart} onClick={handleStartMatch}>
+                対戦をはじめる
+              </Button>
+            ) : null}
+            {isHost && !canStart ? (
+              <span className="text-sm text-ink-soft">
                 {room.members.length < 2
-                  ? "あと 1 人以上必要"
-                  : !canStart
-                    ? "全員の準備完了を待機中"
-                    : "対戦開始"}
+                  ? "始めるには2人以上必要です。"
+                  : "全員の準備を待っています。"}
               </span>
-            </button>
-          ) : (
-            <span className="text-xs text-slate-400">ホストの対戦開始を待機しています...</span>
-          )}
-        </div>
-      </Panel>
-    </div>
+            ) : null}
+          </div>
+        </Section>
+
+        <Section title="ルール">
+          <div className="space-y-5">
+            {isTeamMode && me ? (
+              <div className="flex items-center justify-between gap-3 text-sm">
+                自分のチーム
+                <Segmented
+                  label="自分のチーム"
+                  size="sm"
+                  value={myTeam}
+                  disabled={busy}
+                  options={[
+                    { value: "A", label: "A" },
+                    { value: "B", label: "B" },
+                  ]}
+                  onChange={handleSwitchTeam}
+                />
+              </div>
+            ) : null}
+            {isHost ? (
+              <>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  対戦形式
+                  <Segmented
+                    label="対戦形式"
+                    size="sm"
+                    value={room.settings.mode}
+                    disabled={busy}
+                    options={[
+                      { value: "ffa", label: "乱戦" },
+                      { value: "team", label: "チーム戦" },
+                    ]}
+                    onChange={(mode) => handleUpdateSettings({ mode })}
+                  />
+                </div>
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  定員
+                  <select
+                    disabled={busy}
+                    value={room.settings.maxPlayers}
+                    onChange={(e) =>
+                      handleUpdateSettings({ maxPlayers: Number.parseInt(e.target.value, 10) })
+                    }
+                    className={`${INPUT_CLASS} !w-auto !py-1.5`}
+                  >
+                    {playerCountOptions.map((n) => (
+                      <option key={n} value={n}>
+                        {n}人
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <CheckRow
+                  checked={room.settings.allowExceptionCards}
+                  disabled={busy}
+                  onChange={(allowExceptionCards) => handleUpdateSettings({ allowExceptionCards })}
+                  label="例外枠のカードを入れる"
+                />
+              </>
+            ) : (
+              <p className="text-sm leading-relaxed text-ink-soft">
+                {isTeamMode ? "チーム戦" : "乱戦"}、定員{room.settings.maxPlayers}人、例外枠
+                {room.settings.allowExceptionCards ? "あり" : "なし"}
+              </p>
+            )}
+          </div>
+        </Section>
+      </div>
+    </>
   );
 }

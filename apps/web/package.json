@@ -10,6 +10,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource/eb-garamond": "^5.3.1",
+    "@fontsource/shippori-mincho": "^5.3.1",
+    "@fontsource/zen-kaku-gothic-new": "^5.3.2",
     "@s4sa-field/shared": "workspace:*",
     "@xyflow/react": "^13.1.0",
     "lucide-react": "^0.511.0",

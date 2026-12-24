@@ -32,5 +32,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    // 既定では小さなフォント断片が CSS に埋め込まれ、使わない文字まで毎回読み込まれる
+    assetsInlineLimit: 0,
   },
 });

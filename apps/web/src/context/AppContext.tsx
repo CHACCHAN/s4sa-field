@@ -13,7 +13,8 @@ import {
   useMemo,
   useState,
 } from "react";
-import { ApiRequestError, api } from "../lib/api";
+import { api } from "../lib/api";
+import { describeError } from "../lib/errors";
 import { type AppRoute, getCurrentRoute, normalizeRoute } from "../lib/router";
 
 export interface NoticeMessage {
@@ -55,13 +56,7 @@ const EMPTY_AUTH: AuthMeResponse = {
 const AppContext = createContext<AppContextValue | null>(null);
 
 function formatError(err: unknown): string {
-  if (err instanceof ApiRequestError) {
-    return `${err.message} (${err.code})`;
-  }
-  if (err instanceof Error) {
-    return err.message;
-  }
-  return "予期しないエラーが発生しました";
+  return describeError(err, "うまくいきませんでした。時間をおいてもう一度お試しください。");
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -144,10 +139,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       const me = await api.loginAsGuest(displayName);
       setAuth(me);
-      setNotice({
-        kind: "success",
-        text: `ゲスト「${me.user?.displayName ?? "Guest"}」として開始しました。`,
-      });
+      if (displayName) {
+        setNotice({ kind: "success", text: `「${displayName}」として参加しました。` });
+      }
       return true;
     } catch (err) {
       const message = formatError(err);
@@ -176,7 +170,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAuth(me);
       setNotice({
         kind: "success",
-        text: `開発モック登録ユーザー「${me.user?.displayName ?? "DevUser"}」でログインしました。`,
+        text: `「${me.user?.displayName ?? "開発ユーザー"}」でログインしました。`,
       });
       return true;
     } catch (err) {

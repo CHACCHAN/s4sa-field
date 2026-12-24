@@ -1,62 +1,39 @@
-import type { BattleEvent, CardDefinition, MaskedMatchView, WsSignal } from "@s4sa-field/shared";
 import {
-  AlertCircle,
-  ArrowLeft,
-  ArrowLeftRight,
-  Clock,
-  Flag,
-  Hand,
-  Heart,
-  Play,
-  Radio,
-  RotateCcw,
-  Shield,
-  ShieldAlert,
-  ShieldOff,
-  Skull,
-  Sparkles,
-  Swords,
-  Trophy,
-} from "lucide-react";
+  type BattleEvent,
+  type CardDefinition,
+  type MaskedMatchView,
+  OFFICIAL_REGISTRY,
+  type WsSignal,
+} from "@s4sa-field/shared";
+import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Panel, StatusBadge } from "../components/StatusBadge";
+import { CardCost, GameCard } from "../cards/GameCard";
+import { CelestialChart, SceneArt } from "../components/emblems";
+import { Button, INPUT_CLASS, Notice, Segmented } from "../components/ui";
 import { ApiRequestError, api, type MatchActionCommandInput } from "../lib/api";
+import { sceneArtUrl } from "../lib/art";
+import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
-import { CardTile } from "./CardTile";
-import { ELEMENT_META, PHASE_LABELS } from "./labels";
+import { ELEMENT_META, formatTeamLabel, TARGET_LABELS } from "./labels";
 import { PlayerHud } from "./PlayerHud";
 import { type QueuedVfxEvent, VfxCanvas } from "./VfxCanvas";
 
-function getEventToneClass(type: BattleEvent["type"]): string {
-  switch (type) {
-    case "damage.applied":
-    case "damage.instant_defeat":
-    case "player.defeated":
-      return "border-rose-500/30 bg-rose-950/30 text-rose-100";
-    case "heal.applied":
-    case "card.drawn":
-      return "border-emerald-500/30 bg-emerald-950/25 text-emerald-100";
-    case "heal.inverted":
-    case "status.applied":
-    case "status.ticked":
-      return "border-purple-500/30 bg-purple-950/25 text-purple-100";
-    case "target.redirected":
-    case "target.excluded":
-    case "target.randomized":
-      return "border-amber-400/35 bg-amber-950/30 text-amber-100";
-    case "attack.negated":
-    case "attack.reflected":
-    case "attack.dodged":
-    case "defense.resolved":
-      return "border-sky-400/30 bg-sky-950/25 text-sky-100";
-    case "match.finished":
-      return "border-amber-400/50 bg-amber-500/15 text-amber-100 font-semibold";
-    case "vfx.emitted":
-      return "border-slate-800/60 bg-slate-900/40 text-slate-400";
-    default:
-      return "border-slate-800/80 bg-[#121826]/75 text-slate-200";
-  }
-}
+/** 読み物として残す必要のない、進行上の細かなイベント */
+const HIDDEN_EVENTS: ReadonlySet<BattleEvent["type"]> = new Set([
+  "vfx.emitted",
+  "turn.ended",
+  "defense.prompted",
+]);
+
+const STRONG_EVENTS: ReadonlySet<BattleEvent["type"]> = new Set([
+  "damage.applied",
+  "damage.instant_defeat",
+  "player.defeated",
+  "match.finished",
+]);
+
+/** 盤面中央に添える、直近の出来事の行数 */
+const CAPTION_LINES = 4;
 
 function getNormalizedPos(
   playerId: string | undefined,
@@ -64,17 +41,10 @@ function getNormalizedPos(
   opponents: Array<{ id: string }>,
 ): { x: number; y: number } {
   if (!playerId || playerId === viewerId) {
-    return { x: 0.5, y: 0.78 };
+    return { x: 0.5, y: 0.94 };
   }
   const idx = opponents.findIndex((p) => p.id === playerId);
-  if (idx < 0 || opponents.length === 0) {
-    return { x: 0.5, y: 0.3 };
-  }
-  if (opponents.length === 1) {
-    return { x: 0.5, y: 0.28 };
-  }
-  const step = 0.72 / Math.max(1, opponents.length - 1);
-  return { x: 0.14 + idx * step, y: 0.28 };
+  return idx < 0 ? { x: 0.5, y: 0.2 } : { x: (idx + 0.5) / opponents.length, y: 0.2 };
 }
 
 function isCardPlayableInAction(
@@ -83,21 +53,21 @@ function isCardPlayableInAction(
   gold: number,
   validTargets: string[] | undefined,
 ): { playable: boolean; reason?: string } {
-  if (!card) return { playable: false, reason: "不明カード" };
+  if (!card) return { playable: false, reason: "使えない" };
   if (card.category === "armor" && !card.isAttack) {
-    return { playable: false, reason: "防御専用" };
+    return { playable: false, reason: "受けるときに使う" };
   }
   if (card.isDefense && !card.isAttack && card.targetScope !== "self") {
-    return { playable: false, reason: "防御専用" };
+    return { playable: false, reason: "受けるときに使う" };
   }
   if (card.costMp > mp) {
-    return { playable: false, reason: `MP不足 (${card.costMp})` };
+    return { playable: false, reason: "MPが足りない" };
   }
   if (card.costGold > gold) {
-    return { playable: false, reason: `¥不足 (${card.costGold})` };
+    return { playable: false, reason: "所持金が足りない" };
   }
   if (card.targetScope === "single" && (!validTargets || validTargets.length === 0)) {
-    return { playable: false, reason: "対象なし" };
+    return { playable: false, reason: "狙える相手がいない" };
   }
   return { playable: true };
 }
@@ -107,24 +77,18 @@ function isCardPlayableInDefense(
   mp: number,
   gold: number,
 ): { playable: boolean; reason?: string } {
-  if (!card) return { playable: false, reason: "不明カード" };
+  if (!card) return { playable: false, reason: "使えない" };
   const canDefend = card.category === "armor" || card.isDefense === true;
   if (!canDefend) {
-    return { playable: false, reason: "防御不可" };
+    return { playable: false, reason: "防御には使えない" };
   }
   if (card.costMp > mp) {
-    return { playable: false, reason: `MP不足 (${card.costMp})` };
+    return { playable: false, reason: "MPが足りない" };
   }
   if (card.costGold > gold) {
-    return { playable: false, reason: `¥不足 (${card.costGold})` };
+    return { playable: false, reason: "所持金が足りない" };
   }
   return { playable: true };
-}
-
-function formatTeamLabel(teamId: string): string {
-  if (teamId === "A" || teamId === "teamA") return "Team A";
-  if (teamId === "B" || teamId === "teamB") return "Team B";
-  return teamId;
 }
 
 export function BattleArena({
@@ -161,8 +125,9 @@ export function BattleArena({
   const [exchangeOpen, setExchangeOpen] = useState(false);
   const [exchangeDir, setExchangeDir] = useState<"mp_to_gold" | "gold_to_mp">("gold_to_mp");
   const [exchangeAmount, setExchangeAmount] = useState(2);
+  const [confirmSurrender, setConfirmSurrender] = useState(false);
 
-  const logEndRef = useRef<HTMLDivElement | null>(null);
+  const logRef = useRef<HTMLOListElement | null>(null);
   const versionRef = useRef(initialView.version);
   const lastEventSeqRef = useRef(initialView.lastEventSeq);
   const finishedNotifiedRef = useRef(initialView.phase === "finished");
@@ -210,13 +175,11 @@ export function BattleArena({
         const newVfx: QueuedVfxEvent[] = [];
         for (const ev of incoming) {
           if (ev.type === "vfx.emitted" && ev.vfxPreset) {
-            const cardName = ev.cardId ? nextView.knownCards[ev.cardId]?.name : undefined;
             newVfx.push({
               seq: ev.seq,
               preset: ev.vfxPreset,
               sourceNorm: getNormalizedPos(ev.actorId, viewerId, nextOpponents),
               targetNorm: getNormalizedPos(ev.targetId, viewerId, nextOpponents),
-              label: cardName,
             });
           }
         }
@@ -293,12 +256,11 @@ export function BattleArena({
     return () => window.clearInterval(timer);
   }, [turnDeadlineAt, view.phase]);
 
-  // Auto-scroll battle log to newest event
+  // 記録は枠の中だけを末尾へ送る（ページ全体は動かさない）
   const eventCount = events.length;
   useEffect(() => {
-    if (eventCount > 0) {
-      logEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-    }
+    const log = logRef.current;
+    if (log && eventCount > 0) log.scrollTop = log.scrollHeight;
   }, [eventCount]);
 
   // Reset selections when turn/view advances
@@ -352,15 +314,9 @@ export function BattleArena({
         const res = await api.submitMatchAction(view.matchId, versionRef.current, command);
         applyMatchPayload(res.view, res.events, res.turnDeadlineAt ?? null);
       } catch (err) {
-        if (err instanceof ApiRequestError) {
-          setError(`${err.message} (${err.code})`);
-          if (err.status === 409) {
-            await syncMatchState();
-          }
-        } else if (err instanceof Error) {
-          setError(err.message);
-        } else {
-          setError("行動の送信に失敗しました");
+        setError(describeError(err, "行動を送れませんでした。もう一度お試しください。"));
+        if (err instanceof ApiRequestError && err.status === 409) {
+          await syncMatchState();
         }
       } finally {
         setBusy(false);
@@ -378,15 +334,9 @@ export function BattleArena({
         const res = await api.submitMatchDefense(view.matchId, versionRef.current, cardIndex);
         applyMatchPayload(res.view, res.events, res.turnDeadlineAt ?? null);
       } catch (err) {
-        if (err instanceof ApiRequestError) {
-          setError(`${err.message} (${err.code})`);
-          if (err.status === 409) {
-            await syncMatchState();
-          }
-        } else if (err instanceof Error) {
-          setError(err.message);
-        } else {
-          setError("防御選択の送信に失敗しました");
+        setError(describeError(err, "行動を送れませんでした。もう一度お試しください。"));
+        if (err instanceof ApiRequestError && err.status === 409) {
+          await syncMatchState();
         }
       } finally {
         setBusy(false);
@@ -395,24 +345,6 @@ export function BattleArena({
     [applyMatchPayload, busy, syncMatchState, view.matchId],
   );
 
-  const handleLeave = useCallback(async () => {
-    if (busy) return;
-    if (isFinished) {
-      onBackToSetup();
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await api.leaveMatch(view.matchId);
-      applyMatchPayload(res.view, res.events, null);
-    } catch {
-      onBackToSetup();
-    } finally {
-      setBusy(false);
-    }
-  }, [applyMatchPayload, busy, isFinished, onBackToSetup, view.matchId]);
-
   const incomingAttack = view.pendingAttack;
   const incomingCard = incomingAttack ? view.knownCards[incomingAttack.sourceCardId] : undefined;
   const incomingAttacker = incomingAttack
@@ -420,6 +352,13 @@ export function BattleArena({
     : undefined;
 
   const myHandIds = selfPlayer?.hand ?? [];
+  const handSlots = myHandIds.flatMap((cardId, index) => {
+    const card = view.knownCards[cardId];
+    if (!card) return [];
+    // 同じカードが複数あっても、何枚目かで安定した key にする
+    const nth = myHandIds.slice(0, index).filter((id) => id === cardId).length;
+    return [{ key: `${cardId}#${nth}`, card, index }];
+  });
   const winnerPlayer = view.winnerId ? view.players.find((p) => p.id === view.winnerId) : null;
   const iWon = Boolean(
     selfPlayer &&
@@ -430,380 +369,292 @@ export function BattleArena({
   const maxExchangeAmount =
     exchangeDir === "gold_to_mp" ? (selfPlayer?.gold ?? 0) : (selfPlayer?.mp ?? 0);
 
-  const activePlayerName = view.players.find((p) => p.id === view.activePlayerId)?.name ?? "—";
+  const visibleEvents = useMemo(() => events.filter((ev) => !HIDDEN_EVENTS.has(ev.type)), [events]);
 
-  const visibleEvents = useMemo(() => events.filter((ev) => ev.type !== "vfx.emitted"), [events]);
+  // 盤面中央に置くカード: 迫っている攻撃、なければ最後に使われたカード
+  const lastPlayed = useMemo(() => {
+    const event = [...events].reverse().find((ev) => ev.type === "action.declared" && ev.cardId);
+    if (!event?.cardId) return null;
+    const card = view.knownCards[event.cardId] ?? OFFICIAL_REGISTRY.cards[event.cardId];
+    return card ? { seq: event.seq, card } : null;
+  }, [events, view.knownCards]);
+  const tableCard = incomingCard ?? lastPlayed?.card;
+  const table = sceneArtUrl("table");
 
-  const isTeamMatch = view.players.some((p) => Boolean(p.teamId));
+  const targetName = view.players.find((p) => p.id === effectiveTargetId)?.name;
+  const connectionLost = mode !== "practice" && !isFinished && wsStatus === "reconnecting";
+
+  const prompt = isMyDefenseTurn
+    ? `${incomingAttacker?.name ?? "相手"}の「${incomingCard?.name ?? "攻撃"}」が迫っています。`
+    : isMyActionTurn
+      ? selectedCard
+        ? selectedCard.targetScope === "single"
+          ? `「${selectedCard.name}」で${targetName ?? "相手"}を狙います。`
+          : `「${selectedCard.name}」の対象は${TARGET_LABELS[selectedCard.targetScope]}です。`
+        : "あなたの番です。手札から1枚選んでください。"
+      : waitingPlayer
+        ? `${waitingPlayer.name}が考えています…`
+        : "相手の行動を待っています…";
 
   return (
-    <div className="space-y-4">
-      {/* Arena Header Bar */}
-      <Panel className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onBackToSetup}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:text-slate-100"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{mode === "practice" ? "セットアップ" : "戻る"}</span>
-          </button>
-          <StatusBadge tone="amber">ターン {view.turn}</StatusBadge>
-          <StatusBadge tone={isMyDefenseTurn ? "rose" : isMyActionTurn ? "emerald" : "cyan"}>
-            {PHASE_LABELS[view.phase] ?? view.phase}
-          </StatusBadge>
-          {isTeamMatch ? <StatusBadge tone="cyan">チーム戦</StatusBadge> : null}
-          <StatusBadge tone={view.config.allowExceptionCards ? "violet" : "slate"}>
-            例外枠: {view.config.allowExceptionCards ? "許可" : "無効"}
-          </StatusBadge>
+    <div className="space-y-4 pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4">
+          <Button variant="quiet" size="sm" onClick={onBackToSetup} className="-ml-3">
+            <ArrowLeft className="h-4 w-4" />
+            {mode === "practice" ? "相手を選び直す" : "戻る"}
+          </Button>
+          <h1 className="font-serif text-xl font-medium">第{view.turn}ターン</h1>
           {remainingSec !== null ? (
-            <StatusBadge tone={remainingSec <= 10 ? "rose" : "slate"}>
-              <Clock className="h-3 w-3" />
-              <span className="font-mono">残り {remainingSec}s</span>
-            </StatusBadge>
-          ) : null}
-          {mode !== "practice" ? (
-            <StatusBadge
-              tone={
-                wsStatus === "open" ? "emerald" : wsStatus === "reconnecting" ? "amber" : "slate"
-              }
+            <span
+              className={`text-sm ${remainingSec <= 10 ? "font-medium text-blood" : "text-ink-soft"}`}
             >
-              <Radio className="h-3 w-3" />
-              <span>{wsStatus === "open" ? "WS 同期中" : wsStatus}</span>
-            </StatusBadge>
+              残り<span className="numerals px-0.5 text-lg font-semibold">{remainingSec}</span>秒
+            </span>
           ) : null}
-          <span className="hidden text-xs text-slate-400 sm:inline">
-            手番: <span className="font-semibold text-slate-200">{activePlayerName}</span>
-          </span>
         </div>
-
-        <div className="flex items-center gap-2">
-          <span className="hidden font-mono text-[10px] text-slate-500 md:inline">
-            v{view.version} • seq {view.lastEventSeq}
-          </span>
-          {!isFinished ? (
-            <button
-              type="button"
+        {isFinished ? null : confirmSurrender ? (
+          <div className="flex items-center gap-2 text-sm">
+            負けになります。
+            <Button
+              variant="danger"
+              size="sm"
               disabled={busy}
-              onClick={() => void handleAction({ type: "surrender" })}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
+              onClick={() => {
+                setConfirmSurrender(false);
+                void handleAction({ type: "surrender" });
+              }}
             >
-              <Flag className="h-3.5 w-3.5" />
-              <span>降参</span>
-            </button>
-          ) : null}
-        </div>
-      </Panel>
-
-      {error ? (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/45 px-4 py-2.5 text-xs text-rose-200"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-          <span>{error}</span>
-        </div>
-      ) : null}
-
-      {/* Opponent Strip */}
-      <div
-        className={`grid gap-3 ${
-          opponents.length <= 1
-            ? "mx-auto max-w-md grid-cols-1"
-            : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-        }`}
-      >
-        {opponents.map((opp) => {
-          const isTargetable =
-            isMyActionTurn &&
-            selectedCard?.targetScope === "single" &&
-            Boolean(selectedCardValidTargets?.includes(opp.id));
-          const isSelected = effectiveTargetId === opp.id && selectedCard?.targetScope === "single";
-
-          return (
-            <PlayerHud
-              key={opp.id}
-              name={opp.name}
-              isCpu={opp.isCpu}
-              teamId={opp.teamId}
-              isActiveTurn={view.activePlayerId === opp.id && !isFinished}
-              isAlive={opp.alive}
-              hp={opp.hp}
-              maxHp={opp.maxHp}
-              mp={opp.mp}
-              maxMp={opp.maxMp}
-              gold={opp.gold}
-              handCount={opp.handCount}
-              statuses={opp.statuses.map((s) => ({
-                statusId: s.statusId,
-                turnsRemaining: s.remainingTurns,
-                stacks: s.stacks,
-              }))}
-              isTargetable={isTargetable || (!selectedCard && opp.alive && isMyActionTurn)}
-              isSelectedTarget={isSelected}
-              onSelect={() => setSelectedTargetId(opp.id)}
-            />
-          );
-        })}
+              降参する
+            </Button>
+            <Button variant="quiet" size="sm" onClick={() => setConfirmSurrender(false)}>
+              続ける
+            </Button>
+          </div>
+        ) : isMyActionTurn ? (
+          <Button variant="quiet" size="sm" onClick={() => setConfirmSurrender(true)}>
+            降参
+          </Button>
+        ) : null}
       </div>
 
-      {/* Center Stage: VFX Canvas + Battle Log */}
-      <Panel
-        highlight={isMyDefenseTurn}
-        className="tactical-grid relative overflow-hidden border-slate-800"
-      >
-        <VfxCanvas events={vfxQueue} />
-
-        <div className="relative z-10 flex flex-col gap-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
-              <Swords className="h-4 w-4 text-amber-300" />
-              <span>バトルログ & VFX ステージ</span>
-            </div>
-            <span className="font-mono text-[10px] text-slate-500">
-              {visibleEvents.length} events
-            </span>
-          </div>
-
-          <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1 sm:max-h-64">
-            {visibleEvents.map((ev) => (
-              <div
-                key={ev.seq}
-                className={`flex items-start gap-2 rounded-lg border px-3 py-1.5 text-xs leading-relaxed ${getEventToneClass(ev.type)}`}
-              >
-                <span className="mt-0.5 shrink-0 font-mono text-[10px] opacity-60">#{ev.seq}</span>
-                <div className="min-w-0 flex-1">
-                  <span>{ev.message}</span>
-                  {ev.element ? (
-                    <span
-                      className={`ml-1.5 inline-flex rounded border px-1 py-0 text-[9px] font-bold ${ELEMENT_META[ev.element].badgeClass}`}
-                    >
-                      {ELEMENT_META[ev.element].label}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-            ))}
-            <div ref={logEndRef} />
-          </div>
-        </div>
-      </Panel>
-
-      {/* Defense Prompt Banner */}
-      {isMyDefenseTurn && incomingAttack && selfPlayer ? (
-        <Panel highlight className="border-rose-500/50 bg-rose-950/25 p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-400/40 bg-rose-500/20 text-rose-200">
-                <ShieldAlert className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-rose-100">防御選択フェーズ</span>
-                  <span
-                    className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${ELEMENT_META[incomingAttack.element].badgeClass}`}
-                  >
-                    {ELEMENT_META[incomingAttack.element].label}属性
-                  </span>
-                  {incomingAttack.instantDefeat ? (
-                    <StatusBadge tone="rose">
-                      <Skull className="h-3 w-3" />
-                      即死効果
-                    </StatusBadge>
-                  ) : (
-                    <StatusBadge tone="amber">基礎ダメージ {incomingAttack.baseDamage}</StatusBadge>
-                  )}
-                </div>
-                <p className="mt-1 text-xs text-rose-100/85">
-                  <span className="font-semibold">{incomingAttacker?.name ?? "敵"}</span> の{" "}
-                  <span className="font-bold text-amber-200">
-                    「{incomingCard?.name ?? incomingAttack.sourceCardId}」
-                  </span>{" "}
-                  が迫っています。防具で防ぐか、無防御で受けてください。
-                </p>
-              </div>
-            </div>
-
-            <div className="flex shrink-0 flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={busy || selectedDefenseIndex === null}
-                onClick={() =>
-                  void handleDefense(
-                    selectedDefenseIndex === null ? undefined : selectedDefenseIndex,
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <Shield className="h-4 w-4" />
-                <span>選択防具で防御</span>
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleDefense(undefined)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/45 bg-rose-500/20 px-4 py-2 text-xs font-bold text-rose-100 transition hover:bg-rose-500/30 disabled:opacity-50"
-              >
-                <ShieldOff className="h-4 w-4" />
-                <span>無防御で受ける</span>
-              </button>
-            </div>
-          </div>
-        </Panel>
+      {connectionLost ? <Notice>接続が切れました。つなぎ直しています…</Notice> : null}
+      {error ? (
+        <Notice tone="error" onDismiss={() => setError(null)}>
+          {error}
+        </Notice>
       ) : null}
 
-      {/* Self HUD + Action Bar + Hand */}
-      {selfPlayer ? (
-        <div className="grid gap-4 lg:grid-cols-12">
-          <div className="lg:col-span-4 xl:col-span-3">
-            <PlayerHud
-              name={selfPlayer.name}
-              isSelf
-              teamId={selfPlayer.teamId}
-              isActiveTurn={view.activePlayerId === selfPlayer.id && !isFinished}
-              isAlive={selfPlayer.alive}
-              hp={selfPlayer.hp}
-              maxHp={selfPlayer.maxHp}
-              mp={selfPlayer.mp}
-              maxMp={selfPlayer.maxMp}
-              gold={selfPlayer.gold}
-              handCount={myHandIds.length}
-              statuses={selfPlayer.statuses.map((s) => ({
-                statusId: s.statusId,
-                turnsRemaining: s.remainingTurns,
-                stacks: s.stacks,
-              }))}
+      <div className="grid gap-4 lg:grid-cols-[1fr_17rem]">
+        {/* 盤面 */}
+        <section
+          aria-label="盤面"
+          className={`relative isolate flex flex-col overflow-hidden rounded-xl bg-night text-vellum ${
+            opponents.length === 1 ? "min-h-72 md:min-h-[21rem] md:flex-row" : "min-h-96"
+          }`}
+        >
+          {table ? (
+            <img
+              src={table}
+              alt=""
+              className="absolute inset-0 -z-10 h-full w-full object-cover opacity-70"
             />
+          ) : (
+            <CelestialChart
+              drift
+              className="absolute top-1/2 left-1/2 -z-10 w-[46rem] max-w-none -translate-x-1/2 -translate-y-[42%] text-vellum/20"
+            />
+          )}
+
+          <div
+            className={`grid gap-2 p-3 sm:p-4 ${
+              opponents.length === 1
+                ? "content-start md:w-72"
+                : opponents.length === 2
+                  ? "grid-cols-2"
+                  : "grid-cols-1 sm:grid-cols-3"
+            }`}
+          >
+            {opponents.map((opponent) => (
+              <PlayerHud
+                key={opponent.id}
+                ground="night"
+                player={opponent}
+                activeTurn={view.activePlayerId === opponent.id && !isFinished}
+                selectable={
+                  isMyActionTurn &&
+                  selectedCard?.targetScope === "single" &&
+                  Boolean(selectedCardValidTargets?.includes(opponent.id))
+                }
+                selected={isMyActionTurn && effectiveTargetId === opponent.id}
+                onSelect={() => setSelectedTargetId(opponent.id)}
+              />
+            ))}
           </div>
 
-          <Panel className="flex flex-col gap-3 p-4 lg:col-span-8 xl:col-span-9">
-            {/* Action Controls */}
-            {isMyActionTurn ? (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800 pb-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={
-                      busy ||
-                      selectedCardIndex === null ||
-                      (selectedCard?.targetScope === "single" && !effectiveTargetId)
-                    }
-                    onClick={() => {
-                      if (selectedCardIndex === null) return;
-                      void handleAction({
-                        type: "play_card",
-                        cardIndex: selectedCardIndex,
-                        ...(effectiveTargetId ? { targetPlayerId: effectiveTargetId } : {}),
-                      });
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-md shadow-amber-500/20 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>{selectedCard ? `「${selectedCard.name}」を使用` : "カードを使用"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleAction({ type: "pray" })}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>祈る</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setExchangeOpen((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
-                  >
-                    <ArrowLeftRight className="h-3.5 w-3.5" />
-                    <span>両替 MP⇄¥</span>
-                  </button>
-                </div>
-
-                {selectedCard ? (
-                  <div className="text-[11px] text-slate-300">
-                    {selectedCard.targetScope === "single" ? (
-                      <span>
-                        対象:{" "}
-                        <span className="font-bold text-amber-300">
-                          {view.players.find((p) => p.id === effectiveTargetId)?.name ??
-                            "上の相手をクリック"}
-                        </span>
-                      </span>
-                    ) : selectedCard.targetScope === "aoe" ? (
-                      <span className="text-violet-300">全体対象（対象選択不要）</span>
-                    ) : (
-                      <span className="text-emerald-300">自分対象（対象選択不要）</span>
-                    )}
-                  </div>
-                ) : (
-                  <span className="text-[11px] text-slate-400">
-                    手札からカードを選択してください
-                  </span>
-                )}
-              </div>
-            ) : !isMyDefenseTurn && !isFinished ? (
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2.5 text-xs text-slate-400">
-                <span className="inline-flex items-center gap-2">
-                  <Hand className="h-3.5 w-3.5 text-slate-500" />
-                  {waitingPlayer
-                    ? `${waitingPlayer.name} の${
-                        view.phase === "defense_prompt" ? "防御選択" : "行動選択"
-                      }を待機中...`
-                    : "相手の処理中..."}
-                </span>
+          <div className="flex flex-1 items-center justify-center gap-5 p-4 sm:gap-8">
+            {tableCard ? (
+              <div
+                key={lastPlayed?.seq ?? tableCard.id}
+                className="card-reveal w-28 shrink-0 text-ink sm:w-36"
+              >
+                <GameCard card={tableCard} />
               </div>
             ) : null}
+            <ol className="max-w-sm space-y-1.5 font-serif text-[15px] leading-relaxed sm:text-lg">
+              {visibleEvents.slice(-CAPTION_LINES).map((ev, i, lines) => (
+                <li
+                  key={ev.seq}
+                  className={i === lines.length - 1 ? "text-vellum" : "text-vellum-soft"}
+                >
+                  {ev.message}
+                </li>
+              ))}
+            </ol>
+          </div>
 
-            {/* Inline Exchange Panel */}
+          <VfxCanvas events={vfxQueue} />
+        </section>
+
+        <details open className="order-3 lg:relative lg:order-none">
+          <summary className="cursor-pointer font-serif text-lg font-medium lg:pointer-events-none lg:list-none">
+            記録
+          </summary>
+          <ol
+            ref={logRef}
+            className="mt-2 max-h-48 space-y-1.5 overflow-y-auto border-t border-ink/80 pt-3 pr-2 text-[13px] leading-relaxed text-ink-soft lg:absolute lg:inset-x-0 lg:top-8 lg:bottom-0 lg:max-h-none"
+          >
+            {visibleEvents.map((ev) => (
+              <li
+                key={ev.seq}
+                className={
+                  ev.type === "turn.started"
+                    ? "pt-2 text-ink-faint"
+                    : STRONG_EVENTS.has(ev.type)
+                      ? "font-medium text-ink"
+                      : ""
+                }
+              >
+                {ev.message}
+              </li>
+            ))}
+          </ol>
+        </details>
+
+        {/* 手元 */}
+        {selfPlayer ? (
+          <section aria-label="あなたの手元" className="min-w-0 space-y-4 lg:col-span-2">
+            <div className="grid items-center gap-x-6 gap-y-3 md:grid-cols-[17rem_1fr]">
+              <PlayerHud
+                ground="paper"
+                player={{ ...selfPlayer, handCount: myHandIds.length }}
+                activeTurn={(isMyActionTurn || isMyDefenseTurn) && !isFinished}
+              />
+              <div className="space-y-3">
+                <p className="font-serif text-xl leading-snug font-medium" aria-live="polite">
+                  {isFinished ? "決着がつきました。" : prompt}
+                </p>
+                {isMyActionTurn ? (
+                  <>
+                    {selectedCard ? (
+                      <p className="flex flex-wrap items-baseline gap-x-4 text-sm text-ink-soft">
+                        {selectedCard.description}
+                        <CardCost costMp={selectedCard.costMp} costGold={selectedCard.costGold} />
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="primary"
+                        disabled={
+                          busy ||
+                          selectedCardIndex === null ||
+                          (selectedCard?.targetScope === "single" && !effectiveTargetId)
+                        }
+                        onClick={() => {
+                          if (selectedCardIndex === null) return;
+                          void handleAction({
+                            type: "play_card",
+                            cardIndex: selectedCardIndex,
+                            ...(effectiveTargetId ? { targetPlayerId: effectiveTargetId } : {}),
+                          });
+                        }}
+                      >
+                        カードを使う
+                      </Button>
+                      <Button
+                        disabled={busy}
+                        title="カードを1枚引き、MPと所持金を少し得て番を終える"
+                        onClick={() => void handleAction({ type: "pray" })}
+                      >
+                        祈って1枚引く
+                      </Button>
+                      <Button
+                        variant="quiet"
+                        disabled={busy}
+                        aria-expanded={exchangeOpen}
+                        onClick={() => setExchangeOpen((prev) => !prev)}
+                      >
+                        両替する
+                      </Button>
+                    </div>
+                  </>
+                ) : null}
+                {isMyDefenseTurn && incomingAttack ? (
+                  <>
+                    <p className="text-sm text-ink-soft">
+                      {ELEMENT_META[incomingAttack.element].label}属性、
+                      {incomingAttack.instantDefeat ? (
+                        <strong className="text-blood">受ければ即死です。</strong>
+                      ) : (
+                        `威力 ${incomingAttack.baseDamage}。`
+                      )}
+                      防具を選んで受けるか、そのまま受けます。
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="primary"
+                        disabled={busy || selectedDefenseIndex === null}
+                        onClick={() => void handleDefense(selectedDefenseIndex ?? undefined)}
+                      >
+                        選んだカードで防ぐ
+                      </Button>
+                      <Button disabled={busy} onClick={() => void handleDefense(undefined)}>
+                        そのまま受ける
+                      </Button>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            </div>
+
             {exchangeOpen && isMyActionTurn ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-sky-500/35 bg-sky-950/25 px-3.5 py-2.5 text-xs">
-                <div className="flex overflow-hidden rounded-lg border border-slate-700 bg-[#0b0f17]">
-                  <button
-                    type="button"
-                    onClick={() => setExchangeDir("gold_to_mp")}
-                    className={`px-3 py-1.5 font-semibold transition ${
-                      exchangeDir === "gold_to_mp"
-                        ? "bg-sky-500 text-slate-950"
-                        : "text-slate-300 hover:bg-slate-800"
-                    }`}
-                  >
-                    ¥ → MP
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setExchangeDir("mp_to_gold")}
-                    className={`px-3 py-1.5 font-semibold transition ${
-                      exchangeDir === "mp_to_gold"
-                        ? "bg-amber-500 text-slate-950"
-                        : "text-slate-300 hover:bg-slate-800"
-                    }`}
-                  >
-                    MP → ¥
-                  </button>
-                </div>
-
+              <div className="flex flex-wrap items-center gap-3 rounded-lg bg-paper-deep p-4 text-sm">
+                <Segmented
+                  label="両替の向き"
+                  size="sm"
+                  value={exchangeDir}
+                  options={[
+                    { value: "gold_to_mp", label: "¥をMPに" },
+                    { value: "mp_to_gold", label: "MPを¥に" },
+                  ]}
+                  onChange={setExchangeDir}
+                />
                 <label className="flex items-center gap-2">
-                  <span className="text-slate-300">量:</span>
+                  量
                   <input
                     type="number"
                     min={1}
                     max={Math.max(1, maxExchangeAmount)}
                     value={exchangeAmount}
-                    onChange={(e) => {
-                      const val = Number.parseInt(e.target.value, 10);
-                      setExchangeAmount(Number.isFinite(val) ? Math.max(1, val) : 1);
-                    }}
-                    className="w-16 rounded-lg border border-slate-700 bg-[#0b0f17] px-2 py-1 text-center font-mono text-slate-100 focus:border-sky-400 focus:outline-none"
+                    onChange={(e) =>
+                      setExchangeAmount(Math.max(1, Number.parseInt(e.target.value, 10) || 1))
+                    }
+                    className={`${INPUT_CLASS} !w-20 !py-1.5`}
                   />
                 </label>
-
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="primary"
                   disabled={busy || maxExchangeAmount < exchangeAmount}
                   onClick={() =>
                     void handleAction({
@@ -812,150 +663,101 @@ export function BattleArena({
                       amount: exchangeAmount,
                     })
                   }
-                  className="rounded-lg bg-sky-500 px-3 py-1.5 font-bold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  両替を実行
-                </button>
-
-                {maxExchangeAmount < exchangeAmount ? (
-                  <span className="text-rose-300">所持資源が不足しています</span>
-                ) : null}
+                  両替する
+                </Button>
+                <span className="text-ink-soft">
+                  {maxExchangeAmount < exchangeAmount
+                    ? `${maxExchangeAmount}までしか両替できません。`
+                    : "1対1で交換します。"}
+                </span>
               </div>
             ) : null}
 
-            {/* Hand Cards */}
-            <div className="flex gap-2.5 overflow-x-auto pb-2">
-              {myHandIds.length === 0 ? (
-                <div className="flex h-28 w-full items-center justify-center rounded-xl border border-dashed border-slate-700 text-xs text-slate-500">
-                  手札がありません。「祈る」でドローできます。
-                </div>
-              ) : (
-                (() => {
-                  const seenCounts = new Map<string, number>();
-                  return myHandIds.map((cardId, idx) => {
-                    const occurrence = (seenCounts.get(cardId) ?? 0) + 1;
-                    seenCounts.set(cardId, occurrence);
-                    const slotKey = `${view.matchId}-${cardId}#${occurrence}`;
-                    const card = view.knownCards[cardId];
-                    if (!card) return null;
-
-                    const check = isMyDefenseTurn
-                      ? isCardPlayableInDefense(card, selfPlayer.mp, selfPlayer.gold)
-                      : isMyActionTurn
-                        ? isCardPlayableInAction(
-                            card,
-                            selfPlayer.mp,
-                            selfPlayer.gold,
-                            view.validTargetsByCardIndex[idx],
-                          )
-                        : { playable: false, reason: undefined };
-
-                    const isSelected = isMyDefenseTurn
-                      ? selectedDefenseIndex === idx
-                      : selectedCardIndex === idx;
-
-                    return (
-                      <CardTile
-                        key={slotKey}
-                        card={{
-                          id: card.id,
-                          name: card.name,
-                          description: card.description,
-                          category: card.category,
-                          element: card.element,
-                          tier: card.tier,
-                          costMp: card.costMp,
-                          costGold: card.costGold,
-                        }}
-                        selected={isSelected}
+            {myHandIds.length === 0 ? (
+              <p className="rounded-lg bg-paper-deep px-5 py-10 text-center text-sm text-ink-soft">
+                手札がありません。祈ると1枚引けます。
+              </p>
+            ) : (
+              <ul className="-mx-4 flex gap-2.5 overflow-x-auto px-4 pt-3 pb-3 sm:-mx-8 sm:px-8">
+                {handSlots.map(({ key, card, index }) => {
+                  const check = isMyDefenseTurn
+                    ? isCardPlayableInDefense(card, selfPlayer.mp, selfPlayer.gold)
+                    : isMyActionTurn
+                      ? isCardPlayableInAction(
+                          card,
+                          selfPlayer.mp,
+                          selfPlayer.gold,
+                          view.validTargetsByCardIndex[index],
+                        )
+                      : { playable: false, reason: undefined };
+                  const toggle = (prev: number | null) => (prev === index ? null : index);
+                  return (
+                    <li key={key} className="w-36 shrink-0">
+                      <GameCard
+                        card={card}
+                        selected={
+                          (isMyDefenseTurn ? selectedDefenseIndex : selectedCardIndex) === index
+                        }
                         disabled={!check.playable || busy}
-                        disabledReason={check.reason}
-                        compact
-                        onClick={() => {
-                          if (isMyDefenseTurn) {
-                            setSelectedDefenseIndex((prev) => (prev === idx ? null : idx));
-                          } else if (isMyActionTurn) {
-                            setSelectedCardIndex((prev) => (prev === idx ? null : idx));
-                          }
-                        }}
+                        note={check.reason}
+                        onClick={() =>
+                          isMyDefenseTurn
+                            ? setSelectedDefenseIndex(toggle)
+                            : setSelectedCardIndex(toggle)
+                        }
                       />
-                    );
-                  });
-                })()
-              )}
-            </div>
-          </Panel>
-        </div>
-      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        ) : null}
+      </div>
 
-      {/* Victory / Defeat Modal */}
+      {/* 決着 */}
       {isFinished ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <Panel
-            highlight={iWon}
-            className={`w-full max-w-md p-6 text-center ${
-              iWon ? "border-amber-400/50" : "border-rose-500/40"
-            }`}
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-night/75 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="match-result"
+            className="w-full max-w-md rounded-xl bg-paper p-7 text-center"
           >
-            <div
-              className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border ${
-                iWon
-                  ? "border-amber-400/50 bg-amber-500/20 text-amber-300"
-                  : "border-rose-400/40 bg-rose-500/20 text-rose-300"
-              }`}
-            >
-              {iWon ? <Trophy className="h-8 w-8" /> : <Heart className="h-8 w-8 opacity-75" />}
-            </div>
-
-            <h3 className="mt-4 text-2xl font-bold text-slate-50">
-              {iWon ? "勝利！" : winnerPlayer || view.winnerTeamId ? "敗北..." : "引き分け"}
-            </h3>
-            <p className="mt-1.5 text-sm text-slate-300">
+            <SceneArt
+              src={sceneArtUrl(iWon ? "victory" : "defeat")}
+              className="arch mx-auto aspect-[4/5] w-36"
+            />
+            <h2 id="match-result" className="mt-5 font-serif text-4xl font-medium">
+              {iWon ? "勝利" : winnerPlayer || view.winnerTeamId ? "敗北" : "引き分け"}
+            </h2>
+            <p className="mt-2 text-sm text-ink-soft">
               {view.winnerTeamId
-                ? `勝利チーム: ${formatTeamLabel(view.winnerTeamId)}（ターン ${view.turn}）`
+                ? `${formatTeamLabel(view.winnerTeamId)}が${view.turn}ターンで制しました。`
                 : winnerPlayer
-                  ? `勝者: ${winnerPlayer.name}（ターン ${view.turn}）`
-                  : `決着ターン: ${view.turn}`}
+                  ? `${winnerPlayer.name}が${view.turn}ターンで制しました。`
+                  : `${view.turn}ターンで全員が倒れました。`}
             </p>
-
-            <div className="mt-5 space-y-1.5 rounded-xl border border-slate-800 bg-[#0b0f17]/90 p-3 text-left text-xs">
+            <ul className="mt-5 border-t border-rule text-sm">
               {view.players.map((p) => (
-                <div key={p.id} className="flex items-center justify-between gap-2">
-                  <span className="truncate font-medium text-slate-200">
-                    {p.name}
-                    {p.teamId ? ` [${formatTeamLabel(p.teamId)}]` : ""}
-                    {p.id === view.winnerId || (view.winnerTeamId && p.teamId === view.winnerTeamId)
-                      ? " 👑"
-                      : ""}
-                  </span>
-                  <span className="shrink-0 font-mono text-slate-400">
-                    HP {p.hp}/{p.maxHp} • MP {p.mp} • ¥{p.gold}
-                  </span>
-                </div>
+                <li key={p.id} className="flex justify-between border-b border-rule py-2">
+                  <span className={p.alive ? "font-medium" : "text-ink-faint"}>{p.name}</span>
+                  <span className="text-ink-soft">{p.alive ? `残りHP ${p.hp}` : "脱落"}</span>
+                </li>
               ))}
-            </div>
-
-            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+            </ul>
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
               {onRestart ? (
-                <button
-                  type="button"
-                  onClick={onRestart}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  <span>もう一度対戦</span>
-                </button>
+                <Button variant="primary" onClick={onRestart}>
+                  もう一度戦う
+                </Button>
               ) : null}
-              <button
-                type="button"
-                onClick={() => void handleLeave()}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-500"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                <span>{mode === "practice" ? "セットアップへ戻る" : "ロビーへ戻る"}</span>
-              </button>
+              <Button onClick={onBackToSetup}>
+                {mode === "practice" ? "相手を選び直す" : "戻る"}
+              </Button>
             </div>
-          </Panel>
+          </div>
         </div>
       ) : null}
     </div>

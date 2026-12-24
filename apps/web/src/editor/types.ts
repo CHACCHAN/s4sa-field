@@ -7,10 +7,11 @@ import type {
   EffectGraphV1,
   Element,
   NodeCatalogCategory,
-  TargetScope,
+  PortType,
   VfxPresetV1,
 } from "@s4sa-field/shared";
-import { IR_VERSION, OFFICIAL_CARDS, VFX_TEMPLATES } from "@s4sa-field/shared";
+import { buildCard, IR_VERSION, OFFICIAL_CARDS, VFX_TEMPLATES } from "@s4sa-field/shared";
+import { CATEGORY_LABELS, ELEMENT_META } from "../battle/labels";
 
 export type EditableCardCategory = Exclude<CardCategory, "status">;
 export type EditableCardStatus = "draft" | "published" | "archived";
@@ -29,9 +30,6 @@ export interface EditorCardDraft {
   costMp: number;
   costGold: number;
   drawWeight: number;
-  targetScope: TargetScope;
-  isAttack: boolean;
-  isDefense: boolean;
   imageAssetId: string | null;
   imageUrl: string | null;
   effectGraph: EffectGraphV1;
@@ -54,9 +52,6 @@ export interface CardPatchProposalData {
   costMp?: number;
   costGold?: number;
   drawWeight?: number;
-  targetScope?: TargetScope;
-  isAttack?: boolean;
-  isDefense?: boolean;
   effectGraph?: EffectGraphV1;
   vfxPreset?: VfxPresetV1;
   summary: string;
@@ -70,129 +65,59 @@ export interface ProposalDiffItem {
 }
 
 export interface NodeCategoryVisual {
-  id: NodeCatalogCategory;
   label: string;
-  headerBg: string;
-  border: string;
-  borderSelected: string;
-  badgeText: string;
-  accentDot: string;
+  /** 部品の見出しと、一覧の印に使う色 */
+  color: string;
 }
 
 export const NODE_CATEGORY_META: Record<NodeCatalogCategory, NodeCategoryVisual> = {
-  trigger: {
-    id: "trigger",
-    label: "トリガー",
-    headerBg: "bg-amber-500/20",
-    border: "border-amber-400/45",
-    borderSelected: "border-amber-300 ring-2 ring-amber-400/40",
-    badgeText: "text-amber-200",
-    accentDot: "bg-amber-400",
-  },
-  condition: {
-    id: "condition",
-    label: "条件",
-    headerBg: "bg-sky-500/20",
-    border: "border-sky-400/45",
-    borderSelected: "border-sky-300 ring-2 ring-sky-400/40",
-    badgeText: "text-sky-200",
-    accentDot: "bg-sky-400",
-  },
-  logic: {
-    id: "logic",
-    label: "論理",
-    headerBg: "bg-violet-500/20",
-    border: "border-violet-400/45",
-    borderSelected: "border-violet-300 ring-2 ring-violet-400/40",
-    badgeText: "text-violet-200",
-    accentDot: "bg-violet-400",
-  },
-  math: {
-    id: "math",
-    label: "演算",
-    headerBg: "bg-cyan-500/20",
-    border: "border-cyan-400/45",
-    borderSelected: "border-cyan-300 ring-2 ring-cyan-400/40",
-    badgeText: "text-cyan-200",
-    accentDot: "bg-cyan-400",
-  },
-  target: {
-    id: "target",
-    label: "対象",
-    headerBg: "bg-teal-500/20",
-    border: "border-teal-400/45",
-    borderSelected: "border-teal-300 ring-2 ring-teal-400/40",
-    badgeText: "text-teal-200",
-    accentDot: "bg-teal-400",
-  },
-  action: {
-    id: "action",
-    label: "アクション",
-    headerBg: "bg-rose-500/20",
-    border: "border-rose-400/45",
-    borderSelected: "border-rose-300 ring-2 ring-rose-400/40",
-    badgeText: "text-rose-200",
-    accentDot: "bg-rose-400",
-  },
-  status: {
-    id: "status",
-    label: "状態異常",
-    headerBg: "bg-purple-500/20",
-    border: "border-purple-400/45",
-    borderSelected: "border-purple-300 ring-2 ring-purple-400/40",
-    badgeText: "text-purple-200",
-    accentDot: "bg-purple-400",
-  },
-  vfx: {
-    id: "vfx",
-    label: "VFX",
-    headerBg: "bg-pink-500/20",
-    border: "border-pink-400/45",
-    borderSelected: "border-pink-300 ring-2 ring-pink-400/40",
-    badgeText: "text-pink-200",
-    accentDot: "bg-pink-400",
-  },
+  trigger: { label: "きっかけ", color: "#141413" },
+  condition: { label: "条件", color: "#386a8c" },
+  logic: { label: "判定", color: "#5d4a78" },
+  math: { label: "計算", color: "#4a7a7a" },
+  target: { label: "対象", color: "#55753f" },
+  action: { label: "効果", color: "#a34a2c" },
+  status: { label: "状態異常", color: "#7d4468" },
+  vfx: { label: "演出", color: "#94702a" },
 };
 
 export const NODE_CATEGORY_ORDER: readonly NodeCatalogCategory[] = [
   "trigger",
-  "condition",
-  "logic",
-  "math",
   "target",
   "action",
   "status",
+  "condition",
+  "logic",
+  "math",
   "vfx",
-] as const;
+];
 
-export const PORT_TYPE_COLOR: Record<string, string> = {
-  flow: "#fbbf24",
-  number: "#38bdf8",
-  boolean: "#a78bfa",
-  target: "#2dd4bf",
-  element: "#fb923c",
+export const PORT_TYPE_META: Record<PortType, { label: string; color: string }> = {
+  flow: { label: "流れ", color: "#141413" },
+  number: { label: "数", color: "#386a8c" },
+  boolean: { label: "判定", color: "#5d4a78" },
+  target: { label: "対象", color: "#55753f" },
+  element: { label: "属性", color: "#b8492b" },
 };
 
-export const TARGET_SCOPE_LABELS: Record<TargetScope, string> = {
-  single: "単体",
-  aoe: "全体",
-  self: "自身",
-  none: "なし",
-};
+const PORT_NAME_LABELS = new Map<string, string>([
+  ["flow", "流れ"],
+  ["true", "はい"],
+  ["false", "いいえ"],
+  ["then", "はい"],
+  ["else", "いいえ"],
+  ["result", "判定"],
+  ["condition", "判定"],
+  ["target", "対象"],
+  ["amount", "量"],
+  ["element", "属性"],
+  ["left", "左"],
+  ["right", "右"],
+  ["value", "答え"],
+]);
 
-export function inferTargetScopeFromGraph(
-  graph: EffectGraphV1,
-  fallback: TargetScope = "single",
-): TargetScope {
-  for (const node of graph.nodes) {
-    if (node.type === "target.select") {
-      const mode = node.params.mode;
-      if (mode === "all_enemies" || mode === "all_alive") return "aoe";
-      if (mode === "self") return "self";
-      if (mode === "selected" || mode === "random_enemy" || mode === "attacker") return "single";
-    }
-  }
-  return fallback;
+export function portLabel(name: string): string {
+  return PORT_NAME_LABELS.get(name) ?? name.toUpperCase();
 }
 
 export function createStarterDraft(): EditorCardDraft {
@@ -202,16 +127,13 @@ export function createStarterDraft(): EditorCardDraft {
     graphId,
     revision: 0,
     status: "draft",
-    name: "新規カスタムカード",
-    description: "敵単体に炎ダメージを与え、VFXを再生する。",
+    name: "名もなきカード",
+    description: "相手1人に火の8ダメージ。",
     category: "weapon",
     element: "fire",
     costMp: 2,
     costGold: 0,
     drawWeight: 68,
-    targetScope: "single",
-    isAttack: true,
-    isDefense: false,
     imageAssetId: null,
     imageUrl: null,
     effectGraph: {
@@ -279,9 +201,6 @@ export function cardDefinitionToDraft(
     costMp: card.costMp,
     costGold: card.costGold,
     drawWeight: card.drawWeight,
-    targetScope: card.targetScope,
-    isAttack: card.isAttack ?? card.category === "weapon",
-    isDefense: card.isDefense ?? card.category === "armor",
     imageAssetId: options?.imageAssetId ?? null,
     imageUrl: options?.imageUrl ?? null,
     effectGraph: {
@@ -306,9 +225,6 @@ export function cardSummaryToDraft(card: CardSummary): EditorCardDraft {
     costMp: card.costMp,
     costGold: card.costGold,
     drawWeight: card.drawWeight,
-    targetScope: inferTargetScopeFromGraph(card.effectGraph, "single"),
-    isAttack: category === "weapon",
-    isDefense: category === "armor",
     imageAssetId: card.imageAssetId,
     imageUrl: card.imageAssetId ? `/api/assets/${encodeURIComponent(card.imageAssetId)}` : null,
     effectGraph: structuredClone(card.effectGraph),
@@ -342,9 +258,9 @@ export function draftToCandidateCard(
   draft: EditorCardDraft,
   tier: CardTier = "standard",
 ): CardDefinition {
-  return {
+  return buildCard({
     id: draft.persistedId ?? draft.graphId,
-    name: draft.name.trim() || "無題カード",
+    name: draft.name.trim() || "名もなきカード",
     description: draft.description,
     category: draft.category,
     element: draft.element,
@@ -352,15 +268,13 @@ export function draftToCandidateCard(
     costMp: draft.costMp,
     costGold: draft.costGold,
     drawWeight: draft.drawWeight,
-    targetScope: draft.targetScope,
-    isAttack: draft.isAttack,
-    isDefense: draft.isDefense,
     effectGraph: {
       ...draft.effectGraph,
       id: draft.graphId,
     },
     vfxPreset: draft.vfxPreset,
-  };
+    imageUrl: draft.imageUrl,
+  });
 }
 
 export function applyProposalToDraft(
@@ -374,25 +288,15 @@ export function applyProposalToDraft(
       }
     : current.effectGraph;
 
-  const nextCategory = proposal.category ?? current.category;
   return {
     ...current,
     name: proposal.name ?? current.name,
     description: proposal.description ?? current.description,
-    category: nextCategory,
+    category: proposal.category ?? current.category,
     element: proposal.element ?? current.element,
     costMp: proposal.costMp ?? current.costMp,
     costGold: proposal.costGold ?? current.costGold,
     drawWeight: proposal.drawWeight ?? current.drawWeight,
-    targetScope:
-      proposal.targetScope ??
-      (proposal.effectGraph
-        ? inferTargetScopeFromGraph(nextGraph, current.targetScope)
-        : current.targetScope),
-    isAttack:
-      proposal.isAttack ?? (proposal.category ? nextCategory === "weapon" : current.isAttack),
-    isDefense:
-      proposal.isDefense ?? (proposal.category ? nextCategory === "armor" : current.isDefense),
     effectGraph: nextGraph,
     vfxPreset: proposal.vfxPreset ? structuredClone(proposal.vfxPreset) : current.vfxPreset,
   };
@@ -410,31 +314,31 @@ export function computeProposalDiff(
   if (proposal.description !== undefined && proposal.description !== current.description) {
     diffs.push({
       field: "description",
-      label: "説明文",
-      before: current.description || "(空)",
+      label: "説明",
+      before: current.description || "なし",
       after: proposal.description,
     });
   }
   if (proposal.category !== undefined && proposal.category !== current.category) {
     diffs.push({
       field: "category",
-      label: "カテゴリ",
-      before: current.category,
-      after: proposal.category,
+      label: "種類",
+      before: CATEGORY_LABELS[current.category],
+      after: CATEGORY_LABELS[proposal.category],
     });
   }
   if (proposal.element !== undefined && proposal.element !== current.element) {
     diffs.push({
       field: "element",
       label: "属性",
-      before: current.element,
-      after: proposal.element,
+      before: ELEMENT_META[current.element].label,
+      after: ELEMENT_META[proposal.element].label,
     });
   }
   if (proposal.costMp !== undefined && proposal.costMp !== current.costMp) {
     diffs.push({
       field: "costMp",
-      label: "MPコスト",
+      label: "MP",
       before: String(current.costMp),
       after: String(proposal.costMp),
     });
@@ -442,7 +346,7 @@ export function computeProposalDiff(
   if (proposal.costGold !== undefined && proposal.costGold !== current.costGold) {
     diffs.push({
       field: "costGold",
-      label: "¥コスト",
+      label: "¥",
       before: String(current.costGold),
       after: String(proposal.costGold),
     });
@@ -450,21 +354,19 @@ export function computeProposalDiff(
   if (proposal.effectGraph) {
     const beforeNodes = current.effectGraph.nodes.length;
     const afterNodes = proposal.effectGraph.nodes.length;
-    const beforeEdges = current.effectGraph.edges.length;
-    const afterEdges = proposal.effectGraph.edges.length;
     diffs.push({
       field: "effectGraph",
-      label: "ノードグラフ IR",
-      before: `${beforeNodes} ノード / ${beforeEdges} エッジ`,
-      after: `${afterNodes} ノード / ${afterEdges} エッジ`,
+      label: "効果",
+      before: `部品${beforeNodes}個`,
+      after: `部品${afterNodes}個`,
     });
   }
   if (proposal.vfxPreset) {
     diffs.push({
       field: "vfxPreset",
-      label: "VFX 演出",
-      before: `${current.vfxPreset.layers.length} レイヤー / ${current.vfxPreset.durationMs}ms`,
-      after: `${proposal.vfxPreset.layers.length} レイヤー / ${proposal.vfxPreset.durationMs}ms`,
+      label: "演出",
+      before: `${current.vfxPreset.layers.length}層`,
+      after: `${proposal.vfxPreset.layers.length}層`,
     });
   }
 

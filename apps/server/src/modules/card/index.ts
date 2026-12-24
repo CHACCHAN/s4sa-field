@@ -16,6 +16,5 @@ export {
   CardService,
   type CardServiceDeps,
   type CreateCardInput,
-  inferCardMechanics,
   type UpdateCardInput,
 } from "./service";

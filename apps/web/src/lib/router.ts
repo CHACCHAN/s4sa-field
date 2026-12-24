@@ -1,4 +1,5 @@
-export type AppRoute = "/practice" | "/online" | "/tournaments" | "/editor" | "/settings";
+export type AppRoute =
+  "/practice" | "/online" | "/tournaments" | "/cards" | "/editor" | "/settings";
 
 export const DEFAULT_ROUTE: AppRoute = "/practice";
 
@@ -6,6 +7,7 @@ const ROUTE_SET: ReadonlySet<string> = new Set<AppRoute>([
   "/practice",
   "/online",
   "/tournaments",
+  "/cards",
   "/editor",
   "/settings",
 ]);

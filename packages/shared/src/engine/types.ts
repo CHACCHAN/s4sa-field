@@ -25,6 +25,8 @@ export interface CardDefinition {
   /** Whether the card can be discarded/used multiple times (all standard cards are consumed). */
   effectGraph: EffectGraphV1;
   vfxPreset: VfxPresetV1;
+  /** カード絵の URL。標準カードは画面側が id から同梱画像を引くため未設定でよい。 */
+  imageUrl?: string | null;
   tags?: readonly string[];
 }
 

@@ -1,8 +1,8 @@
 import type { CardDefinition, EffectRegistry, StatusDefinition } from "../engine/types";
-import { OFFICIAL_CARDS } from "./cards";
+import { OFFICIAL_CARDS, STANDARD_PACK } from "./cards";
 import { OFFICIAL_STATUSES } from "./statuses";
 
-export { OFFICIAL_CARDS, OFFICIAL_STATUSES };
+export { OFFICIAL_CARDS, OFFICIAL_STATUSES, STANDARD_PACK };
 
 /**
  * Builds a fresh EffectRegistry populated with all 36 official cards and 8 official statuses.

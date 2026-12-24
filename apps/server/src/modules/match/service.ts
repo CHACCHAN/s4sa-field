@@ -11,6 +11,7 @@ import {
   type MaskedMatchView,
   type MatchConfig,
   type MatchState,
+  maskEventsForPlayer,
   maskMatchStateForPlayer,
   type PlayerCommand,
   type SessionUser,
@@ -30,7 +31,7 @@ import type {
 
 const MAX_AUTO_CPU_STEPS = 80;
 
-const CPU_NAMES = ["アリス (CPU)", "ボブ (CPU)", "カレン (CPU)"] as const;
+const CPU_NAMES = ["ベアトリーチェ", "カスパル", "ヴィオラ"] as const;
 const CPU_ELEMENTS = ["fire", "water", "wood"] as const;
 
 export class MatchError extends Error {
@@ -327,7 +328,7 @@ export class MatchService {
     const registry = this.registryForRecord(record);
     return {
       view: maskMatchStateForPlayer(record.state, viewerUserId, registry),
-      events,
+      events: maskEventsForPlayer(events, viewerUserId),
       turnDeadlineAt: record.turnDeadlineAt ?? null,
     };
   }

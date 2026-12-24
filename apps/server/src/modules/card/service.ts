@@ -1,6 +1,7 @@
 import {
   type BalanceConfig,
   type BalanceReport,
+  buildCard,
   type CardCategory,
   type CardDefinition,
   type CardStatus,
@@ -105,51 +106,48 @@ export function buildBalanceConfigFromEnv(env: Env): BalanceConfig {
   };
 }
 
-export function inferCardMechanics(
-  effectGraph: EffectGraphV1,
-  category: CardCategory,
-): { targetScope: TargetScope; isAttack: boolean; isDefense: boolean } {
-  let hasAttackEffect = false;
-  let hasDefenseEffect = false;
-  let targetScope: TargetScope = category === "armor" ? "self" : "none";
-
-  for (const node of effectGraph.nodes) {
-    if (node.type === "target.select") {
-      if (node.params.mode === "all_enemies" || node.params.mode === "all_alive") {
-        targetScope = "aoe";
-      } else if (node.params.mode === "self") {
-        targetScope = "self";
-      } else {
-        targetScope = "single";
-      }
-    }
-    if (node.type === "action.deal_damage" && !node.params.selfDamage) {
-      hasAttackEffect = true;
-    }
-    if (node.type === "action.instant_defeat") {
-      hasAttackEffect = true;
-    }
-    if (
-      node.type === "action.mitigate" ||
-      node.type === "action.reflect" ||
-      node.type === "action.negate"
-    ) {
-      hasDefenseEffect = true;
-    }
+/** 保存済みの自作カードを、標準カードと同じ `buildCard` に通して対戦用カードにする。 */
+function toCardDefinition(card: CardRecord, revision: CardRevisionRecord): CardDefinition | null {
+  if (card.category === "status") {
+    return null;
   }
+  return buildCard({
+    id: card.id,
+    name: card.name,
+    description: card.description,
+    category: card.category,
+    element: card.element,
+    tier: card.tier,
+    costMp: card.costMp,
+    costGold: card.costGold,
+    drawWeight: card.drawWeight,
+    effectGraph: revision.effectGraph,
+    vfxPreset: revision.vfxPreset,
+    imageUrl: card.imageAssetId ? `/api/assets/${card.imageAssetId}` : null,
+    tags: ["custom"],
+  });
+}
 
-  if (category === "armor") {
-    return { targetScope: "self", isAttack: false, isDefense: true };
-  }
+interface CardApiMeta {
+  authorId: string | null;
+  isOfficial: boolean;
+  balanceScore: number;
+  imageAssetId: string | null;
+  currentRevisionId: string | null;
+  revisionNo: number;
+  status: CardStatus;
+  balanceReport: BalanceReport | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
 
-  if (targetScope === "none" && hasAttackEffect) {
-    targetScope = "single";
-  }
-
+/** 標準・自作を問わず、API に返すカードは必ずここで組み立てる。 */
+function toCardApiItem(definition: CardDefinition, meta: CardApiMeta): CardApiItem {
   return {
-    targetScope,
-    isAttack: hasAttackEffect,
-    isDefense: hasDefenseEffect,
+    ...definition,
+    ...meta,
+    imageUrl: definition.imageUrl ?? null,
+    currentRevisionNo: meta.revisionNo,
   };
 }
 
@@ -157,81 +155,39 @@ function toCardApiItemFromDb(
   card: CardRecord,
   revision: CardRevisionRecord | null,
 ): CardApiItem | null {
-  if (!revision) {
+  const definition = revision ? toCardDefinition(card, revision) : null;
+  if (!revision || !definition) {
     return null;
   }
-  const mechanics = inferCardMechanics(revision.effectGraph, card.category);
-  return {
-    id: card.id,
+  return toCardApiItem(definition, {
     authorId: card.authorId,
     isOfficial: card.isOfficial,
-    name: card.name,
-    description: card.description,
-    category: card.category,
-    element: card.element,
-    tier: card.tier,
-    costMp: card.costMp,
-    costGold: card.costGold,
-    drawWeight: card.drawWeight,
     balanceScore: card.balanceScore,
     imageAssetId: card.imageAssetId,
-    imageUrl: card.imageAssetId ? `/api/assets/${card.imageAssetId}` : null,
     currentRevisionId: card.currentRevisionId,
     revisionNo: revision.revisionNo,
-    currentRevisionNo: revision.revisionNo,
     status: card.status,
-    targetScope: mechanics.targetScope,
-    isAttack: mechanics.isAttack,
-    isDefense: mechanics.isDefense,
-    effectGraph: revision.effectGraph,
-    vfxPreset: revision.vfxPreset,
     balanceReport: revision.balanceReport,
     createdAt: card.createdAt,
     updatedAt: card.updatedAt,
-  };
+  });
 }
 
 function toCardApiItemFromOfficial(
   card: CardDefinition,
   balanceConfig: BalanceConfig,
 ): CardApiItem {
-  const balanceReport = evaluateCardBalance(
-    {
-      effectGraph: card.effectGraph,
-      costMp: card.costMp,
-      costGold: card.costGold,
-      drawWeight: card.drawWeight,
-      category: card.category,
-    },
-    balanceConfig,
-  );
-  return {
-    id: card.id,
+  const balanceReport = evaluateCardBalance(card, balanceConfig);
+  return toCardApiItem(card, {
     authorId: null,
     isOfficial: true,
-    name: card.name,
-    description: card.description,
-    category: card.category,
-    element: card.element,
-    tier: card.tier,
-    costMp: card.costMp,
-    costGold: card.costGold,
-    drawWeight: card.drawWeight,
     balanceScore: balanceReport.netPower,
     imageAssetId: null,
-    imageUrl: null,
     currentRevisionId: null,
     revisionNo: 1,
-    currentRevisionNo: 1,
     status: "published",
-    targetScope: card.targetScope,
-    isAttack: card.isAttack,
-    isDefense: card.isDefense,
-    tags: card.tags,
-    effectGraph: card.effectGraph,
-    vfxPreset: card.vfxPreset,
     balanceReport,
-  };
+  });
 }
 
 export class CardService {
@@ -257,6 +213,14 @@ export class CardService {
     vfxPreset: VfxPresetV1;
     balanceReport: BalanceReport;
   } {
+    if (input.category === "status") {
+      throw new CardError(
+        400,
+        "UNSUPPORTED_CATEGORY",
+        "Status effects cannot be saved as playable cards",
+      );
+    }
+
     const irResult = validateEffectGraph(input.effectGraph);
     if (!irResult.ok) {
       throw new CardError(400, "INVALID_EFFECT_GRAPH", "Effect graph validation failed", {
@@ -554,9 +518,6 @@ export class CardService {
       if (!currentRevision) {
         continue;
       }
-      if (card.category === "status") {
-        continue;
-      }
       const isVisible =
         card.status === "published" ||
         (userId !== null && card.authorId === userId && card.status !== "archived");
@@ -570,24 +531,14 @@ export class CardService {
         continue;
       }
 
-      const mechanics = inferCardMechanics(irCheck.graph, card.category);
-      definitions.push({
-        id: card.id,
-        name: card.name,
-        description: card.description,
-        category: card.category,
-        element: card.element,
-        tier: card.tier,
-        costMp: card.costMp,
-        costGold: card.costGold,
-        drawWeight: card.drawWeight,
-        targetScope: mechanics.targetScope,
-        isAttack: mechanics.isAttack,
-        isDefense: mechanics.isDefense,
+      const definition = toCardDefinition(card, {
+        ...currentRevision,
         effectGraph: irCheck.graph,
         vfxPreset: vfxCheck.data,
-        tags: ["custom"],
       });
+      if (definition) {
+        definitions.push(definition);
+      }
     }
 
     return definitions;

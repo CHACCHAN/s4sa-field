@@ -16,6 +16,7 @@
     "format": "biome format --write .",
     "typecheck": "tsc -p packages/shared/tsconfig.json --noEmit && tsc -p apps/server/tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
     "test": "bun test",
+    "art:import": "bun apps/server/scripts/import-art.ts",
     "db:generate": "bun run --filter @s4sa-field/server db:generate",
     "db:migrate": "bun run --filter @s4sa-field/server db:migrate",
     "db:migrate:dev": "bun run --filter @s4sa-field/server db:migrate:dev",

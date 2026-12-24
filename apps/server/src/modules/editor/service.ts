@@ -1,6 +1,7 @@
 import {
   type BalanceConfig,
   type BalanceReport,
+  buildCard,
   type CardCategory,
   type CardDefinition,
   createOfficialRegistry,
@@ -23,7 +24,7 @@ import {
 } from "@s4sa-field/shared";
 import type { Env } from "../../config/env";
 import { buildPublicConfig } from "../../config/public-config";
-import { buildBalanceConfigFromEnv, inferCardMechanics } from "../card";
+import { buildBalanceConfigFromEnv } from "../card";
 
 export class EditorError extends Error {
   constructor(
@@ -137,9 +138,6 @@ export class EditorService {
       costGold?: number;
       drawWeight?: number;
       tier?: CardDefinition["tier"];
-      targetScope?: CardDefinition["targetScope"];
-      isAttack?: boolean;
-      isDefense?: boolean;
       effectGraph: unknown;
       vfxPreset?: unknown;
     };
@@ -190,8 +188,7 @@ export class EditorService {
       this.balanceConfig,
     );
 
-    const mechanics = inferCardMechanics(irResult.graph, rawCategory);
-    const candidateCard: CardDefinition = {
+    const candidateCard = buildCard({
       id: input.candidateCard.id ?? "editor-candidate-card",
       name: input.candidateCard.name ?? "試作カード",
       description: input.candidateCard.description ?? "",
@@ -201,13 +198,10 @@ export class EditorService {
       costMp,
       costGold,
       drawWeight: input.candidateCard.drawWeight ?? balance.recommendedDrawWeight,
-      targetScope: input.candidateCard.targetScope ?? mechanics.targetScope,
-      isAttack: input.candidateCard.isAttack ?? mechanics.isAttack,
-      isDefense: input.candidateCard.isDefense ?? mechanics.isDefense,
       effectGraph: irResult.graph,
       vfxPreset,
       tags: ["custom"],
-    };
+    });
 
     const config = this.buildMatchConfig();
     return simulateCardTrials({

@@ -41,7 +41,8 @@ s4sa-field/
 │       ├── vfx/                   # パーティクル・色変化 VFX 定義スキーマ (Zod)
 │       ├── engine/                # 決定論バトルエンジン (Pure Reducer + イベントパイプライン)
 │       ├── balance/               # パワーバジェット計算・80%キャップ・例外枠判定
-│       └── presets/               # 公式カード & 公式状態異常（自作と100%同じ IR 形式）
+│       ├── catalog/               # buildCard / defineCardPack（標準・自作共通のカード組み立て）
+│       └── presets/               # 標準カードパック & 公式状態異常
 ├── apps/
 │   ├── server/                    # Hono on Bun（モジュラモノリス API + WebSocket）
 │   │   └── src/
@@ -57,7 +58,10 @@ s4sa-field/
 │   │           └── asset/         # SeaweedFS 画像検証・WebP 再エンコード・配信
 │   └── web/                       # React + Vite + Tailwind CSS v4
 │       └── src/
-│           ├── pages/             # 練習 / オンライン / トーナメント / エディタ / 設定
+│           ├── assets/art/        # 同梱画像（docs/04-art-prompts.md）
+│           ├── components/        # 共通部品（ui.tsx）と線画（emblems.tsx）
+│           ├── cards/             # GameCard（全画面共通のカード表示）
+│           ├── pages/             # 練習 / オンライン / 大会 / 図鑑 / 工房 / 設定
 │           ├── editor/            # @xyflow/react ノードエディタ + 横並び AI チャット
 │           └── battle/            # リアルタイム対戦 UI + Canvas パーティクル VFX 描画
 ├── charts/

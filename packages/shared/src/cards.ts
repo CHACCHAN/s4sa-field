@@ -21,6 +21,7 @@ export const cardSummarySchema = z.object({
   costGold: z.number().int().min(0),
   drawWeight: z.number().int().min(1).max(100),
   imageAssetId: z.string().nullable(),
+  imageUrl: z.string().nullable().optional(),
   currentRevisionId: z.string().nullable(),
   currentRevisionNo: z.number().int().min(1),
   balanceScore: z.number().nullable(),

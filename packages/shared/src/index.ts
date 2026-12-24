@@ -2,6 +2,7 @@ export * from "./ai";
 export * from "./auth";
 export * from "./balance";
 export * from "./cards";
+export * from "./catalog";
 export * from "./config";
 export * from "./editor";
 export * from "./engine";

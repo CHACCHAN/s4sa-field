@@ -7,3 +7,4 @@ dist/
 .DS_Store
 .devcontainer/data/
 apps/server/src/generated/
+art-inbox/

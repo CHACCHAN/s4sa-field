@@ -9,21 +9,13 @@ import type {
   VfxTemplateKey,
 } from "@s4sa-field/shared";
 import { VFX_EMITTERS, VFX_TEMPLATE_KEYS, VFX_TEMPLATES, VFX_VERSION } from "@s4sa-field/shared";
-import {
-  Activity,
-  AlertTriangle,
-  CheckCircle2,
-  FlaskConical,
-  Gauge,
-  Play,
-  Plus,
-  Sparkles,
-  Trash2,
-} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type QueuedVfxEvent, VfxCanvas } from "../battle/VfxCanvas";
-import { formatPercent, StatusBadge } from "../components/StatusBadge";
+import { CelestialChart } from "../components/emblems";
+import { Button, INPUT_CLASS, Notice, Segmented } from "../components/ui";
 import { api } from "../lib/api";
+import { describeError } from "../lib/errors";
+import { formatPercent } from "../lib/format";
 import { draftToCandidateCard, type EditorCardDraft } from "./types";
 
 const TEMPLATE_LABELS: Record<VfxTemplateKey, string> = {
@@ -40,11 +32,21 @@ const TEMPLATE_LABELS: Record<VfxTemplateKey, string> = {
   stealth: "隠密",
   split: "分散",
   status: "状態異常",
-  exception: "例外ロマン",
+  exception: "例外枠",
 };
 
-const INPUT_CLS =
-  "w-full rounded-lg border border-slate-700/90 bg-[#090c12] px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-amber-400/70";
+const EMITTER_LABELS: Record<VfxEmitter, string> = {
+  burst: "はじける",
+  beam: "光線",
+  slash: "斬撃",
+  ring: "輪",
+  rain: "降りそそぐ",
+  aura: "まとう",
+};
+
+const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-1.5`;
+const COLOR_CLS = "h-9 w-full cursor-pointer rounded-lg border border-ink/25 bg-white p-1";
+const LABEL_CLS = "mb-1 block text-[13px] text-ink-soft";
 
 export function BalanceVfxSimPane({
   draft,
@@ -62,7 +64,6 @@ export function BalanceVfxSimPane({
   onBalanceChange?: (report: BalanceReport | null) => void;
 }) {
   const [balanceReport, setBalanceReport] = useState<BalanceReport | null>(null);
-  const [balanceLoading, setBalanceLoading] = useState(false);
   const [balanceError, setBalanceError] = useState<string | null>(null);
 
   const [vfxEvents, setVfxEvents] = useState<QueuedVfxEvent[]>([]);
@@ -99,7 +100,6 @@ export function BalanceVfxSimPane({
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(async () => {
-      setBalanceLoading(true);
       setBalanceError(null);
       try {
         const report = await api.evaluateCardBalance({
@@ -119,11 +119,7 @@ export function BalanceVfxSimPane({
         }
       } catch (err) {
         if (!cancelled) {
-          setBalanceError(err instanceof Error ? err.message : "バランス評価に失敗しました");
-        }
-      } finally {
-        if (!cancelled) {
-          setBalanceLoading(false);
+          setBalanceError(describeError(err, "強さを計算できませんでした。"));
         }
       }
     }, 300);
@@ -210,7 +206,7 @@ export function BalanceVfxSimPane({
           id: candidate.id,
           name: candidate.name,
           description: candidate.description,
-          category: candidate.category,
+          category: draft.category,
           element: candidate.element,
           tier: candidate.tier,
           costMp: candidate.costMp,
@@ -224,178 +220,118 @@ export function BalanceVfxSimPane({
       });
       setSimResult(res);
     } catch (err) {
-      setSimError(err instanceof Error ? err.message : "シミュレーションに失敗しました");
+      setSimError(describeError(err, "試し撃ちできませんでした。もう一度お試しください。"));
     } finally {
       setSimLoading(false);
     }
   };
 
-  const maxStdPower = balanceConfig?.maxStandardPower;
-  const powerBarPct =
-    balanceReport && maxStdPower && maxStdPower > 0
-      ? Math.min(100, Math.round((balanceReport.netPower / maxStdPower) * 100))
-      : 0;
+  const maxPower = balanceConfig?.maxStandardPower;
+  const isException = balanceReport?.tier === "exception";
+  const costIsLow =
+    balanceReport !== null && balanceReport.totalCost < balanceReport.recommendedMinCost;
 
   return (
-    <div className="flex h-full min-h-[560px] flex-col gap-3 overflow-y-auto pr-0.5">
-      {/* Section 1: Live Balance Meter */}
-      <section className="rounded-2xl border border-slate-800/90 bg-[#0f141e]/95 p-3.5 shadow-lg shadow-black/25">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Gauge className="h-4 w-4 text-emerald-300" />
-            <h3 className="text-xs font-bold text-slate-100">バランス評価メーター</h3>
-          </div>
-          {balanceLoading ? (
-            <StatusBadge tone="cyan">評価中...</StatusBadge>
-          ) : balanceReport ? (
-            <StatusBadge tone={balanceReport.tier === "exception" ? "violet" : "emerald"}>
-              {balanceReport.tier === "exception" ? "例外ロマン枠" : "通常枠"}
-            </StatusBadge>
+    <div className="space-y-8">
+      <section>
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="font-serif text-xl font-medium">強さの目安</h2>
+          {balanceReport ? (
+            <span className={`text-sm ${isException ? "text-clay-deep" : "text-ink-soft"}`}>
+              {isException ? "例外枠" : "通常のカード"}
+            </span>
           ) : null}
         </div>
-
         {balanceError ? (
-          <div className="mt-2 rounded-lg border border-rose-500/35 bg-rose-950/35 px-2.5 py-1.5 text-[11px] text-rose-200">
-            {balanceError}
-          </div>
+          <Notice tone="error">{balanceError}</Notice>
         ) : balanceReport ? (
-          <div className="mt-3 space-y-2.5 text-[11px]">
-            {/* NetPower bar */}
+          <div className="space-y-3 text-sm">
             <div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400">NetPower</span>
-                <span className="font-mono font-bold text-slate-100">
-                  {balanceReport.netPower}
-                  {maxStdPower !== undefined ? ` / ${maxStdPower}` : ""}
-                </span>
+              <div className="flex items-baseline justify-between">
+                <span className="numerals text-3xl font-semibold">{balanceReport.netPower}</span>
+                {maxPower !== undefined ? (
+                  <span className="text-[13px] text-ink-faint">通常の上限 {maxPower}</span>
+                ) : null}
               </div>
-              <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    balanceReport.tier === "exception"
-                      ? "bg-gradient-to-r from-violet-500 to-fuchsia-400"
-                      : balanceReport.valid
-                        ? "bg-gradient-to-r from-emerald-500 to-amber-400"
-                        : "bg-rose-500"
-                  }`}
-                  style={{ width: `${powerBarPct}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Key Metrics Grid */}
-            <div className="grid grid-cols-2 gap-1.5">
-              <div className="rounded-lg border border-slate-800 bg-[#141b28]/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">
-                  {formatPercent(balanceConfig?.standardHpRatioCap)} HP上限
-                </div>
-                <div className="mt-0.5 flex items-center gap-1 font-mono text-xs font-bold">
-                  <span
-                    className={balanceReport.exceedsHpCap ? "text-amber-300" : "text-emerald-300"}
-                  >
-                    {balanceReport.hpCapValue}
-                  </span>
-                  <span className="text-[10px] font-normal text-slate-400">
-                    {balanceReport.exceedsHpCap ? "超過" : "以内"}
-                  </span>
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#141b28]/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">実効発動率</div>
-                <div className="mt-0.5 font-mono text-xs font-bold text-sky-300">
-                  {formatPercent(balanceReport.effectiveProcRate)}
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#141b28]/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">推奨最低コスト</div>
-                <div className="mt-0.5 font-mono text-xs font-bold text-amber-300">
-                  {balanceReport.recommendedMinCost}
-                  <span className="ml-1 text-[10px] font-normal text-slate-400">
-                    (現 {balanceReport.totalCost})
-                  </span>
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#141b28]/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">推奨 drawWeight</div>
-                <div className="mt-0.5 font-mono text-xs font-bold text-slate-100">
-                  {balanceReport.recommendedDrawWeight}
-                  <span className="ml-1 text-[10px] font-normal text-slate-400">
-                    (現 {balanceReport.effectiveDrawWeight})
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                onApplyRecommendedCost(
-                  balanceReport.recommendedMinCost,
-                  balanceReport.recommendedDrawWeight,
-                )
-              }
-              className="w-full rounded-lg border border-amber-400/35 bg-amber-500/10 py-1.5 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/20"
-            >
-              推奨コスト / 重みを適用
-            </button>
-
-            {/* Violations */}
-            {balanceReport.violations.length > 0 ? (
-              <div className="space-y-1">
-                {balanceReport.violations.map((v) => (
+              {maxPower ? (
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-paper-edge">
                   <div
-                    key={`${v.code}_${v.nodeId ?? "card"}_${v.message}`}
-                    className={`flex items-start gap-1.5 rounded-lg border px-2 py-1 text-[10px] ${
-                      v.severity === "error"
-                        ? "border-rose-500/40 bg-rose-950/35 text-rose-200"
-                        : "border-amber-500/30 bg-amber-950/25 text-amber-200"
-                    }`}
-                  >
-                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                    <span>
-                      [{v.code}] {v.message}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-950/25 px-2.5 py-1.5 text-[10px] text-emerald-200">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                <span>バランス規約違反なし</span>
-              </div>
-            )}
+                    className={`h-full ${balanceReport.valid ? "bg-ink" : "bg-blood"}`}
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (balanceReport.netPower / maxPower) * 100))}%`,
+                    }}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            <dl>
+              {(
+                [
+                  ["コスト", balanceReport.totalCost, `${balanceReport.recommendedMinCost}以上`],
+                  [
+                    "引きやすさ",
+                    balanceReport.effectiveDrawWeight,
+                    balanceReport.recommendedDrawWeight,
+                  ],
+                  ["発動率", formatPercent(balanceReport.effectiveProcRate), null],
+                ] as const
+              ).map(([label, value, advice]) => (
+                <div key={label} className="flex justify-between border-t border-rule py-2">
+                  <dt className="text-ink-soft">{label}</dt>
+                  <dd className="font-medium">
+                    {value}
+                    {advice !== null ? (
+                      <span className="ml-2 font-normal text-ink-faint">目安 {advice}</span>
+                    ) : null}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+
+            {balanceReport.violations.map((v) => (
+              <Notice
+                key={`${v.code}_${v.nodeId ?? "card"}_${v.message}`}
+                tone={v.severity === "error" ? "error" : "info"}
+              >
+                {v.message}
+              </Notice>
+            ))}
+
+            {costIsLow ||
+            balanceReport.effectiveDrawWeight !== balanceReport.recommendedDrawWeight ? (
+              <Button
+                size="sm"
+                className="w-full"
+                onClick={() =>
+                  onApplyRecommendedCost(
+                    balanceReport.recommendedMinCost,
+                    balanceReport.recommendedDrawWeight,
+                  )
+                }
+              >
+                目安に合わせる
+              </Button>
+            ) : null}
           </div>
-        ) : null}
+        ) : (
+          <p className="text-sm text-ink-faint">計算しています…</p>
+        )}
       </section>
 
-      {/* Section 2: VFX Layer Editor + Live VfxCanvas */}
-      <section className="rounded-2xl border border-slate-800/90 bg-[#0f141e]/95 p-3.5 shadow-lg shadow-black/25">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-pink-300" />
-            <h3 className="text-xs font-bold text-slate-100">VFX レイヤー編集</h3>
-          </div>
-          <button
-            type="button"
-            onClick={() => playVfxPreview()}
-            className="inline-flex items-center gap-1 rounded-lg bg-pink-500/20 px-2.5 py-1 text-[11px] font-bold text-pink-200 border border-pink-400/40 transition hover:bg-pink-500/30"
-          >
-            <Play className="h-3 w-3" />
-            <span>演出テスト再生</span>
-          </button>
+      <section>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-serif text-xl font-medium">演出</h2>
+          <Button size="sm" onClick={() => playVfxPreview()}>
+            再生する
+          </Button>
         </div>
-
-        {/* Live VfxCanvas Preview Stage */}
-        <div className="tactical-grid relative mt-2.5 h-32 overflow-hidden rounded-xl border border-slate-800 bg-[#090c12]">
+        <div className="relative h-40 overflow-hidden rounded-lg bg-night text-vellum/25">
+          <CelestialChart className="absolute inset-0 m-auto h-[150%] w-full -translate-y-[16%]" />
           <VfxCanvas events={vfxEvents} />
-          <div className="pointer-events-none absolute inset-x-0 bottom-1.5 text-center text-[10px] text-slate-500">
-            Canvas プレビュー ({draft.vfxPreset.layers.length} レイヤー /{" "}
-            {draft.vfxPreset.durationMs}ms)
-          </div>
         </div>
 
-        {/* Quick Template Loader */}
-        <div className="mt-2 flex flex-wrap items-center gap-1">
+        <div className="mt-3 flex flex-wrap gap-1">
           {VFX_TEMPLATE_KEYS.map((key) => (
             <button
               key={key}
@@ -405,82 +341,78 @@ export function BalanceVfxSimPane({
                 onVfxChange(preset);
                 playVfxPreview(preset, TEMPLATE_LABELS[key]);
               }}
-              className="rounded border border-slate-700/80 bg-[#141b28] px-1.5 py-0.5 text-[10px] text-slate-300 transition hover:border-pink-400/50 hover:text-pink-200"
+              className="rounded-md border border-rule bg-white px-2 py-1 text-[13px] hover:border-ink"
             >
               {TEMPLATE_LABELS[key]}
             </button>
           ))}
         </div>
 
-        {/* Global VFX Controls */}
-        <div className="mt-2.5 grid grid-cols-3 gap-2 text-[10px]">
-          <label className="space-y-0.5">
-            <span className="text-slate-400">再生時間 (ms)</span>
-            <input
-              type="number"
-              min={100}
-              max={2500}
-              step={50}
-              value={draft.vfxPreset.durationMs}
-              onChange={(e) =>
-                onVfxChange({
-                  ...draft.vfxPreset,
-                  durationMs: Math.max(100, Math.min(2500, Number(e.target.value) || 600)),
-                })
-              }
-              className={`${INPUT_CLS} font-mono`}
-            />
-          </label>
-          <label className="space-y-0.5">
-            <span className="text-slate-400">
-              画面揺れ ({draft.vfxPreset.screenShake.toFixed(2)})
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={draft.vfxPreset.screenShake}
-              onChange={(e) =>
-                onVfxChange({ ...draft.vfxPreset, screenShake: Number(e.target.value) })
-              }
-              className="mt-1.5 w-full accent-pink-400"
-            />
-          </label>
-          <label className="space-y-0.5">
-            <span className="text-slate-400">フラッシュ色</span>
-            <input
-              type="color"
-              value={draft.vfxPreset.flashColor ?? "#fef08a"}
-              onChange={(e) => onVfxChange({ ...draft.vfxPreset, flashColor: e.target.value })}
-              className="h-[26px] w-full cursor-pointer rounded-lg border border-slate-700 bg-[#090c12] p-0.5"
-            />
-          </label>
-        </div>
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer font-medium">細かく調整する</summary>
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <label>
+              <span className={LABEL_CLS}>長さ（ミリ秒）</span>
+              <input
+                type="number"
+                min={100}
+                max={2500}
+                step={50}
+                value={draft.vfxPreset.durationMs}
+                onChange={(e) =>
+                  onVfxChange({
+                    ...draft.vfxPreset,
+                    durationMs: Math.max(100, Math.min(2500, Number(e.target.value) || 600)),
+                  })
+                }
+                className={INPUT_CLS}
+              />
+            </label>
+            <label>
+              <span className={LABEL_CLS}>揺れ</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={draft.vfxPreset.screenShake}
+                onChange={(e) =>
+                  onVfxChange({ ...draft.vfxPreset, screenShake: Number(e.target.value) })
+                }
+                className="mt-2 w-full accent-ink"
+              />
+            </label>
+            <label>
+              <span className={LABEL_CLS}>閃きの色</span>
+              <input
+                type="color"
+                value={draft.vfxPreset.flashColor ?? "#fef08a"}
+                onChange={(e) => onVfxChange({ ...draft.vfxPreset, flashColor: e.target.value })}
+                className={COLOR_CLS}
+              />
+            </label>
+          </div>
 
-        {/* Layers */}
-        <div className="mt-2.5 space-y-2">
           {draft.vfxPreset.layers.map((layer, idx) => (
             <div
               key={layerKeys[idx] ?? `vfx-slot-${layer.emitter}-${idx}`}
-              className="rounded-xl border border-slate-800 bg-[#0b0f17]/90 p-2 text-[10px]"
+              className="mt-3 border-t border-rule pt-3"
             >
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="font-mono font-bold text-slate-300">Layer {idx + 1}</span>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-medium">{idx + 1}層目</span>
                 {draft.vfxPreset.layers.length > 1 ? (
                   <button
                     type="button"
                     onClick={() => removeLayer(idx)}
-                    className="text-rose-300 hover:text-rose-200"
-                    title="レイヤー削除"
+                    className="text-[13px] text-blood hover:underline"
                   >
-                    <Trash2 className="h-3 w-3" />
+                    消す
                   </button>
                 ) : null}
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <label className="space-y-0.5">
-                  <span className="text-slate-500">Emitter</span>
+              <div className="grid grid-cols-2 gap-2">
+                <label>
+                  <span className={LABEL_CLS}>動き</span>
                   <select
                     value={layer.emitter}
                     onChange={(e) => updateLayer(idx, { emitter: e.target.value as VfxEmitter })}
@@ -488,13 +420,13 @@ export function BalanceVfxSimPane({
                   >
                     {VFX_EMITTERS.map((em) => (
                       <option key={em} value={em}>
-                        {em}
+                        {EMITTER_LABELS[em]}
                       </option>
                     ))}
                   </select>
                 </label>
-                <label className="space-y-0.5">
-                  <span className="text-slate-500">粒数 (1〜120)</span>
+                <label>
+                  <span className={LABEL_CLS}>粒の数</span>
                   <input
                     type="number"
                     min={1}
@@ -505,116 +437,96 @@ export function BalanceVfxSimPane({
                         count: Math.max(1, Math.min(120, Number(e.target.value) || 1)),
                       })
                     }
-                    className={`${INPUT_CLS} font-mono`}
+                    className={INPUT_CLS}
                   />
                 </label>
-                <label className="space-y-0.5">
-                  <span className="text-slate-500">開始色</span>
+                <label>
+                  <span className={LABEL_CLS}>はじめの色</span>
                   <input
                     type="color"
                     value={layer.colorStart}
                     onChange={(e) => updateLayer(idx, { colorStart: e.target.value })}
-                    className="h-6 w-full cursor-pointer rounded border border-slate-700 bg-[#090c12]"
+                    className={COLOR_CLS}
                   />
                 </label>
-                <label className="space-y-0.5">
-                  <span className="text-slate-500">終了色</span>
+                <label>
+                  <span className={LABEL_CLS}>終わりの色</span>
                   <input
                     type="color"
                     value={layer.colorEnd}
                     onChange={(e) => updateLayer(idx, { colorEnd: e.target.value })}
-                    className="h-6 w-full cursor-pointer rounded border border-slate-700 bg-[#090c12]"
+                    className={COLOR_CLS}
                   />
                 </label>
               </div>
             </div>
           ))}
-
           {draft.vfxPreset.layers.length < 3 ? (
-            <button
-              type="button"
-              onClick={addLayer}
-              className="flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-slate-700 py-1.5 text-[11px] text-slate-300 transition hover:border-pink-400/50 hover:text-pink-200"
-            >
-              <Plus className="h-3 w-3" />
-              <span>レイヤー追加 ({draft.vfxPreset.layers.length}/3)</span>
-            </button>
+            <Button size="sm" className="mt-3 w-full" onClick={addLayer}>
+              層を重ねる
+            </Button>
           ) : null}
-        </div>
+        </details>
       </section>
 
-      {/* Section 3: 100-trial Simulation */}
-      <section className="rounded-2xl border border-slate-800/90 bg-[#0f141e]/95 p-3.5 shadow-lg shadow-black/25">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <FlaskConical className="h-4 w-4 text-sky-300" />
-            <h3 className="text-xs font-bold text-slate-100">試運転シミュレーション</h3>
-          </div>
-          <div className="flex rounded-lg border border-slate-700 bg-[#090c12] p-0.5 text-[10px]">
-            {(["1v1", "4p"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setSimMode(mode)}
-                className={`rounded px-2 py-0.5 font-mono font-semibold transition ${
-                  simMode === mode ? "bg-sky-500/25 text-sky-200" : "text-slate-400"
-                }`}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
+      <section>
+        <h2 className="font-serif text-xl font-medium">試し撃ち</h2>
+        <p className="mt-1 mb-3 text-[13px] text-ink-soft">
+          このカードを入れた対戦を100回行い、手ごたえを測ります。
+        </p>
+        <div className="flex gap-2">
+          <Segmented
+            label="試す人数"
+            size="sm"
+            value={simMode}
+            options={[
+              { value: "1v1", label: "2人" },
+              { value: "4p", label: "4人" },
+            ]}
+            onChange={setSimMode}
+          />
+          <Button
+            size="sm"
+            className="flex-1"
+            disabled={simLoading}
+            onClick={() => void runSimulation()}
+          >
+            {simLoading ? "試しています…" : "試し撃ちする"}
+          </Button>
         </div>
-
-        <button
-          type="button"
-          disabled={simLoading}
-          onClick={() => void runSimulation()}
-          className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500/20 border border-sky-400/40 py-2 text-xs font-bold text-sky-200 transition hover:bg-sky-500/30 disabled:opacity-50"
-        >
-          <Activity className={`h-3.5 w-3.5 ${simLoading ? "animate-pulse" : ""}`} />
-          <span>{simLoading ? "100回試運転中..." : "100回試運転シミュレーション"}</span>
-        </button>
-
         {simError ? (
-          <div className="mt-2 rounded-lg border border-rose-500/35 bg-rose-950/35 px-2.5 py-1.5 text-[11px] text-rose-200">
+          <Notice tone="error" className="mt-3">
             {simError}
-          </div>
+          </Notice>
         ) : null}
-
         {simResult ? (
-          <div className="mt-2.5 space-y-2">
-            <div className="grid grid-cols-3 gap-1.5 text-center">
-              <div className="rounded-lg border border-slate-800 bg-[#141b28] p-2">
-                <div className="text-[9px] text-slate-400">平均与ダメ</div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-rose-300">
-                  {simResult.avgDamageDealt.toFixed(1)}
+          <>
+            <dl className="mt-3 text-sm">
+              {(
+                [
+                  ["1回あたりのダメージ", simResult.avgDamageDealt.toFixed(1)],
+                  ["発動率", formatPercent(simResult.procRateObserved)],
+                  ["勝率", formatPercent(simResult.winRate)],
+                ] as const
+              ).map(([label, value]) => (
+                <div key={label} className="flex justify-between border-t border-rule py-2">
+                  <dt className="text-ink-soft">{label}</dt>
+                  <dd className="font-medium">{value}</dd>
                 </div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#141b28] p-2">
-                <div className="text-[9px] text-slate-400">発動率</div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-amber-300">
-                  {formatPercent(simResult.procRateObserved)}
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#141b28] p-2">
-                <div className="text-[9px] text-slate-400">勝率</div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-emerald-300">
-                  {formatPercent(simResult.winRate)}
-                </div>
-              </div>
-            </div>
-
+              ))}
+            </dl>
             {simResult.sampleLogs.length > 0 ? (
-              <div className="max-h-28 space-y-1 overflow-y-auto rounded-lg border border-slate-800 bg-[#090c12] p-2 font-mono text-[10px] text-slate-300">
-                {simResult.sampleLogs.map((line) => (
-                  <div key={line} className="leading-relaxed">
-                    {line}
-                  </div>
-                ))}
-              </div>
+              <details className="text-[13px]">
+                <summary className="cursor-pointer text-ink-soft">1戦目の記録</summary>
+                <ol className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded-lg bg-paper-deep p-3 leading-relaxed">
+                  {simResult.sampleLogs.map((line, i) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: 記録は追記も並べ替えもされない
+                    <li key={i}>{line}</li>
+                  ))}
+                </ol>
+              </details>
             ) : null}
-          </div>
+          </>
         ) : null}
       </section>
     </div>

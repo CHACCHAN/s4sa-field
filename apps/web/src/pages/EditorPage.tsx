@@ -7,24 +7,15 @@ import type {
   StatusDefinition,
   VfxPresetV1,
 } from "@s4sa-field/shared";
-import {
-  AlertCircle,
-  Bot,
-  CheckCircle2,
-  Gauge,
-  GitBranch,
-  ImagePlus,
-  Lock,
-  Shield,
-  Sparkles,
-  X,
-} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { QueuedVfxEvent } from "../battle/VfxCanvas";
-import { Panel, StatusBadge } from "../components/StatusBadge";
+import { SceneArt } from "../components/emblems";
+import { LoginActions } from "../components/LoginActions";
+import { Notice, Segmented } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { AiAssistantPane } from "../editor/AiAssistantPane";
 import { BalanceVfxSimPane } from "../editor/BalanceVfxSimPane";
+import { CardSheet } from "../editor/CardSheet";
 import { EditorTopBar } from "../editor/EditorTopBar";
 import { NodeGraphEditor } from "../editor/NodeGraphEditor";
 import {
@@ -41,20 +32,15 @@ import {
   redoHistory,
   undoHistory,
 } from "../editor/types";
-import { ApiRequestError, api, type EditorCatalogResponse } from "../lib/api";
+import { api, type EditorCatalogResponse } from "../lib/api";
+import { sceneArtUrl } from "../lib/art";
+import { describeError } from "../lib/errors";
 
-type MobilePane = "graph" | "balance" | "ai";
+type SidePane = "balance" | "ai";
+type MobilePane = "card" | "graph" | SidePane;
 
 export function EditorPage() {
-  const {
-    publicConfig,
-    authLoading,
-    authBusy,
-    isGuest,
-    isRegistered,
-    loginWithAuthentik,
-    loginAsDevUser,
-  } = useApp();
+  const { publicConfig, authLoading, isRegistered } = useApp();
 
   const [catalog, setCatalog] = useState<EditorCatalogResponse | null>(null);
   const [myCards, setMyCards] = useState<CardSummary[]>([]);
@@ -75,7 +61,8 @@ export function EditorPage() {
   const [latestBalance, setLatestBalance] = useState<BalanceReport | null>(null);
   const [externalVfxEvent, setExternalVfxEvent] = useState<QueuedVfxEvent | null>(null);
   const externalVfxSeqRef = useRef(10000);
-  const [mobilePane, setMobilePane] = useState<MobilePane>("graph");
+  const [mobilePane, setMobilePane] = useState<MobilePane>("card");
+  const [sidePane, setSidePane] = useState<SidePane>("balance");
 
   const draft = history.present;
 
@@ -100,20 +87,17 @@ export function EditorPage() {
           setMyCards(cardsRes.customCards);
         }
         if (cardsRes.cards && cardsRes.cards.length > 0) {
-          setOfficialTemplates(cardsRes.cards);
+          setOfficialTemplates(cardsRes.cards.filter((c) => !c.tags?.includes("custom")));
         }
         if (cardsRes.statuses && cardsRes.statuses.length > 0) {
           setStatuses(cardsRes.statuses);
         }
       }
     } catch (err) {
-      const message =
-        err instanceof ApiRequestError
-          ? `${err.message} (${err.code})`
-          : err instanceof Error
-            ? err.message
-            : "エディタデータの取得に失敗しました";
-      setToast({ kind: "error", text: message });
+      setToast({
+        kind: "error",
+        text: describeError(err, "カードを読み込めませんでした。ページを読み込み直してください。"),
+      });
     }
   }, [isRegistered]);
 
@@ -177,14 +161,7 @@ export function EditorPage() {
 
   const handleMetaChange = useCallback(
     (patch: Partial<EditorCardDraft>) => {
-      commitDraft((prev) => {
-        const next = { ...prev, ...patch };
-        if (patch.category) {
-          next.isAttack = patch.category === "weapon";
-          next.isDefense = patch.category === "armor";
-        }
-        return next;
-      });
+      commitDraft((prev) => ({ ...prev, ...patch }));
     },
     [commitDraft],
   );
@@ -221,7 +198,7 @@ export function EditorPage() {
       });
       setToast({
         kind: "success",
-        text: `推奨コスト (${minCost}) / drawWeight (${drawWeight}) を適用しました。`,
+        text: "コストと引きやすさを目安に合わせました。",
       });
     },
     [commitDraft],
@@ -234,7 +211,6 @@ export function EditorPage() {
       future: [],
     });
     setDirty(false);
-    setToast({ kind: "success", text: "新規カードを作成しました。" });
   }, []);
 
   const handleSelectMyCard = useCallback((card: CardSummary) => {
@@ -255,7 +231,7 @@ export function EditorPage() {
     setDirty(true);
     setToast({
       kind: "success",
-      text: `公式テンプレート「${card.name}」を読み込みました（別名で保存可能）。`,
+      text: `標準カード「${card.name}」を写しました。元のカードは変わりません。`,
     });
   }, []);
 
@@ -264,7 +240,7 @@ export function EditorPage() {
       commitDraft((prev) => applyProposalToDraft(prev, proposal));
       setToast({
         kind: "success",
-        text: "AI の提案をエディタに反映しました（Undo で元に戻せます）。",
+        text: "助手の案を使いました。「元に戻す」で取り消せます。",
       });
     },
     [commitDraft],
@@ -280,6 +256,7 @@ export function EditorPage() {
       label,
     });
     setMobilePane("balance");
+    setSidePane("balance");
   }, []);
 
   const handleUploadSuccess = useCallback(
@@ -289,7 +266,7 @@ export function EditorPage() {
         imageAssetId: assetId,
         imageUrl: url,
       }));
-      setToast({ kind: "success", text: "画像を WebP 変換して保存しました。" });
+      setToast({ kind: "success", text: "絵を入れました。カードを保存すると確定します。" });
     },
     [commitDraft],
   );
@@ -349,16 +326,16 @@ export function EditorPage() {
         setDirty(false);
         setToast({
           kind: "success",
-          text: `「${savedCard.name}」を${targetStatus === "published" ? "公開" : "下書き"}保存しました (rev.${savedCard.currentRevisionNo})。`,
+          text:
+            targetStatus === "published"
+              ? `「${savedCard.name}」を公開しました。図鑑に載ります。`
+              : `「${savedCard.name}」を下書きに保存しました。`,
         });
       } catch (err) {
-        const msg =
-          err instanceof ApiRequestError
-            ? `${err.message} (${err.code})`
-            : err instanceof Error
-              ? err.message
-              : "保存に失敗しました";
-        setToast({ kind: "error", text: msg });
+        setToast({
+          kind: "error",
+          text: describeError(err, "保存できませんでした。もう一度お試しください。"),
+        });
       } finally {
         setSaving(false);
       }
@@ -375,199 +352,89 @@ export function EditorPage() {
   }, [catalog]);
 
   if (authLoading) {
-    return (
-      <Panel className="p-8 text-center text-xs text-slate-400">
-        セッション権限を確認しています...
-      </Panel>
-    );
+    return <p className="py-20 text-center text-sm text-ink-faint">読み込んでいます…</p>;
   }
 
-  // Authentik-only lock screen for unauthenticated or guest users
   if (!isRegistered) {
     return (
-      <Panel highlight className="tactical-grid mx-auto max-w-2xl p-7 sm:p-10">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-500/15 text-amber-300 shadow-lg shadow-amber-950/40">
-          <Lock className="h-8 w-8" />
-        </div>
-
-        <div className="mt-5 text-center">
-          <StatusBadge tone="amber">Authentik 登録ユーザー限定</StatusBadge>
-          <h2 className="mt-3 text-2xl font-bold text-slate-50">
-            カードエディタはロックされています
-          </h2>
-          <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
-            {isGuest ? "現在ゲストセッションで接続中です。" : "現在ログインしていません。"}
-            以下の機能を利用し、データを PostgreSQL / SeaweedFS に永続化するには Authentik
-            アカウントでのログインが必要です。
+      <div className="grid items-center gap-12 py-8 md:grid-cols-[1fr_20rem] md:py-14">
+        <div>
+          <h1 className="font-serif text-[34px] leading-tight font-medium sm:text-[44px]">工房</h1>
+          <p className="mt-4 max-w-md leading-relaxed text-ink-soft">
+            効果、絵、演出まで、自分だけのカードをつくる場所です。言葉で相談すれば、助手が下ごしらえをします。
           </p>
+          <p className="mt-6 mb-3 text-sm">使うにはログインが必要です。</p>
+          <LoginActions returnTo="/editor" />
         </div>
-
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-800 bg-[#141b28]/80 p-3.5 text-left">
-            <GitBranch className="h-5 w-5 text-amber-300" />
-            <div className="mt-2 text-xs font-bold text-slate-100">ノードエディタ</div>
-            <p className="mt-1 text-[11px] text-slate-400">
-              レッドストーン風配線でカード効果 IR を視覚設計
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-[#141b28]/80 p-3.5 text-left">
-            <Bot className="h-5 w-5 text-sky-300" />
-            <div className="mt-2 text-xs font-bold text-slate-100">AI エージェント</div>
-            <p className="mt-1 text-[11px] text-slate-400">
-              LiteLLM と対話しながらバランス調整・差分適用
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-[#141b28]/80 p-3.5 text-left">
-            <ImagePlus className="h-5 w-5 text-emerald-300" />
-            <div className="mt-2 text-xs font-bold text-slate-100">画像アップロード</div>
-            <p className="mt-1 text-[11px] text-slate-400">
-              WebP 変換・メタ除去後に SeaweedFS へ安全に保存
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
-          <button
-            type="button"
-            disabled={authBusy}
-            onClick={() => loginWithAuthentik("/editor")}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-400 disabled:opacity-50"
-          >
-            <Shield className="h-4 w-4" />
-            <span>Authentik でログイン</span>
-          </button>
-
-          {publicConfig?.auth.devMockEnabled ? (
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={() => void loginAsDevUser()}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-violet-400/40 bg-violet-500/15 px-5 py-3 text-sm font-semibold text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-50"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>Dev Mock 登録ログイン</span>
-            </button>
-          ) : null}
-        </div>
-      </Panel>
+        <SceneArt
+          src={sceneArtUrl("workshop")}
+          className="arch mx-auto aspect-[3/4] w-full max-w-80"
+        />
+      </div>
     );
   }
 
-  const balanceConfig = catalog?.balance ?? publicConfig?.balance;
+  const paneClass = (pane: MobilePane) => (mobilePane === pane ? "" : "hidden xl:block");
+  const sideClass = (pane: SidePane) =>
+    `${mobilePane === pane ? "block" : "hidden"} ${sidePane === pane ? "xl:block" : "xl:hidden"}`;
 
   return (
-    <div className="space-y-3">
-      {/* Status Toast */}
-      {toast ? (
-        <div
-          className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
-            toast.kind === "success"
-              ? "border-emerald-500/40 bg-emerald-950/50 text-emerald-200"
-              : "border-rose-500/40 bg-rose-950/50 text-rose-200"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {toast.kind === "success" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            ) : (
-              <AlertCircle className="h-4 w-4 shrink-0" />
-            )}
-            <span>{toast.text}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="opacity-70 hover:opacity-100"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ) : null}
-
-      {/* Top Bar */}
+    <>
       <EditorTopBar
         draft={draft}
         myCards={myCards}
         officialTemplates={officialTemplates}
-        publicConfig={publicConfig}
         canUndo={history.past.length > 0}
         canRedo={history.future.length > 0}
-        undoCount={history.past.length}
-        redoCount={history.future.length}
         saving={saving}
         dirty={dirty}
-        onMetaChange={handleMetaChange}
         onNewCard={handleNewCard}
         onSelectMyCard={handleSelectMyCard}
         onSelectTemplate={handleSelectTemplate}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onSave={(status) => void handleSave(status)}
-        onUploadSuccess={handleUploadSuccess}
-        onError={(text) => setToast({ kind: "error", text })}
       />
 
-      {/* Mobile Pane Switcher */}
-      <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#0f141e] p-1 xl:hidden">
-        {(
-          [
-            { id: "graph", label: "ノード", icon: GitBranch },
-            { id: "balance", label: "バランス/VFX/試運転", icon: Gauge },
-            { id: "ai", label: "AI", icon: Bot },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = mobilePane === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setMobilePane(tab.id)}
-              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
-                active ? "bg-amber-500/20 text-amber-200" : "text-slate-400"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Live Tier Info Bar (optional quick summary) */}
-      {latestBalance ? (
-        <div className="flex flex-wrap items-center gap-2 px-1 text-[11px] text-slate-400">
-          <StatusBadge tone={latestBalance.tier === "exception" ? "violet" : "emerald"}>
-            {latestBalance.tier === "exception" ? "例外ロマン枠" : "通常枠"}
-          </StatusBadge>
-          <span>
-            NetPower: <span className="font-mono text-slate-200">{latestBalance.netPower}</span>
-          </span>
-          <span>
-            推奨コスト:{" "}
-            <span className="font-mono text-amber-300">{latestBalance.recommendedMinCost}</span>
-          </span>
-          <span>
-            drawWeight:{" "}
-            <span className="font-mono text-slate-200">{latestBalance.effectiveDrawWeight}</span>
-          </span>
-          {catalog ? (
-            <span className="ml-auto font-mono text-[10px] text-slate-500">
-              IR v{catalog.irVersion} / VFX v{catalog.vfxVersion}
-            </span>
-          ) : null}
-        </div>
+      {toast ? (
+        <Notice tone={toast.kind} onDismiss={() => setToast(null)} className="mb-5">
+          {toast.text}
+        </Notice>
       ) : null}
 
-      {/* 3-Pane Workspace */}
-      <div className="grid gap-3 xl:h-[calc(100vh-290px)] xl:min-h-[620px] xl:grid-cols-12">
-        {/* Pane 1: @xyflow/react Node Graph Editor */}
+      <div className="mb-5 flex xl:hidden">
+        <Segmented<MobilePane>
+          label="編集する場所"
+          size="sm"
+          value={mobilePane}
+          options={[
+            { value: "card", label: "カード" },
+            { value: "graph", label: "効果" },
+            { value: "balance", label: "強さと演出" },
+            { value: "ai", label: "助手" },
+          ]}
+          onChange={setMobilePane}
+        />
+      </div>
+
+      <div className="gap-8 xl:grid xl:grid-cols-[15rem_1fr_20rem]">
+        <div className={paneClass("card")}>
+          <CardSheet
+            draft={draft}
+            tier={latestBalance?.tier ?? "standard"}
+            uploadLimitBytes={publicConfig?.upload.maxBytes}
+            onMetaChange={handleMetaChange}
+            onUploadSuccess={handleUploadSuccess}
+            onError={(text) => setToast({ kind: "error", text })}
+          />
+        </div>
+
         <div
-          className={`min-h-0 xl:col-span-6 xl:block ${
-            mobilePane === "graph" ? "block" : "hidden"
-          }`}
+          className={`h-[44rem] xl:h-[calc(100vh-13rem)] xl:min-h-[40rem] ${paneClass("graph")}`}
         >
+          {/* 別のカードを開いたときと、隠れた状態から表示されたときに描き直して全体を収める */}
           <NodeGraphEditor
+            key={`${draft.graphId}:${mobilePane === "graph"}`}
             graph={draft.effectGraph}
             catalogEntries={catalogEntries}
             statuses={statuses}
@@ -575,34 +442,39 @@ export function EditorPage() {
           />
         </div>
 
-        {/* Pane 2: Balance Meter + VFX Layer Editor + 100-trial Simulation */}
-        <div
-          className={`min-h-0 xl:col-span-3 xl:block ${
-            mobilePane === "balance" ? "block" : "hidden"
-          }`}
-        >
-          <BalanceVfxSimPane
-            draft={draft}
-            balanceConfig={balanceConfig}
-            externalVfxEvent={externalVfxEvent}
-            onVfxChange={handleVfxChange}
-            onApplyRecommendedCost={handleApplyRecommendedCost}
-            onBalanceChange={setLatestBalance}
-          />
-        </div>
-
-        {/* Pane 3: AI Assistant SSE Chat */}
-        <div
-          className={`min-h-0 xl:col-span-3 xl:block ${mobilePane === "ai" ? "block" : "hidden"}`}
-        >
-          <AiAssistantPane
-            draft={draft}
-            publicConfig={publicConfig}
-            onApplyProposal={handleApplyProposal}
-            onPreviewVfx={handlePreviewVfx}
-          />
+        <div className="xl:h-[calc(100vh-13rem)] xl:min-h-[40rem] xl:overflow-y-auto xl:pr-1">
+          <div className="mb-5 hidden xl:flex">
+            <Segmented<SidePane>
+              label="右側に出すもの"
+              size="sm"
+              value={sidePane}
+              options={[
+                { value: "balance", label: "強さと演出" },
+                { value: "ai", label: "助手" },
+              ]}
+              onChange={setSidePane}
+            />
+          </div>
+          <div className={sideClass("balance")}>
+            <BalanceVfxSimPane
+              draft={draft}
+              balanceConfig={catalog?.balance ?? publicConfig?.balance}
+              externalVfxEvent={externalVfxEvent}
+              onVfxChange={handleVfxChange}
+              onApplyRecommendedCost={handleApplyRecommendedCost}
+              onBalanceChange={setLatestBalance}
+            />
+          </div>
+          <div className={`h-[calc(100%-4rem)] ${sideClass("ai")}`}>
+            <AiAssistantPane
+              draft={draft}
+              publicConfig={publicConfig}
+              onApplyProposal={handleApplyProposal}
+              onPreviewVfx={handlePreviewVfx}
+            />
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

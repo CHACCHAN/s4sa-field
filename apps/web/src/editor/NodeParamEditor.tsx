@@ -18,26 +18,23 @@ import {
   OFFICIAL_STATUSES,
   TARGET_SELECT_MODES,
 } from "@s4sa-field/shared";
-import { AlertTriangle, Trash2 } from "lucide-react";
 import { ELEMENT_META } from "../battle/labels";
+import { Button, INPUT_CLASS, Notice } from "../components/ui";
+import {
+  COMPARE_OP_LABELS,
+  EVENT_LABELS,
+  MATH_OP_LABELS,
+  REFERENCE_OPTIONS,
+  targetLabel,
+} from "./nodeLabels";
 import { NODE_CATEGORY_META } from "./types";
 
-const TARGET_MODE_LABELS: Record<TargetSelectMode, string> = {
-  self: "self (自身)",
-  selected: "selected (選択敵)",
-  attacker: "attacker (攻撃者)",
-  all_enemies: "all_enemies (敵全体)",
-  all_alive: "all_alive (生存全員)",
-  random_enemy: "random_enemy (敵ランダム)",
-};
-
-const INPUT_CLS =
-  "w-full rounded-lg border border-slate-700/90 bg-[#090c12] px-2.5 py-1.5 text-xs text-slate-100 outline-none transition focus:border-amber-400/70";
+const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-1.5`;
 
 function FieldLabel({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="block space-y-1">
-      <div className="block text-[10px] font-semibold tracking-wide text-slate-400">{label}</div>
+      <div className="block text-[13px] text-ink-soft">{label}</div>
       {children}
     </div>
   );
@@ -77,7 +74,7 @@ export function NodeParamEditor({
     >
       {ELEMENTS.map((el) => (
         <option key={el} value={el}>
-          {ELEMENT_META[el]?.label ?? el} ({el})
+          {ELEMENT_META[el].label}
         </option>
       ))}
     </select>
@@ -87,7 +84,7 @@ export function NodeParamEditor({
     <select value={value} onChange={(e) => onSelect(e.target.value)} className={INPUT_CLS}>
       {statusList.map((st) => (
         <option key={st.id} value={st.id}>
-          {st.name} ({st.id})
+          {st.name}
         </option>
       ))}
     </select>
@@ -97,7 +94,7 @@ export function NodeParamEditor({
     switch (node.type) {
       case "trigger.on_event":
         return (
-          <FieldLabel label="イベントフック">
+          <FieldLabel label="いつ始めるか">
             <select
               value={node.params.event}
               onChange={(e) => updateParams({ event: e.target.value as EventHook })}
@@ -105,7 +102,7 @@ export function NodeParamEditor({
             >
               {EVENT_HOOKS.map((hook) => (
                 <option key={hook} value={hook}>
-                  {hook}
+                  {EVENT_LABELS[hook]}
                 </option>
               ))}
             </select>
@@ -123,7 +120,7 @@ export function NodeParamEditor({
                 step={0.01}
                 value={node.params.probability}
                 onChange={(e) => updateParams({ probability: Number(e.target.value) })}
-                className="flex-1 accent-sky-400"
+                className="flex-1 accent-ink"
               />
               <input
                 type="number"
@@ -136,7 +133,7 @@ export function NodeParamEditor({
                     probability: Math.max(0, Math.min(1, Number(e.target.value) || 0)),
                   })
                 }
-                className="w-16 rounded-lg border border-slate-700 bg-[#090c12] px-2 py-1 font-mono text-xs text-slate-100"
+                className={`${INPUT_CLS} !w-20`}
               />
             </div>
           </FieldLabel>
@@ -145,41 +142,43 @@ export function NodeParamEditor({
       case "cond.compare":
         return (
           <div className="grid grid-cols-3 gap-2">
-            <FieldLabel label="左辺">
+            <FieldLabel label="左">
               <input
                 type="text"
+                list="effect-references"
                 value={String(node.params.left)}
                 onChange={(e) => {
                   const raw = e.target.value;
                   const num = Number(raw);
                   updateParams({ left: raw !== "" && Number.isFinite(num) ? num : raw });
                 }}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
-            <FieldLabel label="演算子">
+            <FieldLabel label="くらべ方">
               <select
                 value={node.params.op}
                 onChange={(e) => updateParams({ op: e.target.value as CompareOp })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               >
                 {COMPARE_OPS.map((op) => (
                   <option key={op} value={op}>
-                    {op}
+                    {COMPARE_OP_LABELS[op]}
                   </option>
                 ))}
               </select>
             </FieldLabel>
-            <FieldLabel label="右辺">
+            <FieldLabel label="右">
               <input
                 type="text"
+                list="effect-references"
                 value={String(node.params.right)}
                 onChange={(e) => {
                   const raw = e.target.value;
                   const num = Number(raw);
                   updateParams({ right: raw !== "" && Number.isFinite(num) ? num : raw });
                 }}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
           </div>
@@ -191,15 +190,15 @@ export function NodeParamEditor({
             <FieldLabel label="属性">
               {renderElementSelect(node.params.element, (element) => updateParams({ element }))}
             </FieldLabel>
-            <FieldLabel label="参照元">
+            <FieldLabel label="どの属性を見るか">
               <select
                 value={node.params.source ?? "attack"}
                 onChange={(e) => updateParams({ source: e.target.value })}
                 className={INPUT_CLS}
               >
-                <option value="attack">attack (攻撃)</option>
-                <option value="defense">defense (防御)</option>
-                <option value="card">card (カード)</option>
+                <option value="attack">攻撃</option>
+                <option value="defense">防御</option>
+                <option value="card">カード</option>
               </select>
             </FieldLabel>
           </div>
@@ -217,9 +216,9 @@ export function NodeParamEditor({
                 onChange={(e) => updateParams({ target: e.target.value })}
                 className={INPUT_CLS}
               >
-                <option value="self">self</option>
-                <option value="selected">selected</option>
-                <option value="attacker">attacker</option>
+                <option value="self">自分</option>
+                <option value="selected">選んだ相手</option>
+                <option value="attacker">攻撃してきた相手</option>
               </select>
             </FieldLabel>
           </div>
@@ -228,26 +227,26 @@ export function NodeParamEditor({
       case "cond.alive_count":
         return (
           <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="演算子">
+            <FieldLabel label="くらべ方">
               <select
                 value={node.params.op}
                 onChange={(e) => updateParams({ op: e.target.value as CompareOp })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               >
                 {COMPARE_OPS.map((op) => (
                   <option key={op} value={op}>
-                    {op}
+                    {COMPARE_OP_LABELS[op]}
                   </option>
                 ))}
               </select>
             </FieldLabel>
-            <FieldLabel label="生存人数">
+            <FieldLabel label="残り人数">
               <input
                 type="number"
                 min={0}
                 value={node.params.count}
                 onChange={(e) => updateParams({ count: Math.max(0, Number(e.target.value) || 0) })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
           </div>
@@ -256,39 +255,41 @@ export function NodeParamEditor({
       case "math.op":
         return (
           <div className="grid grid-cols-3 gap-2">
-            <FieldLabel label="演算">
+            <FieldLabel label="計算">
               <select
                 value={node.params.op}
                 onChange={(e) => updateParams({ op: e.target.value as MathOp })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               >
                 {MATH_OPS.map((op) => (
                   <option key={op} value={op}>
-                    {op}
+                    {MATH_OP_LABELS[op]}
                   </option>
                 ))}
               </select>
             </FieldLabel>
-            <FieldLabel label="a">
+            <FieldLabel label="A">
               <input
                 type="text"
+                list="effect-references"
                 value={String(node.params.a ?? 0)}
                 onChange={(e) => {
                   const num = Number(e.target.value);
                   updateParams({ a: Number.isFinite(num) ? num : e.target.value });
                 }}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
-            <FieldLabel label="b">
+            <FieldLabel label="B">
               <input
                 type="text"
+                list="effect-references"
                 value={String(node.params.b ?? 0)}
                 onChange={(e) => {
                   const num = Number(e.target.value);
                   updateParams({ b: Number.isFinite(num) ? num : e.target.value });
                 }}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
           </div>
@@ -296,7 +297,7 @@ export function NodeParamEditor({
 
       case "target.select":
         return (
-          <FieldLabel label="対象選択モード">
+          <FieldLabel label="誰に">
             <select
               value={node.params.mode}
               onChange={(e) => updateParams({ mode: e.target.value as TargetSelectMode })}
@@ -304,7 +305,7 @@ export function NodeParamEditor({
             >
               {TARGET_SELECT_MODES.map((mode) => (
                 <option key={mode} value={mode}>
-                  {TARGET_MODE_LABELS[mode]}
+                  {targetLabel(mode)}
                 </option>
               ))}
             </select>
@@ -314,20 +315,20 @@ export function NodeParamEditor({
       case "target.redirect":
         return (
           <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="差し替え先">
+            <FieldLabel label="新しい対象">
               <input
                 type="text"
                 value={node.params.newTarget}
                 onChange={(e) => updateParams({ newTarget: e.target.value })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
-            <FieldLabel label="理由ID">
+            <FieldLabel label="理由（記録用）">
               <input
                 type="text"
                 value={node.params.reason ?? ""}
                 onChange={(e) => updateParams({ reason: e.target.value || undefined })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
           </div>
@@ -336,20 +337,20 @@ export function NodeParamEditor({
       case "target.exclude":
         return (
           <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="除外対象">
+            <FieldLabel label="外す人">
               <input
                 type="text"
                 value={node.params.target ?? ""}
                 onChange={(e) => updateParams({ target: e.target.value || undefined })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
-            <FieldLabel label="理由ID">
+            <FieldLabel label="理由（記録用）">
               <input
                 type="text"
                 value={node.params.reason ?? ""}
                 onChange={(e) => updateParams({ reason: e.target.value || undefined })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
           </div>
@@ -359,7 +360,7 @@ export function NodeParamEditor({
         return (
           <div className="space-y-2">
             <div className="grid grid-cols-3 gap-2">
-              <FieldLabel label={node.params.kind === "percent" ? "割合 (0〜1)" : "ダメージ量"}>
+              <FieldLabel label={node.params.kind === "percent" ? "割合（0〜1）" : "ダメージ量"}>
                 <input
                   type="number"
                   min={0}
@@ -368,7 +369,7 @@ export function NodeParamEditor({
                   onChange={(e) =>
                     updateParams({ amount: Math.max(0, Number(e.target.value) || 0) })
                   }
-                  className={`${INPUT_CLS} font-mono`}
+                  className={INPUT_CLS}
                 />
               </FieldLabel>
               <FieldLabel label="属性">
@@ -382,30 +383,30 @@ export function NodeParamEditor({
                 >
                   {DAMAGE_KINDS.map((k) => (
                     <option key={k} value={k}>
-                      {k}
+                      {{ flat: "通常", pierce: "貫通", percent: "割合" }[k]}
                     </option>
                   ))}
                 </select>
               </FieldLabel>
             </div>
-            <div className="flex flex-wrap gap-3 text-[11px] text-slate-300">
+            <div className="flex flex-wrap gap-3 text-sm">
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
                   checked={node.params.selfDamage === true}
                   onChange={(e) => updateParams({ selfDamage: e.target.checked })}
-                  className="accent-amber-400"
+                  className="accent-ink"
                 />
-                <span>自傷デメリット (selfDamage)</span>
+                <span>自分が受ける（反動）</span>
               </label>
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
                   checked={node.params.ignoreDefense === true}
                   onChange={(e) => updateParams({ ignoreDefense: e.target.checked })}
-                  className="accent-rose-400"
+                  className="accent-ink"
                 />
-                <span>防御無視 (ignoreDefense)</span>
+                <span>防御できない</span>
               </label>
             </div>
           </div>
@@ -414,14 +415,14 @@ export function NodeParamEditor({
       case "action.heal":
         return (
           <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label={node.params.kind === "percent" ? "回復割合 (0〜1)" : "回復量"}>
+            <FieldLabel label={node.params.kind === "percent" ? "回復する割合（0〜1）" : "回復量"}>
               <input
                 type="number"
                 min={0}
                 step={node.params.kind === "percent" ? 0.05 : 1}
                 value={node.params.amount}
                 onChange={(e) => updateParams({ amount: Math.max(0, Number(e.target.value) || 0) })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
             <FieldLabel label="種別">
@@ -430,8 +431,8 @@ export function NodeParamEditor({
                 onChange={(e) => updateParams({ kind: e.target.value })}
                 className={INPUT_CLS}
               >
-                <option value="flat">flat (固定値)</option>
-                <option value="percent">percent (割合)</option>
+                <option value="flat">決まった量</option>
+                <option value="percent">最大HPの割合</option>
               </select>
             </FieldLabel>
           </div>
@@ -440,23 +441,23 @@ export function NodeParamEditor({
       case "action.resource":
         return (
           <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="リソース">
+            <FieldLabel label="増減するもの">
               <select
                 value={node.params.resource}
                 onChange={(e) => updateParams({ resource: e.target.value })}
                 className={INPUT_CLS}
               >
                 <option value="mp">MP</option>
-                <option value="gold">¥ (Gold)</option>
-                <option value="max_hp">最大 HP</option>
+                <option value="gold">¥</option>
+                <option value="max_hp">最大HP</option>
               </select>
             </FieldLabel>
-            <FieldLabel label="増減量 (負値で減少)">
+            <FieldLabel label="量（マイナスで減る）">
               <input
                 type="number"
                 value={node.params.amount}
                 onChange={(e) => updateParams({ amount: Number(e.target.value) || 0 })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
           </div>
@@ -464,13 +465,13 @@ export function NodeParamEditor({
 
       case "action.draw":
         return (
-          <FieldLabel label="ドロー枚数">
+          <FieldLabel label="枚数">
             <input
               type="number"
               min={1}
               value={node.params.count}
               onChange={(e) => updateParams({ count: Math.max(1, Number(e.target.value) || 1) })}
-              className={`${INPUT_CLS} font-mono`}
+              className={INPUT_CLS}
             />
           </FieldLabel>
         );
@@ -478,13 +479,13 @@ export function NodeParamEditor({
       case "action.discard":
         return (
           <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="捨札枚数">
+            <FieldLabel label="枚数">
               <input
                 type="number"
                 min={1}
                 value={node.params.count}
                 onChange={(e) => updateParams({ count: Math.max(1, Number(e.target.value) || 1) })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
             <FieldLabel label="対象">
@@ -493,9 +494,9 @@ export function NodeParamEditor({
                 onChange={(e) => updateParams({ target: e.target.value })}
                 className={INPUT_CLS}
               >
-                <option value="self">self</option>
-                <option value="selected">selected</option>
-                <option value="random">random</option>
+                <option value="self">自分</option>
+                <option value="selected">選んだ相手</option>
+                <option value="random">でたらめに</option>
               </select>
             </FieldLabel>
           </div>
@@ -504,16 +505,16 @@ export function NodeParamEditor({
       case "action.mitigate":
         return (
           <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="固定軽減量">
+            <FieldLabel label="減らす量">
               <input
                 type="number"
                 min={0}
                 value={node.params.amount ?? 0}
                 onChange={(e) => updateParams({ amount: Math.max(0, Number(e.target.value) || 0) })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
-            <FieldLabel label="割合軽減 (0〜1)">
+            <FieldLabel label="減らす割合（0〜1）">
               <input
                 type="number"
                 min={0}
@@ -525,7 +526,7 @@ export function NodeParamEditor({
                     ratio: Math.max(0, Math.min(1, Number(e.target.value) || 0)),
                   })
                 }
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
           </div>
@@ -533,7 +534,7 @@ export function NodeParamEditor({
 
       case "action.reflect":
         return (
-          <FieldLabel label="反射倍率 (0〜2)">
+          <FieldLabel label="返す倍率（0〜2）">
             <input
               type="number"
               min={0}
@@ -543,14 +544,14 @@ export function NodeParamEditor({
               onChange={(e) =>
                 updateParams({ ratio: Math.max(0, Math.min(2, Number(e.target.value) || 0)) })
               }
-              className={`${INPUT_CLS} font-mono`}
+              className={INPUT_CLS}
             />
           </FieldLabel>
         );
 
       case "action.negate":
         return (
-          <FieldLabel label={`無効化確率 (${Math.round((node.params.chance ?? 1) * 100)}%)`}>
+          <FieldLabel label={`弾く確率 (${Math.round((node.params.chance ?? 1) * 100)}%)`}>
             <input
               type="range"
               min={0}
@@ -558,7 +559,7 @@ export function NodeParamEditor({
               step={0.05}
               value={node.params.chance ?? 1}
               onChange={(e) => updateParams({ chance: Number(e.target.value) })}
-              className="w-full accent-sky-400"
+              className="w-full accent-ink"
             />
           </FieldLabel>
         );
@@ -566,18 +567,15 @@ export function NodeParamEditor({
       case "action.instant_defeat":
         return (
           <div className="space-y-2">
-            <div className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-950/40 px-2.5 py-1.5 text-[11px] text-rose-200">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span>例外枠 (tier: exception) 必須ノードです</span>
-            </div>
-            <label className="flex items-center gap-2 text-xs text-slate-200">
+            <Notice>この効果を使うと例外枠のカードになります。</Notice>
+            <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={node.params.bypassDefense}
                 onChange={(e) => updateParams({ bypassDefense: e.target.checked })}
-                className="accent-rose-400"
+                className="accent-ink"
               />
-              <span>防御を貫通する (bypassDefense)</span>
+              <span>防御できない</span>
             </label>
           </div>
         );
@@ -594,16 +592,16 @@ export function NodeParamEditor({
                 min={1}
                 value={node.params.turns}
                 onChange={(e) => updateParams({ turns: Math.max(1, Number(e.target.value) || 1) })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
-            <FieldLabel label="スタック">
+            <FieldLabel label="重ねる数">
               <input
                 type="number"
                 min={1}
                 value={node.params.stacks ?? 1}
                 onChange={(e) => updateParams({ stacks: Math.max(1, Number(e.target.value) || 1) })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
           </div>
@@ -615,15 +613,15 @@ export function NodeParamEditor({
             <FieldLabel label="状態異常">
               {renderStatusSelect(node.params.statusId, (statusId) => updateParams({ statusId }))}
             </FieldLabel>
-            <FieldLabel label="解除モード">
+            <FieldLabel label="治し方">
               <select
                 value={node.params.mode ?? "single"}
                 onChange={(e) => updateParams({ mode: e.target.value })}
                 className={INPUT_CLS}
               >
-                <option value="single">single (指定1種)</option>
-                <option value="all_negative">all_negative (弱体全解除)</option>
-                <option value="all">all (全解除)</option>
+                <option value="single">選んだ1つ</option>
+                <option value="all_negative">悪い状態すべて</option>
+                <option value="all">すべて</option>
               </select>
             </FieldLabel>
           </div>
@@ -635,13 +633,13 @@ export function NodeParamEditor({
             <FieldLabel label="状態異常">
               {renderStatusSelect(node.params.statusId, (statusId) => updateParams({ statusId }))}
             </FieldLabel>
-            <FieldLabel label="減少ターン">
+            <FieldLabel label="減らすターン">
               <input
                 type="number"
                 min={1}
                 value={node.params.amount}
                 onChange={(e) => updateParams({ amount: Math.max(1, Number(e.target.value) || 1) })}
-                className={`${INPUT_CLS} font-mono`}
+                className={INPUT_CLS}
               />
             </FieldLabel>
           </div>
@@ -649,16 +647,8 @@ export function NodeParamEditor({
 
       case "vfx.emit":
         return (
-          <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="プリセット参照">
-              <input
-                type="text"
-                value={node.params.presetRef}
-                onChange={(e) => updateParams({ presetRef: e.target.value || "self" })}
-                className={`${INPUT_CLS} font-mono`}
-              />
-            </FieldLabel>
-            <FieldLabel label="レイヤー指定 (任意)">
+          <div>
+            <FieldLabel label="流す層">
               <select
                 value={node.params.layerIndex === undefined ? "" : String(node.params.layerIndex)}
                 onChange={(e) =>
@@ -668,10 +658,10 @@ export function NodeParamEditor({
                 }
                 className={INPUT_CLS}
               >
-                <option value="">全レイヤー</option>
-                <option value="0">Layer 1</option>
-                <option value="1">Layer 2</option>
-                <option value="2">Layer 3</option>
+                <option value="">すべて</option>
+                <option value="0">1層目</option>
+                <option value="1">2層目</option>
+                <option value="2">3層目</option>
               </select>
             </FieldLabel>
           </div>
@@ -679,53 +669,36 @@ export function NodeParamEditor({
 
       default:
         return (
-          <p className="text-[11px] text-slate-400">
-            このノード ({node.type})
-            には編集可能なパラメータがありません。ポート配線で接続してください。
+          <p className="text-sm text-ink-soft">
+            設定する項目はありません。ほかの部品とつないで使います。
           </p>
         );
     }
   };
 
   return (
-    <div className="space-y-2.5 rounded-xl border border-slate-800 bg-[#0b0f17]/90 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${visual.accentDot}`} />
-          <div className="min-w-0">
-            <div className="truncate text-xs font-bold text-slate-100">
-              {catalogEntry?.label ?? node.type}
-            </div>
-            <div className="truncate font-mono text-[10px] text-slate-500">
-              {node.id} · {node.type}
-            </div>
-          </div>
+    <div className="space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="font-medium" style={{ color: visual.color }}>
+            {catalogEntry?.label ?? node.type}
+          </h3>
+          {catalogEntry?.description ? (
+            <p className="mt-0.5 text-[13px] text-ink-soft">{catalogEntry.description}</p>
+          ) : null}
         </div>
-        <button
-          type="button"
-          onClick={() => onDelete(node.id)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/15 px-2 py-1 text-[11px] font-semibold text-rose-200 transition hover:bg-rose-500/25"
-        >
-          <Trash2 className="h-3 w-3" />
-          <span>削除</span>
-        </button>
+        <Button size="sm" variant="danger" onClick={() => onDelete(node.id)}>
+          削除
+        </Button>
       </div>
-
-      {catalogEntry?.description ? (
-        <p className="text-[11px] leading-relaxed text-slate-400">{catalogEntry.description}</p>
-      ) : null}
-
-      <FieldLabel label="カスタムラベル (任意)">
-        <input
-          type="text"
-          value={node.label ?? ""}
-          placeholder={catalogEntry?.label ?? node.type}
-          onChange={(e) => onChange({ ...node, label: e.target.value || undefined })}
-          className={INPUT_CLS}
-        />
-      </FieldLabel>
-
       {renderParams()}
+      <datalist id="effect-references">
+        {REFERENCE_OPTIONS.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </datalist>
     </div>
   );
 }

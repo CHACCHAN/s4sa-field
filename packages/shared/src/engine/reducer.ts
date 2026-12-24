@@ -1133,3 +1133,23 @@ export function maskMatchStateForPlayer(
     knownStatuses,
   };
 }
+
+/**
+ * 相手の手札が分かる情報をイベントから取り除く。
+ * ドローと捨札は「何枚か」は公開情報だが「どのカードか」は本人だけが知ってよい。
+ */
+export function maskEventsForPlayer(
+  events: readonly BattleEvent[],
+  viewerPlayerId: string,
+): BattleEvent[] {
+  return events.map((event) => {
+    if (event.type !== "card.drawn" && event.type !== "card.discarded") return event;
+    const handOwnerId = event.targetId ?? event.actorId;
+    if (handOwnerId === viewerPlayerId) return event;
+
+    const { cardId: _cardId, meta: _meta, ...visible } = event;
+    return event.type === "card.drawn"
+      ? { ...visible, message: event.message.replace(/「[^」]*」を引いた$/, "カードを1枚引いた") }
+      : visible;
+  });
+}

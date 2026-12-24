@@ -1,7 +1,7 @@
 import type { EffectEdge, EffectGraphV1, EffectNode, NodeCatalogEntry } from "@s4sa-field/shared";
 import { IR_VERSION, NODE_CATALOG } from "@s4sa-field/shared";
 import type { Edge, Node } from "@xyflow/react";
-import { PORT_TYPE_COLOR } from "./types";
+import { PORT_TYPE_META } from "./types";
 
 export interface IrFlowNodeData extends Record<string, unknown> {
   effectNode: EffectNode;
@@ -132,7 +132,7 @@ export function effectGraphToFlow(
     const srcNode = nodeMap.get(edge.from);
     const srcEntry = srcNode ? getCatalogEntry(srcNode.type, catalogEntries) : undefined;
     const outPort = srcEntry?.outputs.find((p) => p.name === edge.fromPort);
-    const stroke = PORT_TYPE_COLOR[outPort?.type ?? "flow"] ?? "#94a3b8";
+    const stroke = PORT_TYPE_META[outPort?.type ?? "flow"].color;
 
     return {
       id: edge.id ?? `e_${edge.from}_${edge.fromPort}_${edge.to}_${edge.toPort}_${idx}`,
@@ -144,7 +144,7 @@ export function effectGraphToFlow(
       animated: (outPort?.type ?? "flow") === "flow",
       style: {
         stroke,
-        strokeWidth: 2.2,
+        strokeWidth: 1.75,
       },
     };
   });

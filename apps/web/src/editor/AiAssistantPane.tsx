@@ -6,20 +6,11 @@ import type {
   VfxPresetV1,
 } from "@s4sa-field/shared";
 import { evaluateCardBalance } from "@s4sa-field/shared";
-import {
-  AlertCircle,
-  Bot,
-  Check,
-  Loader2,
-  Play,
-  Send,
-  Sparkles,
-  Square,
-  Wrench,
-} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { StatusBadge } from "../components/StatusBadge";
-import { api } from "../lib/api";
+import { Button, EmptyState, INPUT_CLASS, Notice, Segmented } from "../components/ui";
+import { ApiRequestError, api } from "../lib/api";
+import { describeError } from "../lib/errors";
+import { formatPercent } from "../lib/format";
 import {
   applyProposalToDraft,
   type CardPatchProposalData,
@@ -32,7 +23,6 @@ interface ToolTraceItem {
   id: string;
   name: string;
   status: "running" | "done";
-  resultSummary?: string;
 }
 
 interface UiChatEntry {
@@ -48,26 +38,18 @@ interface UiChatEntry {
 }
 
 const STARTER_PROMPTS = [
-  "火属性で30%毒付与する武器に調整して",
-  "4人戦向けの挑発サポートカードを作って",
-  "低確率で即死する例外枠のロマン弓を提案して",
-  "VFXをもっと派手なビーム+衝撃波にして",
+  "30%の確率で毒にする火の武器にして",
+  "4人戦で仲間をかばう挑発のカードを作って",
+  "めったに当たらない即死の弓を考えて",
+  "演出をもっと派手にして",
 ];
 
-function formatToolLabel(name: string): string {
-  switch (name) {
-    case "get_editor_catalog":
-      return "カタログ参照";
-    case "propose_card_patch":
-      return "差分パッチ生成";
-    case "evaluate_balance":
-      return "バランス評価";
-    case "simulate_card":
-      return "試運転シミュレーション";
-    default:
-      return name;
-  }
-}
+const TOOL_LABELS: Record<string, string> = {
+  get_editor_catalog: "使える部品を調べる",
+  propose_card_patch: "変更案をまとめる",
+  evaluate_balance: "強さを測る",
+  simulate_card: "試し撃ちする",
+};
 
 export function AiAssistantPane({
   draft,
@@ -206,8 +188,6 @@ export function AiAssistantPane({
                     (event.callId && t.id === event.callId) ||
                     (t.name === event.name && t.status === "running"),
                 );
-                const summary =
-                  event.result !== undefined ? JSON.stringify(event.result).slice(0, 140) : "完了";
                 if (idx === -1) {
                   return {
                     ...item,
@@ -217,7 +197,6 @@ export function AiAssistantPane({
                         id: event.callId ?? `${event.name}_res`,
                         name: event.name,
                         status: "done",
-                        resultSummary: summary,
                       },
                     ],
                   };
@@ -228,7 +207,6 @@ export function AiAssistantPane({
                   nextTools[idx] = {
                     ...existingTool,
                     status: "done",
-                    resultSummary: summary,
                   };
                 }
                 return { ...item, tools: nextTools };
@@ -243,7 +221,13 @@ export function AiAssistantPane({
                 };
               }
               if (event.type === "error") {
-                return { ...item, error: `${event.message} (${event.code})` };
+                return {
+                  ...item,
+                  error: describeError(
+                    new ApiRequestError(500, event.code, event.message),
+                    "返事を受け取れませんでした。もう一度送ってください。",
+                  ),
+                };
               }
               return item;
             }),
@@ -260,7 +244,7 @@ export function AiAssistantPane({
           item.id === assistantId
             ? {
                 ...item,
-                error: err instanceof Error ? err.message : "AI 通信に失敗しました",
+                error: describeError(err, "返事を受け取れませんでした。もう一度送ってください。"),
               }
             : item,
         ),
@@ -279,251 +263,165 @@ export function AiAssistantPane({
   };
 
   const aiEnabled = publicConfig?.ai.enabled ?? false;
-  const aiMock = publicConfig?.ai.devMockEnabled ?? false;
 
   return (
-    <div className="flex h-full min-h-[560px] flex-col overflow-hidden rounded-2xl border border-slate-800/90 bg-[#0f141e]/95 shadow-lg shadow-black/25">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-[#141b28]/90 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Bot className="h-4 w-4 text-sky-300" />
-          <h3 className="text-xs font-bold text-slate-100">AI アシスタント</h3>
-          <StatusBadge tone={aiEnabled ? (aiMock ? "violet" : "cyan") : "slate"}>
-            {aiEnabled ? (aiMock ? "Mock" : "LiteLLM") : "Offline"}
-          </StatusBadge>
-        </div>
-
-        <div className="flex rounded-md border border-slate-700 bg-[#090c12] p-0.5 text-[10px]">
-          {(["1v1", "4p"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setChatMode(m)}
-              className={`rounded px-1.5 py-0.5 font-mono transition ${
-                chatMode === m ? "bg-sky-500/25 text-sky-200" : "text-slate-400"
-              }`}
-            >
-              {m}
-            </button>
-          ))}
-        </div>
+    <div className="flex h-full min-h-[480px] flex-col">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="font-serif text-xl font-medium">助手に相談</h2>
+        <Segmented
+          label="想定する人数"
+          size="sm"
+          value={chatMode}
+          options={[
+            { value: "1v1", label: "2人戦" },
+            { value: "4p", label: "4人戦" },
+          ]}
+          onChange={setChatMode}
+        />
       </div>
 
-      {/* Messages Feed */}
-      <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
-        {entries.length === 0 ? (
-          <div className="space-y-3">
-            <div className="rounded-xl border border-slate-800 bg-[#141b28]/70 p-3 text-[11px] leading-relaxed text-slate-300">
-              <div className="mb-1 flex items-center gap-1.5 font-bold text-sky-200">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>カード設計・バランス調整・VFX生成</span>
-              </div>
-              AI は直接エディタを上書きしません。差分提案カードを確認し、
-              <span className="font-semibold text-amber-200">「エディタに反映」</span>
-              を押すと適用されます（1クリックで Undo 可能）。
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold text-slate-500">クイック指示</div>
-              {STARTER_PROMPTS.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  disabled={!aiEnabled || streaming}
-                  onClick={() => void sendMessage(prompt)}
-                  className="block w-full rounded-lg border border-slate-800 bg-[#0b0f17] px-2.5 py-2 text-left text-[11px] text-slate-300 transition hover:border-sky-400/50 hover:text-sky-200 disabled:opacity-50"
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          entries.map((entry) => {
-            if (entry.role === "user") {
-              return (
-                <div key={entry.id} className="flex justify-end">
-                  <div className="max-w-[88%] rounded-2xl rounded-br-sm border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-[11px] leading-relaxed text-amber-50">
-                    {entry.text}
-                  </div>
-                </div>
-              );
-            }
-
-            const diffs = entry.proposal ? computeProposalDiff(draft, entry.proposal) : [];
-
-            return (
-              <div key={entry.id} className="space-y-2">
-                {/* Tool-call progress chips */}
-                {entry.tools.length > 0 ? (
-                  <div className="flex flex-wrap gap-1">
-                    {entry.tools.map((tool) => (
-                      <span
-                        key={tool.id}
-                        title={tool.resultSummary}
-                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono ${
-                          tool.status === "running"
-                            ? "border-sky-400/40 bg-sky-500/15 text-sky-200"
-                            : "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
-                        }`}
-                      >
-                        {tool.status === "running" ? (
-                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                        ) : (
-                          <Wrench className="h-2.5 w-2.5" />
-                        )}
-                        <span>{formatToolLabel(tool.name)}</span>
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-
-                {/* Assistant streaming text */}
-                {entry.text ? (
-                  <div className="whitespace-pre-wrap rounded-2xl rounded-bl-sm border border-slate-800 bg-[#141b28]/90 px-3 py-2 text-[11px] leading-relaxed text-slate-200">
-                    {entry.text}
-                  </div>
-                ) : streaming && !entry.error && !entry.proposal ? (
-                  <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-[#141b28]/70 px-3 py-1.5 text-[11px] text-slate-400">
-                    <Loader2 className="h-3 w-3 animate-spin text-sky-300" />
-                    <span>思考中...</span>
-                  </div>
-                ) : null}
-
-                {/* Error */}
-                {entry.error ? (
-                  <div className="flex items-start gap-1.5 rounded-xl border border-rose-500/35 bg-rose-950/40 px-2.5 py-2 text-[11px] text-rose-200">
-                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span>{entry.error}</span>
-                  </div>
-                ) : null}
-
-                {/* Structured Proposal Card */}
-                {entry.proposal ? (
-                  <div className="rounded-xl border border-sky-400/40 bg-[#0b1322]/95 p-3 shadow-md">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-sky-200">変更提案</span>
-                      {entry.proposalBalance ? (
-                        <StatusBadge
-                          tone={entry.proposalBalance.tier === "exception" ? "violet" : "emerald"}
-                        >
-                          {entry.proposalBalance.tier === "exception" ? "例外枠" : "通常枠"} · NP{" "}
-                          {entry.proposalBalance.netPower}
-                        </StatusBadge>
-                      ) : null}
-                    </div>
-
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-slate-200">
-                      {entry.proposal.summary}
-                    </p>
-
-                    {diffs.length > 0 ? (
-                      <div className="mt-2 space-y-1 rounded-lg border border-slate-800 bg-[#090c12]/80 p-2 text-[10px]">
-                        {diffs.map((d) => (
-                          <div key={d.field} className="flex items-center justify-between gap-2">
-                            <span className="shrink-0 text-slate-400">{d.label}</span>
-                            <span className="truncate font-mono text-slate-200">
-                              <span className="text-slate-500 line-through">{d.before}</span>
-                              <span className="mx-1 text-slate-500">→</span>
-                              <span className="text-emerald-300">{d.after}</span>
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    {entry.proposalSim ? (
-                      <div className="mt-2 flex items-center justify-between rounded-lg border border-slate-800 bg-[#141b28]/70 px-2 py-1 text-[10px] font-mono text-slate-300">
-                        <span>与ダメ {entry.proposalSim.avgDamageDealt.toFixed(1)}</span>
-                        <span>発動 {Math.round(entry.proposalSim.procRateObserved * 100)}%</span>
-                        <span>勝率 {Math.round(entry.proposalSim.winRate * 100)}%</span>
-                      </div>
-                    ) : null}
-
-                    <div className="mt-2.5 flex gap-1.5">
-                      {entry.proposal.vfxPreset ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            entry.proposal?.vfxPreset &&
-                            onPreviewVfx(entry.proposal.vfxPreset, entry.proposal.name ?? "提案VFX")
-                          }
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-pink-400/40 bg-pink-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-pink-200 transition hover:bg-pink-500/25"
-                        >
-                          <Play className="h-3 w-3" />
-                          <span>VFX</span>
-                        </button>
-                      ) : null}
-
+      {!aiEnabled ? (
+        <EmptyState>このサーバーでは助手（AI）が設定されていません。</EmptyState>
+      ) : (
+        <>
+          <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto text-sm">
+            {entries.length === 0 ? (
+              <>
+                <p className="leading-relaxed text-ink-soft">
+                  作りたいカードを言葉で伝えると、効果や演出の案を出します。カードは「この案を使う」を押すまで変わりません。
+                </p>
+                <ul>
+                  {STARTER_PROMPTS.map((prompt) => (
+                    <li key={prompt}>
                       <button
                         type="button"
-                        onClick={() => entry.proposal && handleApply(entry.id, entry.proposal)}
-                        className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-                          entry.applied
-                            ? "border border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
-                            : "bg-amber-500 text-slate-950 hover:bg-amber-400"
-                        }`}
+                        disabled={streaming}
+                        onClick={() => void sendMessage(prompt)}
+                        className="w-full border-t border-rule py-2.5 text-left hover:text-clay-deep"
                       >
-                        <Check className="h-3.5 w-3.5" />
-                        <span>{entry.applied ? "反映済み (再適用)" : "エディタに反映"}</span>
+                        {prompt}
                       </button>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })
-        )}
-      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              entries.map((entry) => {
+                if (entry.role === "user") {
+                  return (
+                    <p key={entry.id} className="ml-8 rounded-lg bg-paper-edge px-3.5 py-2.5">
+                      {entry.text}
+                    </p>
+                  );
+                }
+                const { proposal } = entry;
+                const diffs = proposal ? computeProposalDiff(draft, proposal) : [];
+                const runningTool = entry.tools.find((tool) => tool.status === "running");
+                const waiting = streaming && !entry.text && !entry.error && !proposal;
 
-      {/* Input Composer */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void sendMessage();
-        }}
-        className="border-t border-slate-800 bg-[#141b28]/90 p-2.5"
-      >
-        <div className="mb-1.5 flex items-center justify-between text-[10px] text-slate-500">
-          <span>レート上限: {publicConfig ? `${publicConfig.ai.rateLimitPerMin} 回/分` : "—"}</span>
-          <span>SSE ストリーミング</span>
-        </div>
-        <div className="flex gap-1.5">
-          <textarea
-            rows={2}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void sendMessage();
-              }
+                return (
+                  <div key={entry.id} className="space-y-3">
+                    {entry.text ? (
+                      <p className="leading-relaxed whitespace-pre-wrap">{entry.text}</p>
+                    ) : null}
+                    {runningTool || waiting ? (
+                      <p className="text-ink-faint">
+                        {runningTool ? (TOOL_LABELS[runningTool.name] ?? "作業中") : "考えています"}
+                        …
+                      </p>
+                    ) : null}
+                    {entry.error ? <Notice tone="error">{entry.error}</Notice> : null}
+                    {proposal ? (
+                      <div className="rounded-lg border border-ink/35 bg-white p-4">
+                        <p className="leading-relaxed">{proposal.summary}</p>
+                        <dl className="mt-3 text-[13px]">
+                          {diffs.map((d) => (
+                            <div key={d.field} className="border-t border-rule py-1.5">
+                              <dt className="text-ink-faint">{d.label}</dt>
+                              <dd>
+                                <span className="text-ink-faint line-through">{d.before}</span>
+                                <span className="ml-2 font-medium">{d.after}</span>
+                              </dd>
+                            </div>
+                          ))}
+                          {entry.proposalBalance ? (
+                            <div className="flex justify-between border-t border-rule py-1.5">
+                              <dt className="text-ink-faint">強さの目安</dt>
+                              <dd className="font-medium">
+                                {entry.proposalBalance.netPower}
+                                {entry.proposalBalance.tier === "exception" ? "（例外枠）" : ""}
+                              </dd>
+                            </div>
+                          ) : null}
+                          {entry.proposalSim ? (
+                            <div className="flex justify-between border-t border-rule py-1.5">
+                              <dt className="text-ink-faint">試し撃ちの勝率</dt>
+                              <dd className="font-medium">
+                                {formatPercent(entry.proposalSim.winRate)}
+                              </dd>
+                            </div>
+                          ) : null}
+                        </dl>
+                        <div className="mt-3 flex gap-2">
+                          <Button
+                            size="sm"
+                            variant={entry.applied ? "secondary" : "primary"}
+                            className="flex-1"
+                            onClick={() => handleApply(entry.id, proposal)}
+                          >
+                            {entry.applied ? "もう一度使う" : "この案を使う"}
+                          </Button>
+                          {proposal.vfxPreset ? (
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                proposal.vfxPreset &&
+                                onPreviewVfx(proposal.vfxPreset, proposal.name ?? draft.name)
+                              }
+                            >
+                              演出を見る
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void sendMessage();
             }}
-            placeholder={aiEnabled ? "効果やVFXの指示を入力..." : "AI エージェントがオフラインです"}
-            disabled={!aiEnabled}
-            className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-700 bg-[#090c12] px-2.5 py-2 text-[11px] text-slate-100 outline-none transition focus:border-sky-400/70 disabled:opacity-50"
-          />
-          {streaming ? (
-            <button
-              type="button"
-              onClick={() => abortRef.current?.abort()}
-              className="inline-flex shrink-0 items-center justify-center rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 text-rose-200 transition hover:bg-rose-500/30"
-              title="生成を停止"
-            >
-              <Square className="h-4 w-4" />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!aiEnabled || !input.trim()}
-              className="inline-flex shrink-0 items-center justify-center rounded-xl bg-sky-500 px-3 text-slate-950 transition hover:bg-sky-400 disabled:opacity-40"
-              title="送信"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-      </form>
+            className="mt-3 flex items-end gap-2"
+          >
+            <textarea
+              rows={2}
+              aria-label="助手への相談"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void sendMessage();
+                }
+              }}
+              placeholder="どんなカードにしたいですか"
+              className={`${INPUT_CLASS} resize-none`}
+            />
+            {streaming ? (
+              <Button onClick={() => abortRef.current?.abort()}>止める</Button>
+            ) : (
+              <Button type="submit" variant="primary" disabled={!input.trim()}>
+                送る
+              </Button>
+            )}
+          </form>
+        </>
+      )}
     </div>
   );
 }

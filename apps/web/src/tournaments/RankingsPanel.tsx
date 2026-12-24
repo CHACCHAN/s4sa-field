@@ -1,13 +1,20 @@
 import type { RankingEntry } from "@s4sa-field/shared";
-import { AlertCircle, Crown, RefreshCw, Trophy } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Panel, StatusBadge } from "../components/StatusBadge";
-import { ApiRequestError, api } from "../lib/api";
+import { EmptyState, INPUT_CLASS, Notice, Section } from "../components/ui";
+import { api } from "../lib/api";
+import { describeError } from "../lib/errors";
 
 function getCurrentQuarterSeason(): string {
   const now = new Date();
   const q = Math.floor(now.getUTCMonth() / 3) + 1;
   return `${now.getUTCFullYear()}-Q${q}`;
+}
+
+function formatSeason(season: string): string {
+  const quarter = /^(\d{4})-Q([1-4])$/.exec(season);
+  if (!quarter) return season === "all" ? "通算" : season;
+  const first = (Number(quarter[2]) - 1) * 3 + 1;
+  return `${quarter[1]}年 ${first}〜${first + 2}月`;
 }
 
 export function RankingsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
@@ -29,13 +36,7 @@ export function RankingsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
         setAvailableSeasons(merged);
       }
     } catch (err) {
-      if (err instanceof ApiRequestError) {
-        setError(`${err.message} (${err.code})`);
-      } else if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError("ランキングの取得に失敗しました");
-      }
+      setError(describeError(err, "ランキングを読み込めませんでした。"));
     } finally {
       setLoading(false);
     }
@@ -48,96 +49,59 @@ export function RankingsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
   }, [loadRankings, refreshKey]);
 
   return (
-    <Panel className="overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
-        <div className="flex items-center gap-2">
-          <Trophy className="h-4.5 w-4.5 text-amber-300" />
-          <div>
-            <h3 className="text-sm font-bold text-slate-100">シーズンランキング</h3>
-            <p className="font-mono text-[10px] text-slate-500">
-              GET /api/rankings?season={season}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <select
-            aria-label="ランキングシーズン"
-            value={season}
-            onChange={(e) => setSeason(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-[#0b0f17] px-3 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
-          >
-            {availableSeasons.map((s) => (
-              <option key={s} value={s}>
-                {s === "all" ? "通算 (all)" : s}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void loadRankings()}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-slate-500 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          </button>
-        </div>
-      </div>
-
+    <Section
+      title="ランキング"
+      aside={
+        <select
+          aria-label="集計期間"
+          value={season}
+          onChange={(e) => setSeason(e.target.value)}
+          className={`${INPUT_CLASS} !w-auto !py-1.5`}
+        >
+          {availableSeasons.map((s) => (
+            <option key={s} value={s}>
+              {formatSeason(s)}
+            </option>
+          ))}
+        </select>
+      }
+    >
       {error ? (
-        <div className="m-4 flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-950/40 p-3 text-xs text-rose-200">
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-          <span>{error}</span>
-        </div>
-      ) : loading ? (
-        <div className="p-5">
-          <div className="h-24 animate-pulse rounded-xl bg-slate-900/70" />
-        </div>
+        <Notice tone="error">{error}</Notice>
+      ) : loading && items.length === 0 ? (
+        <p className="py-6 text-sm text-ink-faint">読み込んでいます…</p>
       ) : items.length === 0 ? (
-        <div className="px-5 py-8 text-center text-xs text-slate-400">
-          このシーズンのランキング記録はまだありません。トーナメントの試合を完了すると自動集計されます。
-        </div>
+        <EmptyState>この期間の記録はまだありません。大会の試合が終わると載ります。</EmptyState>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] text-left text-xs">
-            <thead className="border-b border-slate-800 bg-[#0b0f17]/80 text-[11px] text-slate-400">
+          <table className="w-full min-w-[30rem] text-left text-sm">
+            <thead className="border-b border-ink/40 text-ink-faint">
               <tr>
-                <th className="px-5 py-3">順位</th>
-                <th className="px-4 py-3">プレイヤー</th>
-                <th className="px-4 py-3 text-right">レーティング</th>
-                <th className="px-4 py-3 text-right">戦績 (勝/敗/分)</th>
-                <th className="px-5 py-3 text-right">優勝</th>
+                <th className="py-2 font-normal">順位</th>
+                <th className="py-2 font-normal">名前</th>
+                <th className="py-2 text-right font-normal">レート</th>
+                <th className="py-2 text-right font-normal">勝・敗・分</th>
+                <th className="py-2 text-right font-normal">優勝</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
-              {items.map((entry, idx) => {
-                const rank = entry.rank ?? idx + 1;
-                return (
-                  <tr key={`${entry.userId}-${entry.season}`} className="hover:bg-slate-800/25">
-                    <td className="px-5 py-3">
-                      <StatusBadge tone={rank === 1 ? "amber" : rank <= 3 ? "cyan" : "slate"}>
-                        {rank === 1 ? <Crown className="h-3 w-3" /> : null}#{rank}
-                      </StatusBadge>
-                    </td>
-                    <td className="px-4 py-3 font-semibold text-slate-100">{entry.displayName}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-amber-300">
-                      {Math.round(entry.rating)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-slate-300">
-                      <span className="text-emerald-300">{entry.wins}</span>/
-                      <span className="text-rose-300">{entry.losses}</span>/
-                      <span className="text-slate-400">{entry.draws}</span>
-                    </td>
-                    <td className="px-5 py-3 text-right font-mono text-amber-200">
-                      {entry.tournamentWins}
-                    </td>
-                  </tr>
-                );
-              })}
+            <tbody>
+              {items.map((entry, idx) => (
+                <tr key={`${entry.userId}-${entry.season}`} className="border-b border-rule">
+                  <td className="numerals py-2.5 text-xl">{entry.rank ?? idx + 1}</td>
+                  <td className="py-2.5 font-medium">{entry.displayName}</td>
+                  <td className="numerals py-2.5 text-right text-lg font-semibold">
+                    {Math.round(entry.rating)}
+                  </td>
+                  <td className="numerals py-2.5 text-right text-lg">
+                    {entry.wins}・{entry.losses}・{entry.draws}
+                  </td>
+                  <td className="numerals py-2.5 text-right text-lg">{entry.tournamentWins}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       )}
-    </Panel>
+    </Section>
   );
 }

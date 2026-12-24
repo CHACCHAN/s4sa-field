@@ -459,12 +459,12 @@ export function VfxCanvas({
         if (active.event.label && overallT < 0.9) {
           const textAlpha = overallT < 0.2 ? overallT / 0.2 : 1 - (overallT - 0.2) / 0.7;
           ctx.save();
-          ctx.font = "700 14px 'Noto Sans JP', system-ui, sans-serif";
+          ctx.font = "600 20px 'EB Garamond', 'Shippori Mincho', serif";
           ctx.textAlign = "center";
-          ctx.fillStyle = `rgba(255, 251, 235, ${Math.max(0, textAlpha).toFixed(3)})`;
+          ctx.fillStyle = `rgba(239, 233, 217, ${Math.max(0, textAlpha).toFixed(3)})`;
           ctx.shadowBlur = 12;
           ctx.shadowColor = "rgba(0,0,0,0.9)";
-          ctx.fillText(active.event.label, width / 2, height * 0.22 - overallT * 16);
+          ctx.fillText(active.event.label, width / 2, height * 0.5 - overallT * 16);
           ctx.restore();
         }
 

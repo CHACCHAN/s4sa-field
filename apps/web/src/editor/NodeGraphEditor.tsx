@@ -12,17 +12,16 @@ import {
   type Connection,
   Controls,
   type Edge,
-  MiniMap,
   type NodeTypes,
   type OnEdgesChange,
   type OnNodesChange,
   ReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { AlertCircle, CheckCircle2, GitBranch, LayoutGrid, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { StatusBadge } from "../components/StatusBadge";
+import { Button, Notice } from "../components/ui";
 import { api, type ValidateEditorResponse } from "../lib/api";
+import { describeError } from "../lib/errors";
 import {
   createNodeFromCatalogEntry,
   effectGraphToFlow,
@@ -33,7 +32,7 @@ import {
 } from "./flowConverter";
 import { IrFlowNodeComponent } from "./IrFlowNode";
 import { NodeParamEditor } from "./NodeParamEditor";
-import { NODE_CATEGORY_META, NODE_CATEGORY_ORDER, PORT_TYPE_COLOR } from "./types";
+import { NODE_CATEGORY_META, NODE_CATEGORY_ORDER, PORT_TYPE_META } from "./types";
 
 const NODE_TYPES: NodeTypes = {
   irNode: IrFlowNodeComponent,
@@ -52,12 +51,11 @@ export function NodeGraphEditor({
 }) {
   const entries = catalogEntries && catalogEntries.length > 0 ? catalogEntries : NODE_CATALOG;
   const [activeCategory, setActiveCategory] = useState<NodeCatalogCategory>("action");
-  const [paletteOpen, setPaletteOpen] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
 
   const [validation, setValidation] = useState<ValidateEditorResponse | null>(null);
-  const [validating, setValidating] = useState(false);
 
   // Sync React Flow state with incoming graph prop
   const initialFlow = useMemo(() => effectGraphToFlow(graph, entries), [graph, entries]);
@@ -94,7 +92,6 @@ export function NodeGraphEditor({
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(async () => {
-      setValidating(true);
       try {
         const res = await api.validateEffectGraph({ effectGraph: graph });
         if (!cancelled) {
@@ -107,14 +104,10 @@ export function NodeGraphEditor({
             errors: [
               {
                 code: "NETWORK_ERROR",
-                message: err instanceof Error ? err.message : "DAG検証に失敗しました",
+                message: describeError(err, "配線を確認できませんでした。"),
               },
             ],
           });
-        }
-      } finally {
-        if (!cancelled) {
-          setValidating(false);
         }
       }
     }, 280);
@@ -165,14 +158,14 @@ export function NodeGraphEditor({
       const srcNode = nodes.find((n) => n.id === connection.source);
       const srcEntry = srcNode ? getCatalogEntry(srcNode.data.effectNode.type, entries) : undefined;
       const outPort = srcEntry?.outputs.find((p) => p.name === (connection.sourceHandle ?? "flow"));
-      const stroke = PORT_TYPE_COLOR[outPort?.type ?? "flow"] ?? "#94a3b8";
+      const stroke = PORT_TYPE_META[outPort?.type ?? "flow"].color;
 
       const newEdge: Edge = {
         ...connection,
         id: `e_${connection.source}_${connection.sourceHandle ?? "flow"}_${connection.target}_${connection.targetHandle ?? "flow"}_${Date.now().toString(36)}`,
         type: "smoothstep",
         animated: (outPort?.type ?? "flow") === "flow",
-        style: { stroke, strokeWidth: 2.2 },
+        style: { stroke, strokeWidth: 1.75 },
       };
 
       setEdges((prev) => {
@@ -270,129 +263,66 @@ export function NodeGraphEditor({
   const validationErrors = validation?.errors ?? [];
 
   return (
-    <div className="flex h-full min-h-[560px] flex-col overflow-hidden rounded-2xl border border-slate-800/90 bg-[#0f141e]/95 shadow-lg shadow-black/30">
-      {/* Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#141b28]/90 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <GitBranch className="h-4 w-4 text-amber-300" />
-          <h3 className="text-xs font-bold text-slate-100">ノードグラフ IR</h3>
-          <StatusBadge tone="slate">
-            {nodes.length}N / {edges.length}E
-          </StatusBadge>
-          {validating ? (
-            <StatusBadge tone="cyan">検証中...</StatusBadge>
-          ) : validation?.valid ? (
-            <StatusBadge tone="emerald">
-              <CheckCircle2 className="h-3 w-3" />
-              DAG OK
-            </StatusBadge>
-          ) : (
-            <StatusBadge tone="rose">
-              <AlertCircle className="h-3 w-3" />
-              {validationErrors.length} エラー
-            </StatusBadge>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
+    <div className="flex h-full flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+        <h2 className="font-serif text-xl font-medium">効果</h2>
+        <div className="flex gap-1.5">
           {selectedEdgeId ? (
-            <button
-              type="button"
-              onClick={handleDeleteSelectedEdge}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 py-1 text-[11px] font-semibold text-rose-200 transition hover:bg-rose-500/25"
-            >
-              <Trash2 className="h-3 w-3" />
-              <span>配線削除</span>
-            </button>
+            <Button size="sm" variant="danger" onClick={handleDeleteSelectedEdge}>
+              配線を消す
+            </Button>
           ) : null}
-          <button
-            type="button"
-            onClick={handleAutoLayout}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-amber-400/50"
-            title="トポロジカル順に自動整列"
-          >
-            <LayoutGrid className="h-3 w-3" />
-            <span>整列</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setPaletteOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-              paletteOpen
-                ? "border-amber-400/50 bg-amber-500/15 text-amber-200"
-                : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600"
-            }`}
-          >
-            {paletteOpen ? <X className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
-            <span>ノード追加</span>
-          </button>
+          <Button size="sm" variant="quiet" onClick={handleAutoLayout}>
+            並びを整える
+          </Button>
+          <Button size="sm" aria-expanded={paletteOpen} onClick={() => setPaletteOpen((v) => !v)}>
+            {paletteOpen ? "一覧を閉じる" : "部品を足す"}
+          </Button>
         </div>
       </div>
 
-      {/* Add-Node Palette (Category Tabs) */}
       {paletteOpen ? (
-        <div className="border-b border-slate-800 bg-[#0b0f17]/95 px-2.5 py-2">
-          <div className="flex flex-wrap gap-1 pb-1.5">
-            {NODE_CATEGORY_ORDER.map((cat) => {
-              const visual = NODE_CATEGORY_META[cat];
-              const active = activeCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setActiveCategory(cat)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition ${
-                    active
-                      ? `${visual.headerBg} ${visual.border} ${visual.badgeText}`
-                      : "border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <span className={`h-1.5 w-1.5 rounded-full ${visual.accentDot}`} />
-                  <span>{visual.label}</span>
-                </button>
-              );
-            })}
+        <div className="mb-3 rounded-lg bg-paper-deep p-3">
+          <div className="mb-3 flex flex-wrap gap-1">
+            {NODE_CATEGORY_ORDER.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                aria-pressed={activeCategory === cat}
+                onClick={() => setActiveCategory(cat)}
+                className={`rounded-md px-2.5 py-1 text-[13px] ${
+                  activeCategory === cat ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-edge"
+                }`}
+              >
+                {NODE_CATEGORY_META[cat].label}
+              </button>
+            ))}
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="grid gap-1.5 sm:grid-cols-2">
             {categoryEntries.map((entry) => (
               <button
                 key={entry.type}
                 type="button"
                 onClick={() => handleAddNode(entry)}
-                title={entry.description}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-[#141b28] px-2 py-1 text-[11px] text-slate-200 transition hover:border-amber-400/50 hover:bg-slate-800"
+                className="rounded-lg border border-rule bg-white px-3 py-2 text-left hover:border-ink"
               >
-                <Plus className="h-3 w-3 text-amber-300" />
-                <span>{entry.label}</span>
-                {entry.exceptionOnly ? (
-                  <span className="rounded bg-rose-500/20 px-1 text-[9px] text-rose-300">例外</span>
-                ) : null}
+                <span className="block text-sm font-medium">{entry.label}</span>
+                <span className="block text-[12px] text-ink-soft">{entry.description}</span>
               </button>
             ))}
           </div>
         </div>
       ) : null}
 
-      {/* Validation Error Banner */}
       {validationErrors.length > 0 ? (
-        <div className="border-b border-rose-500/30 bg-rose-950/35 px-3 py-1.5 text-[11px] text-rose-200">
+        <Notice tone="error" className="mb-3">
           {validationErrors.slice(0, 3).map((err) => (
-            <div
-              key={`${err.code ?? "err"}_${err.path ?? ""}_${err.message}`}
-              className="flex items-center gap-1.5"
-            >
-              <AlertCircle className="h-3 w-3 shrink-0 text-rose-400" />
-              <span className="truncate">
-                {err.path ? `[${err.path}] ` : ""}
-                {err.message}
-              </span>
-            </div>
+            <p key={`${err.code ?? "err"}_${err.path ?? ""}_${err.message}`}>{err.message}</p>
           ))}
-        </div>
+        </Notice>
       ) : null}
 
-      {/* React Flow Interactive Canvas */}
-      <div className="relative min-h-[340px] flex-1 bg-[#090c12]">
+      <div className="relative min-h-[380px] flex-1 overflow-hidden rounded-t-lg border border-ink/30 bg-paper">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -413,50 +343,26 @@ export function NodeGraphEditor({
             setSelectedEdgeId(null);
           }}
           fitView
-          fitViewOptions={{ padding: 0.25 }}
-          className="dark"
+          minZoom={0.3}
+          fitViewOptions={{ padding: "8%", maxZoom: 1 }}
           deleteKeyCode={["Backspace", "Delete"]}
-          defaultEdgeOptions={{
-            type: "smoothstep",
-          }}
+          defaultEdgeOptions={{ type: "smoothstep" }}
           proOptions={{ hideAttribution: true }}
         >
-          <Background color="#1e293b" gap={22} size={1} />
-          <Controls className="!border-slate-700 !bg-[#0f141e]" />
-          <MiniMap
-            className="!border-slate-800 !bg-[#0b0f17]"
-            nodeColor={(node) => {
-              const entry = (node.data as IrFlowNode["data"])?.catalogEntry;
-              if (!entry) return "#64748b";
-              const map: Record<NodeCatalogCategory, string> = {
-                trigger: "#fbbf24",
-                condition: "#38bdf8",
-                logic: "#a78bfa",
-                math: "#22d3ee",
-                target: "#2dd4bf",
-                action: "#fb7185",
-                status: "#c084fc",
-                vfx: "#f472b6",
-              };
-              return map[entry.category] ?? "#64748b";
-            }}
-            maskColor="rgba(9, 12, 18, 0.72)"
-          />
+          <Background color="#cfcabb" gap={22} size={1.5} />
+          <Controls showInteractive={false} />
         </ReactFlow>
-
-        {/* Port color legend */}
-        <div className="pointer-events-none absolute top-2 right-2 flex flex-wrap gap-1.5 rounded-lg border border-slate-800/80 bg-[#090c12]/80 px-2 py-1 text-[9px] font-mono backdrop-blur-xs">
-          {Object.entries(PORT_TYPE_COLOR).map(([portType, color]) => (
-            <span key={portType} className="inline-flex items-center gap-1 text-slate-300">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
-              {portType}
+        <div className="pointer-events-none absolute top-2 right-3 flex gap-3 text-[11px] text-ink-soft">
+          {Object.values(PORT_TYPE_META).map((port) => (
+            <span key={port.label} className="flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full" style={{ background: port.color }} />
+              {port.label}
             </span>
           ))}
         </div>
       </div>
 
-      {/* Selected Node Parameter Editor */}
-      <div className="max-h-[260px] overflow-y-auto border-t border-slate-800 bg-[#0f141e] p-2.5">
+      <div className="max-h-64 min-h-20 overflow-y-auto rounded-b-lg border border-t-0 border-ink/30 bg-paper-deep p-4">
         {selectedFlowNode ? (
           <NodeParamEditor
             node={selectedFlowNode.data.effectNode}
@@ -466,10 +372,9 @@ export function NodeGraphEditor({
             onDelete={handleDeleteNode}
           />
         ) : (
-          <div className="rounded-xl border border-dashed border-slate-800 bg-[#0b0f17]/60 px-3 py-2.5 text-center text-[11px] text-slate-400">
-            ノードをクリックするとパラメータを編集できます。ポート間をドラッグして配線、Delete
-            キーで選択要素を削除します。
-          </div>
+          <p className="text-sm text-ink-soft">
+            部品を選ぶと、ここで中身を変えられます。同じ色の丸どうしを線でつなぐと、順番に効果が起こります。
+          </p>
         )}
       </div>
     </div>

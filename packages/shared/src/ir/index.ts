@@ -371,7 +371,7 @@ export function validateEffectGraph(input: unknown): IrValidationResult {
     if (nodeIds.has(node.id)) {
       errors.push({
         code: "DUPLICATE_NODE_ID",
-        message: `Duplicate node ID: "${node.id}"`,
+        message: `同じ番号の部品が2つあります（${node.id}）`,
         path: `nodes.${node.id}`,
       });
     }
@@ -384,14 +384,14 @@ export function validateEffectGraph(input: unknown): IrValidationResult {
     if (!nodeIds.has(edge.from)) {
       errors.push({
         code: "UNKNOWN_EDGE_SOURCE",
-        message: `Edge source node "${edge.from}" does not exist`,
+        message: `配線の出発点が見つかりません（${edge.from}）`,
         path: `edges.${i}.from`,
       });
     }
     if (!nodeIds.has(edge.to)) {
       errors.push({
         code: "UNKNOWN_EDGE_TARGET",
-        message: `Edge target node "${edge.to}" does not exist`,
+        message: `配線の行き先が見つかりません（${edge.to}）`,
         path: `edges.${i}.to`,
       });
     }
@@ -444,7 +444,7 @@ export function validateEffectGraph(input: unknown): IrValidationResult {
       errors: [
         {
           code: "CYCLE_DETECTED",
-          message: `Effect graph contains a cycle involving nodes: ${cycleNodes.join(", ")}`,
+          message: `配線が輪になっています（${cycleNodes.join("、")}）`,
           path: "edges",
         },
       ],
@@ -477,8 +477,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "trigger.on_event",
     category: "trigger",
-    label: "イベントトリガー",
-    description: "指定イベントフック発火時にグラフの評価を開始する",
+    label: "きっかけ",
+    description: "決まった場面になったら、効果の流れを始める",
     inputs: [],
     outputs: [{ name: "flow", type: "flow" }],
     defaultParams: { event: "action.declared" },
@@ -486,8 +486,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "cond.chance",
     category: "condition",
-    label: "確率判定",
-    description: "シード付き PRNG を用いて確率分岐を行う",
+    label: "運だめし",
+    description: "決めた確率で「はい」、外れると「いいえ」へ進む",
     inputs: [{ name: "flow", type: "flow" }],
     outputs: [
       { name: "true", type: "flow" },
@@ -499,8 +499,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "cond.compare",
     category: "condition",
-    label: "数値・値比較",
-    description: "2 つの値やイベント変数を比較して分岐する",
+    label: "数をくらべる",
+    description: "2つの数をくらべて、結果で進む先を変える",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "left", type: "number" },
@@ -517,7 +517,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
     type: "cond.element_is",
     category: "condition",
     label: "属性判定",
-    description: "攻撃・防御・カードの属性一致を判定する",
+    description: "属性が一致するかどうかで進む先を変える",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "element", type: "element" },
@@ -533,7 +533,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
     type: "cond.has_status",
     category: "condition",
     label: "状態異常判定",
-    description: "対象が指定の状態異常を保持しているか判定する",
+    description: "対象がその状態異常かどうかで進む先を変える",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -549,7 +549,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
     type: "cond.alive_count",
     category: "condition",
     label: "生存人数判定",
-    description: "生存プレイヤー数を条件に分岐する（集団戦向け）",
+    description: "残っている人数で進む先を変える（多人数戦向け）",
     inputs: [{ name: "flow", type: "flow" }],
     outputs: [
       { name: "true", type: "flow" },
@@ -561,8 +561,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "logic.and",
     category: "logic",
-    label: "AND ゲート",
-    description: "2 つの真偽入力がともに真のとき真を出力する",
+    label: "両方とも",
+    description: "2つの判定が両方「はい」のときだけ「はい」",
     inputs: [
       { name: "a", type: "boolean" },
       { name: "b", type: "boolean" },
@@ -573,8 +573,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "logic.or",
     category: "logic",
-    label: "OR ゲート",
-    description: "いずれかの真偽入力が真のとき真を出力する",
+    label: "どちらか",
+    description: "2つの判定の片方でも「はい」なら「はい」",
     inputs: [
       { name: "a", type: "boolean" },
       { name: "b", type: "boolean" },
@@ -585,8 +585,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "logic.not",
     category: "logic",
-    label: "NOT ゲート",
-    description: "真偽入力を反転して出力する",
+    label: "反対にする",
+    description: "判定の「はい」と「いいえ」を入れ替える",
     inputs: [{ name: "a", type: "boolean" }],
     outputs: [{ name: "result", type: "boolean" }],
     defaultParams: {},
@@ -595,7 +595,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
     type: "logic.if",
     category: "logic",
     label: "条件分岐",
-    description: "真偽値に応じて then / else フローへ分岐する",
+    description: "判定の結果で、進む先を分ける",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "condition", type: "boolean" },
@@ -609,8 +609,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "math.op",
     category: "math",
-    label: "数値演算",
-    description: "加減乗除・割合・min/max/clamp を計算する",
+    label: "計算",
+    description: "足す・引く・割合などを計算して、量として渡す",
     inputs: [
       { name: "a", type: "number" },
       { name: "b", type: "number" },
@@ -622,7 +622,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
     type: "target.select",
     category: "target",
     label: "対象選択",
-    description: "効果の適用対象グループを選択する",
+    description: "効果を誰に与えるかを決める",
     inputs: [],
     outputs: [{ name: "target", type: "target" }],
     defaultParams: { mode: "selected" },
@@ -630,8 +630,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "target.redirect",
     category: "target",
-    label: "対象リダイレクト",
-    description: "target.resolve 中に攻撃対象を別プレイヤーへ差し替える",
+    label: "狙いをそらす",
+    description: "攻撃の対象を別の人に差し替える",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -642,8 +642,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "target.exclude",
     category: "target",
-    label: "対象候補除外",
-    description: "target.resolve 中に自身を単体攻撃候補から除外する",
+    label: "狙われなくする",
+    description: "単体攻撃の候補から外す",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -654,8 +654,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.deal_damage",
     category: "action",
-    label: "ダメージ付与",
-    description: "属性ダメージ（通常 / 貫通 / 割合）を対象へ与える",
+    label: "ダメージ",
+    description: "対象に属性ダメージを与える",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -667,8 +667,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.heal",
     category: "action",
-    label: "HP 回復",
-    description: "対象の HP を回復する（地獄病時は反転）",
+    label: "HP回復",
+    description: "対象のHPを回復する（地獄病のときはダメージになる）",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -680,8 +680,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.resource",
     category: "action",
-    label: "リソース増減",
-    description: "MP / ¥ / 最大 HP を増減する",
+    label: "MP・¥・最大HP",
+    description: "対象のMP・¥・最大HPを増減する",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -692,7 +692,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.draw",
     category: "action",
-    label: "カードドロー",
+    label: "カードを引く",
     description: "山札からカードを引く",
     inputs: [
       { name: "flow", type: "flow" },
@@ -704,7 +704,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.discard",
     category: "action",
-    label: "手札捨札",
+    label: "手札を捨てる",
     description: "手札から指定枚数を捨て札にする",
     inputs: [
       { name: "flow", type: "flow" },
@@ -734,7 +734,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.negate",
     category: "action",
-    label: "攻撃弾き（無効化）",
+    label: "攻撃を弾く",
     description: "防御時に攻撃ダメージを無効化する",
     inputs: [{ name: "flow", type: "flow" }],
     outputs: [{ name: "flow", type: "flow" }],
@@ -743,8 +743,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.instant_defeat",
     category: "action",
-    label: "即死付与（例外枠専用）",
-    description: "対象を即座に脱落させる特殊効果（tier: exception 必須）",
+    label: "即死",
+    description: "対象をただちに脱落させる。使うと例外枠になる",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -756,8 +756,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "status.apply",
     category: "status",
-    label: "状態異常付与",
-    description: "対象に状態異常プラグインを付与する",
+    label: "状態異常にする",
+    description: "対象を選んだ状態異常にする",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -768,7 +768,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "status.remove",
     category: "status",
-    label: "状態異常解除",
+    label: "状態異常を治す",
     description: "対象の状態異常を解除する",
     inputs: [
       { name: "flow", type: "flow" },
@@ -780,8 +780,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "status.decrement",
     category: "status",
-    label: "残ターン減少",
-    description: "付与中ステータスの残りターン数を減らす",
+    label: "残りターンを減らす",
+    description: "状態異常の残りターンを減らす",
     inputs: [{ name: "flow", type: "flow" }],
     outputs: [{ name: "flow", type: "flow" }],
     defaultParams: { statusId: "poison", amount: 1 },
@@ -789,8 +789,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "vfx.emit",
     category: "vfx",
-    label: "VFX 演出再生",
-    description: "紐付いた VFX プリセットをクライアント演出イベントへ送出する",
+    label: "演出を流す",
+    description: "このカードの演出を再生する",
     inputs: [{ name: "flow", type: "flow" }],
     outputs: [{ name: "flow", type: "flow" }],
     defaultParams: { presetRef: "self" },
