@@ -19,7 +19,6 @@ export type RoomMember = z.infer<typeof roomMemberSchema>;
 export const roomSettingsSchema = z.object({
   mode: roomModeSchema,
   maxPlayers: z.number().int().min(2).max(8),
-  allowExceptionCards: z.boolean(),
   rulesetId: z.string().optional(),
 });
 export type RoomSettings = z.infer<typeof roomSettingsSchema>;

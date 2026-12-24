@@ -67,7 +67,6 @@ export function OnlinePage() {
           passphrase: word,
           mode: "ffa",
           maxPlayers: Math.min(4, maxPlayersCap),
-          allowExceptionCards: game?.allowExceptionCardsDefault ?? true,
         }),
       "部屋をつくれませんでした。もう一度お試しください。",
     );

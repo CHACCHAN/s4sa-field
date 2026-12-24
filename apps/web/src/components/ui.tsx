@@ -104,36 +104,6 @@ export function Segmented<T extends string | number>({
   );
 }
 
-export function CheckRow({
-  checked,
-  disabled,
-  label,
-  hint,
-  onChange,
-}: {
-  checked: boolean;
-  disabled?: boolean;
-  label: string;
-  hint?: string;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className="flex cursor-pointer items-start gap-3 text-sm">
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-4.5 w-4.5 shrink-0 accent-ink"
-      />
-      <span>
-        <span className="font-medium">{label}</span>
-        {hint ? <span className="mt-0.5 block text-[13px] text-ink-faint">{hint}</span> : null}
-      </span>
-    </label>
-  );
-}
-
 export type NoticeTone = "info" | "success" | "error";
 
 const NOTICE_TONES: Record<NoticeTone, string> = {

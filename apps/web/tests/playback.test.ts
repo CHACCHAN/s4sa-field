@@ -23,7 +23,6 @@ const CONFIG: MatchState["config"] = {
   defaultGold: 20,
   initialHandSize: 6,
   maxHandSize: 9,
-  allowExceptionCards: true,
   engineMaxSteps: 64,
   engineMaxChainDepth: 8,
 };

@@ -117,10 +117,8 @@ function getEnemyPlayers(state: MatchState, actor: PlayerState): PlayerState[] {
   });
 }
 
-function getCardPoolIds(state: MatchState, registry: EffectRegistry): string[] {
-  return Object.values(registry.cards)
-    .filter((card) => state.config.allowExceptionCards || card.tier !== "exception")
-    .map((card) => card.id);
+function getCardPoolIds(registry: EffectRegistry): string[] {
+  return Object.keys(registry.cards);
 }
 
 export function drawCardsForPlayer(
@@ -133,7 +131,7 @@ export function drawCardsForPlayer(
 ): string[] {
   const player = getPlayer(state, playerId);
   if (!player?.alive || count <= 0) return [];
-  const poolIds = getCardPoolIds(state, registry);
+  const poolIds = getCardPoolIds(registry);
   if (poolIds.length === 0) return [];
   const weights = poolIds.map((id) => Math.max(0, registry.cards[id]?.drawWeight ?? 1));
   const drawn: string[] = [];

@@ -20,7 +20,6 @@ function duel(mine: string[], theirs: string[] = []): MatchState {
       defaultGold: 20,
       initialHandSize: 6,
       maxHandSize: 9,
-      allowExceptionCards: true,
       engineMaxSteps: 64,
       engineMaxChainDepth: 8,
     },

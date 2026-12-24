@@ -1,6 +1,6 @@
 import type { RoomMode, RoomView, WsSignal } from "@s4sa-field/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, CheckRow, INPUT_CLASS, Notice, PageHeader, Segmented } from "../components/ui";
+import { Button, INPUT_CLASS, Notice, PageHeader, Segmented } from "../components/ui";
 import { ApiRequestError, api, type MatchResponse } from "../lib/api";
 import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
@@ -125,7 +125,6 @@ export function OnlineRoomLobby({
     patch: Partial<{
       mode: RoomMode;
       maxPlayers: number;
-      allowExceptionCards: boolean;
     }>,
   ) => {
     void runAction(async () => {
@@ -300,13 +299,6 @@ export function OnlineRoomLobby({
                 ))}
               </select>
             </label>
-            <CheckRow
-              checked={room.settings.allowExceptionCards}
-              disabled={busy}
-              onChange={(allowExceptionCards) => handleUpdateSettings({ allowExceptionCards })}
-              label="例外枠のカードを入れる"
-              hint="めったに引けず、決まれば一撃で勝負がつくカードです。"
-            />
           </div>
         </details>
       ) : null}

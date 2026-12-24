@@ -121,7 +121,6 @@ export class EditorService {
       defaultGold: env.GAME_DEFAULT_GOLD,
       initialHandSize: env.GAME_INITIAL_HAND_SIZE,
       maxHandSize: env.GAME_MAX_HAND_SIZE,
-      allowExceptionCards: true,
       engineMaxSteps: env.GAME_ENGINE_MAX_STEPS,
       engineMaxChainDepth: env.GAME_ENGINE_MAX_CHAIN_DEPTH,
     };

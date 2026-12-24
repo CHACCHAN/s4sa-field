@@ -126,7 +126,7 @@ describe("online rooms, locks, timers, and WebSocket hub", () => {
     const nonHostPatch = await app.request(`/api/rooms/${created.roomId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Cookie: p2.cookie },
-      body: JSON.stringify({ allowExceptionCards: false }),
+      body: JSON.stringify({ maxPlayers: 4 }),
     });
     expect(nonHostPatch.status).toBe(403);
 

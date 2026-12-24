@@ -134,19 +134,12 @@ describe("practice match & catalog endpoints", () => {
       body: JSON.stringify({
         playerCount: 4,
         cpuProfile: "tactical",
-        allowExceptionCards: false,
         seed: 777,
       }),
     });
     expect(start4p.status).toBe(201);
     const m4 = (await start4p.json()) as MatchResponse;
     expect(m4.view.players.length).toBe(4);
-    expect(m4.view.config.allowExceptionCards).toBe(false);
-    const viewer4 = m4.view.players.find((p) => p.id === m4.view.viewerPlayerId);
-    for (const cardId of viewer4?.hand ?? []) {
-      const def = m4.view.knownCards[cardId];
-      expect(def?.tier).not.toBe("exception");
-    }
   });
 
   test("idempotency replay, 409 version conflict, and defense / leave lifecycle", async () => {

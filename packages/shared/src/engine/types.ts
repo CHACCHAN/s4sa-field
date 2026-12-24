@@ -121,7 +121,6 @@ export interface MatchConfig {
   defaultGold: number;
   initialHandSize: number;
   maxHandSize: number;
-  allowExceptionCards: boolean;
   engineMaxSteps: number;
   engineMaxChainDepth: number;
 }

@@ -138,7 +138,6 @@ export function getValidTargets(
 
 /**
  * Creates a deterministic initial MatchState with weighted opening hands.
- * Exception-tier cards are excluded when `config.allowExceptionCards` is false.
  */
 export function createInitialMatchState(input: CreateInitialMatchStateInput): MatchState {
   const { matchId, seed, players: playerInputs, config, registry } = input;

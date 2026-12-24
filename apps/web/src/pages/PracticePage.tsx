@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { BattleArena } from "../battle/BattleArena";
 import { HowToPlay } from "../battle/HowToPlay";
 import { OpponentPlate } from "../components/emblems";
-import { Button, CheckRow, Notice, Segmented } from "../components/ui";
+import { Button, Notice, Segmented } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
 import { opponentArtUrl } from "../lib/art";
@@ -31,11 +31,10 @@ const OPPONENTS: ReadonlyArray<{ id: CpuProfile; name: string; desc: string; gro
 ];
 
 export function PracticePage() {
-  const { publicConfig, isAuthenticated, authBusy, loginAsGuest } = useApp();
+  const { isAuthenticated, authBusy, loginAsGuest } = useApp();
 
   const [cpuProfile, setCpuProfile] = useState<CpuProfile>("balanced");
   const [playerCount, setPlayerCount] = useState<2 | 4>(2);
-  const [exceptionOverride, setExceptionOverride] = useState<boolean | null>(null);
 
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,9 +45,6 @@ export function PracticePage() {
     turnDeadlineAt: string | null;
   } | null>(null);
 
-  const game = publicConfig?.game;
-  const allowExceptionCards = exceptionOverride ?? game?.allowExceptionCardsDefault ?? true;
-
   const handleStart = useCallback(async () => {
     if (starting || authBusy) return;
     setStarting(true);
@@ -58,7 +54,6 @@ export function PracticePage() {
       const res = await api.startPracticeMatch({
         playerCount,
         cpuProfile,
-        allowExceptionCards,
       });
       setActiveMatch({
         sessionKey: Date.now(),
@@ -71,15 +66,7 @@ export function PracticePage() {
     } finally {
       setStarting(false);
     }
-  }, [
-    allowExceptionCards,
-    authBusy,
-    cpuProfile,
-    isAuthenticated,
-    loginAsGuest,
-    playerCount,
-    starting,
-  ]);
+  }, [authBusy, cpuProfile, isAuthenticated, loginAsGuest, playerCount, starting]);
 
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -179,12 +166,6 @@ export function PracticePage() {
                 { value: 4, label: "4人で乱戦" },
               ]}
               onChange={setPlayerCount}
-            />
-            <CheckRow
-              checked={allowExceptionCards}
-              onChange={setExceptionOverride}
-              label="例外枠のカードを入れる"
-              hint="めったに引けず、決まれば一撃で勝負がつくカードです。"
             />
           </div>
         </details>

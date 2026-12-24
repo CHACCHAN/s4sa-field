@@ -28,7 +28,6 @@ const DEFAULT_MATCH_CONFIG: MatchConfig = {
   defaultGold: 20,
   initialHandSize: 6,
   maxHandSize: 9,
-  allowExceptionCards: true,
   engineMaxSteps: 64,
   engineMaxChainDepth: 8,
 };
@@ -199,35 +198,23 @@ describe("Determinism & core mechanics", () => {
     expect(runA.events).toEqual(runB.events);
   });
 
-  test("allowExceptionCards: false excludes exception cards from initial draws and pray", () => {
+  test("例外枠のカードも、設定なしでいつも引ける", () => {
     const registry = createOfficialRegistry();
-    const exceptionIds = new Set(
-      OFFICIAL_CARDS.filter((c) => c.tier === "exception").map((c) => c.id),
-    );
-    const config: MatchConfig = {
-      ...DEFAULT_MATCH_CONFIG,
-      allowExceptionCards: false,
-      initialHandSize: 9,
-      maxHandSize: 9,
-    };
-
-    for (let seed = 1; seed <= 50; seed++) {
+    const drawn = new Set<string | undefined>();
+    for (let seed = 1; seed <= 200; seed++) {
       const state = createInitialMatchState({
-        matchId: `no-exc-${seed}`,
+        matchId: `exc-${seed}`,
         seed,
         players: [
           { id: "p1", name: "A" },
           { id: "p2", name: "B" },
         ],
-        config,
+        config: DEFAULT_MATCH_CONFIG,
         registry,
       });
-      for (const p of state.players) {
-        for (const cid of p.hand) {
-          expect(exceptionIds.has(cid)).toBe(false);
-        }
-      }
+      for (const id of state.players.flatMap((p) => p.hand)) drawn.add(registry.cards[id]?.tier);
     }
+    expect(drawn.has("exception")).toBe(true);
   });
 
   test("taunt_redirect redirects single-target attack to status owner in 3-player match", () => {

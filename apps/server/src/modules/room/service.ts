@@ -28,14 +28,12 @@ export interface CreateRoomInput {
   passphrase: string;
   mode?: RoomMode;
   maxPlayers?: number;
-  allowExceptionCards?: boolean;
   rulesetId?: string;
 }
 
 export interface UpdateRoomInput {
   mode?: RoomMode;
   maxPlayers?: number;
-  allowExceptionCards?: boolean;
   rulesetId?: string;
   teamId?: string | null;
 }
@@ -117,8 +115,6 @@ export class RoomService {
     const settings: RoomSettings = {
       mode,
       maxPlayers,
-      allowExceptionCards:
-        input.allowExceptionCards ?? this.deps.env.GAME_ALLOW_EXCEPTION_CARDS_DEFAULT,
       rulesetId: input.rulesetId,
     };
 
@@ -220,10 +216,7 @@ export class RoomService {
     }
 
     const hasSettingUpdates =
-      input.mode !== undefined ||
-      input.maxPlayers !== undefined ||
-      input.allowExceptionCards !== undefined ||
-      input.rulesetId !== undefined;
+      input.mode !== undefined || input.maxPlayers !== undefined || input.rulesetId !== undefined;
 
     if (hasSettingUpdates) {
       if (!member.isHost) {
@@ -253,9 +246,6 @@ export class RoomService {
           ),
         );
         record.view.settings.maxPlayers = clamped;
-      }
-      if (input.allowExceptionCards !== undefined) {
-        record.view.settings.allowExceptionCards = input.allowExceptionCards;
       }
       if (input.rulesetId !== undefined) {
         record.view.settings.rulesetId = input.rulesetId;
@@ -319,7 +309,6 @@ export class RoomService {
 
     const started = await this.deps.matchService.startOnlineMatch({
       mode: "online",
-      allowExceptionCards: record.view.settings.allowExceptionCards,
       players: record.view.members.map((m) => ({
         id: m.playerId,
         name: m.displayName,

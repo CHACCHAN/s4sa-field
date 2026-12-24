@@ -101,7 +101,7 @@ erDiagram
 | `owner_id` | `uuid` | FK → `users.id` NULLABLE（公式は NULL） |
 | `name` | `text` | NOT NULL |
 | `is_official` | `boolean` | NOT NULL DEFAULT `false` |
-| `config` | `jsonb` | NOT NULL（HP/MP/¥・手札・`allowExceptionCards`・許可カードパック等。未指定項目は環境変数既定値へフォールバック） |
+| `config` | `jsonb` | NOT NULL（HP/MP/¥・手札・許可カードパック等。未指定項目は環境変数既定値へフォールバック） |
 | `created_at` / `updated_at` | `timestamptz` | NOT NULL |
 
 #### `tournaments` / `tournament_participants` / `tournament_matches`

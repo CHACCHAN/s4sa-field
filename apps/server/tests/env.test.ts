@@ -25,7 +25,6 @@ describe("env validation", () => {
     expect(env.GAME_MAX_PLAYERS).toBe(8);
     expect(env.GAME_TURN_TIMEOUT_SEC).toBe(45);
     expect(env.GAME_DEFENSE_TIMEOUT_SEC).toBe(20);
-    expect(env.GAME_ALLOW_EXCEPTION_CARDS_DEFAULT).toBe(true);
     expect(env.GAME_ENGINE_MAX_STEPS).toBe(64);
     expect(env.GAME_ENGINE_MAX_CHAIN_DEPTH).toBe(8);
     expect(env.BALANCE_STANDARD_HP_RATIO_CAP).toBe(0.8);
@@ -43,11 +42,9 @@ describe("env validation", () => {
     const env = parseEnv(
       makeBaseRawEnv({
         S3_FORCE_PATH_STYLE: "false",
-        GAME_ALLOW_EXCEPTION_CARDS_DEFAULT: "false",
       }),
     );
     expect(env.S3_FORCE_PATH_STYLE).toBe(false);
-    expect(env.GAME_ALLOW_EXCEPTION_CARDS_DEFAULT).toBe(false);
   });
 
   test("rejects missing required datastore variables and short signing secret", () => {

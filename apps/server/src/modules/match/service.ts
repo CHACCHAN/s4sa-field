@@ -73,14 +73,12 @@ export type ActionCommandInput =
 export interface StartPracticeInput {
   playerCount?: 2 | 4;
   cpuProfile?: CpuProfile;
-  allowExceptionCards?: boolean;
   seed?: number;
 }
 
 export interface StartOnlineMatchInput {
   mode: Exclude<MatchMode, "practice">;
   players: InitialPlayerInput[];
-  allowExceptionCards?: boolean;
   seed?: number;
   tournamentContext?: TournamentMatchContext;
 }
@@ -193,7 +191,7 @@ export class MatchService {
     };
   }
 
-  private buildMatchConfig(allowExceptionCardsOverride?: boolean): MatchConfig {
+  private buildMatchConfig(): MatchConfig {
     const { env } = this.deps;
     return {
       defaultHp: env.GAME_DEFAULT_HP,
@@ -203,7 +201,6 @@ export class MatchService {
       defaultGold: env.GAME_DEFAULT_GOLD,
       initialHandSize: env.GAME_INITIAL_HAND_SIZE,
       maxHandSize: env.GAME_MAX_HAND_SIZE,
-      allowExceptionCards: allowExceptionCardsOverride ?? env.GAME_ALLOW_EXCEPTION_CARDS_DEFAULT,
       engineMaxSteps: env.GAME_ENGINE_MAX_STEPS,
       engineMaxChainDepth: env.GAME_ENGINE_MAX_CHAIN_DEPTH,
     };
@@ -361,7 +358,7 @@ export class MatchService {
         ? Math.floor(input.seed) >>> 0
         : generateSeed();
     const matchId = randomUUID();
-    const config = this.buildMatchConfig(input.allowExceptionCards);
+    const config = this.buildMatchConfig();
 
     const { registry, snapshot, createdCount } = await this.loadCardPool();
 
@@ -399,7 +396,6 @@ export class MatchService {
       meta: {
         mode: "practice",
         seed,
-        allowExceptionCards: config.allowExceptionCards,
         createdCardCount: createdCount,
       },
     };
@@ -448,7 +444,7 @@ export class MatchService {
         ? Math.floor(input.seed) >>> 0
         : generateSeed();
     const matchId = randomUUID();
-    const config = this.buildMatchConfig(input.allowExceptionCards);
+    const config = this.buildMatchConfig();
     const { registry, snapshot, createdCount } = await this.loadCardPool();
 
     const initialState = createInitialMatchState({
@@ -467,7 +463,6 @@ export class MatchService {
       meta: {
         mode: input.mode,
         seed,
-        allowExceptionCards: config.allowExceptionCards,
         createdCardCount: createdCount,
       },
     };

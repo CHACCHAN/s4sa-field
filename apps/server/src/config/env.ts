@@ -134,7 +134,6 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().positive().default(20),
     ),
-    GAME_ALLOW_EXCEPTION_CARDS_DEFAULT: parseBooleanEnv(true),
     GAME_ENGINE_MAX_STEPS: z.preprocess(
       emptyToUndefined,
       z.coerce.number().int().positive().default(64),

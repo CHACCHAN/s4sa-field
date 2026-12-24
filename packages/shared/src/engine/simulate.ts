@@ -51,13 +51,6 @@ export function simulateCardTrials(input: SimulateCardTrialsInput): SimulateCard
     statuses: input.registry.statuses,
   };
 
-  // Ensure the simulation config allows the candidate card if it is exception-tier.
-  const simConfig: MatchConfig = {
-    ...input.config,
-    allowExceptionCards:
-      input.config.allowExceptionCards || input.candidateCard.tier === "exception",
-  };
-
   const hasInstantDefeat = input.candidateCard.effectGraph.nodes.some(
     (n) => n.type === "action.instant_defeat",
   );
@@ -88,7 +81,7 @@ export function simulateCardTrials(input: SimulateCardTrialsInput): SimulateCard
         cpuProfile: profiles[idx % profiles.length],
         element: elements[idx % elements.length],
       })),
-      config: simConfig,
+      config: input.config,
       registry: mergedRegistry,
     });
 

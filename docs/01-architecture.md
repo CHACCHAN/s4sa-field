@@ -186,7 +186,7 @@ type WsSignal =
 | Auth | `POST /api/auth/guest` | ゲストセッション発行（署名付き `HttpOnly` Cookie） |
 | | `GET /api/auth/login` / `GET /api/auth/callback` | Authentik OIDC (Authorization Code + PKCE) |
 | | `POST /api/auth/logout` / `GET /api/auth/me` | ログアウト / 現在ユーザー・権限情報取得 |
-| Rooms | `POST /api/rooms` | 合言葉ルーム作成（ルールセット指定・`allowExceptionCards` 等） |
+| Rooms | `POST /api/rooms` | 合言葉ルーム作成（形式・定員） |
 | | `POST /api/rooms/join` | 合言葉でルーム参加 |
 | | `GET /api/rooms/:roomId` / `PATCH /api/rooms/:roomId` | ルーム情報取得 / ホストによる設定更新 |
 | | `POST /api/rooms/:roomId/ready` / `POST /api/rooms/:roomId/start` | 準備完了切替 / マッチ開始 |
@@ -317,7 +317,6 @@ type WsSignal =
 | `GAME_MAX_PLAYERS` | `8` | ConfigMap | 1 マッチ最大参加人数 |
 | `GAME_TURN_TIMEOUT_SEC` | `45` | ConfigMap | 行動選択タイムアウト（秒） |
 | `GAME_DEFENSE_TIMEOUT_SEC` | `20` | ConfigMap | 防御選択タイムアウト（秒） |
-| `GAME_ALLOW_EXCEPTION_CARDS_DEFAULT` | `true` | ConfigMap | ルーム既定の例外枠カード許可 |
 | `GAME_ENGINE_MAX_STEPS` | `64` | ConfigMap | 1 アクション最大ノード評価ステップ数 |
 | `GAME_ENGINE_MAX_CHAIN_DEPTH` | `8` | ConfigMap | イベント連鎖の最大深度 |
 

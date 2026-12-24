@@ -26,7 +26,6 @@ export function buildPublicConfig(env: Env): PublicConfig {
       maxPlayers: env.GAME_MAX_PLAYERS,
       turnTimeoutSec: env.GAME_TURN_TIMEOUT_SEC,
       defenseTimeoutSec: env.GAME_DEFENSE_TIMEOUT_SEC,
-      allowExceptionCardsDefault: env.GAME_ALLOW_EXCEPTION_CARDS_DEFAULT,
       engineMaxSteps: env.GAME_ENGINE_MAX_STEPS,
       engineMaxChainDepth: env.GAME_ENGINE_MAX_CHAIN_DEPTH,
     },

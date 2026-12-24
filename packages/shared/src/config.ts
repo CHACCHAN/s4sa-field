@@ -23,7 +23,6 @@ export const publicConfigSchema = z.object({
     maxPlayers: z.number(),
     turnTimeoutSec: z.number(),
     defenseTimeoutSec: z.number(),
-    allowExceptionCardsDefault: z.boolean(),
     engineMaxSteps: z.number(),
     engineMaxChainDepth: z.number(),
   }),

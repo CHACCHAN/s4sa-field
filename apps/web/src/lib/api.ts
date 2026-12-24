@@ -123,7 +123,6 @@ export interface MatchResponse {
 export interface StartPracticeMatchInput {
   playerCount?: 2 | 4;
   cpuProfile?: CpuProfile;
-  allowExceptionCards?: boolean;
   seed?: number;
 }
 
@@ -155,7 +154,6 @@ export interface CreateRoomInput {
   passphrase: string;
   mode?: RoomMode;
   maxPlayers?: number;
-  allowExceptionCards?: boolean;
   rulesetId?: string;
 }
 
@@ -166,7 +164,6 @@ export interface JoinRoomInput {
 export interface UpdateRoomInput {
   mode?: RoomMode;
   maxPlayers?: number;
-  allowExceptionCards?: boolean;
   rulesetId?: string;
   teamId?: string | null;
 }
