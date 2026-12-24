@@ -29,17 +29,27 @@ export function CardCost({ costMp, costGold }: Pick<CardDefinition, "costMp" | "
 export function CardArt({
   card,
   windowClass = "aspect-[4/5]",
+  phoneWidth,
+  first,
 }: {
   card: Pick<CardDefinition, "id" | "element" | "category" | "imageUrl">;
   /** 絵の窓の縦横比 */
   windowClass?: string;
+  /** スマートフォンで大きく見せるときの幅（px） */
+  phoneWidth?: number;
+  /** 開いてすぐ目に入るカード */
+  first?: boolean;
 }) {
   const art = cardArt(card);
   return (
     <span
       className={`relative block ${windowClass} w-full overflow-hidden rounded-lg bg-field ${ELEMENT_META[card.element].textClass}`}
     >
-      {art ? <ArtImage art={art} /> : <CardPlate category={card.category} element={card.element} />}
+      {art ? (
+        <ArtImage art={art} phoneWidth={phoneWidth} first={first} />
+      ) : (
+        <CardPlate category={card.category} element={card.element} />
+      )}
     </span>
   );
 }
@@ -84,18 +94,21 @@ export function cardFrameClass(card: Pick<CardDefinition, "tier">, selected = fa
 export function GameCard({
   card,
   badge,
+  first,
   onClick,
 }: {
   card: CardDefinition;
   /** 絵の左上に重ねる短い印 */
   badge?: string;
+  /** 開いてすぐ目に入るカード。絵をほかより先に読み込む */
+  first?: boolean;
   onClick?: () => void;
 }) {
   const element = ELEMENT_META[card.element];
   const face = (
     <span className="flex h-full flex-col p-2 pb-3">
       <span className="relative block">
-        <CardArt card={card} />
+        <CardArt card={card} phoneWidth={160} first={first} />
         {badge ? (
           <span className="absolute top-2 left-2 rounded-md bg-clay-deep px-2 py-0.5 text-xs font-medium text-paper">
             {badge}

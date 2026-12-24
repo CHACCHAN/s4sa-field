@@ -259,11 +259,20 @@ export function OpponentPlate({ profile }: { profile: CpuProfile }) {
 }
 
 /** 情景の絵。同梱画像があればそれを、無ければ天球図を夜空に描く。 */
-export function SceneArt({ art, className = "" }: { art: Art | undefined; className?: string }) {
+export function SceneArt({
+  art,
+  phoneWidth,
+  className = "",
+}: {
+  art: Art | undefined;
+  /** スマートフォンで大きく見せるときの幅（px） */
+  phoneWidth?: number;
+  className?: string;
+}) {
   return (
     <div className={`overflow-hidden bg-night text-vellum/60 ${className}`}>
       {art ? (
-        <ArtImage art={art} width={320} />
+        <ArtImage art={art} width={320} phoneWidth={phoneWidth} />
       ) : (
         <CelestialChart className="h-full w-full scale-125" />
       )}

@@ -7,7 +7,7 @@
 ## 入れ方
 
 1. 生成した画像を、見出しにある名前（例: `iron-sword.png`）でリポジトリ直下の `art-inbox/` に置く。PNG・JPEG・WebP・AVIFが使えます。
-2. 次を実行する。切り抜き、縮小、WebPへの変換まで行い、足りない画像の一覧も出ます。小さく見せるときのための半分の大きさ（`iron-sword.small.webp`）も一緒に作ります。
+2. 次を実行する。切り抜き、縮小、WebPへの変換まで行い、足りない画像の一覧も出ます。画面に合わせて使い分けるための、もう1つの版（`iron-sword.small.webp` など）も一緒に作ります。
 
 ```bash
 bun run art:import
@@ -15,7 +15,7 @@ bun run art:import
 
 3. `apps/web/src/assets/art/` に増えた画像をコミットする。
 
-`art-inbox/` はGitに含まれません。コマンドを使わず、`iron-sword.webp` のような名前で `apps/web/src/assets/art/cards/` に直接置いても表示されます。そのあと一度コマンドを実行すると、小さい版が補われます。
+`art-inbox/` はGitに含まれません。コマンドを使わず、`iron-sword.webp` のような名前で `apps/web/src/assets/art/cards/` に直接置いても表示されます。そのあと一度コマンドを実行すると、もう1つの版が補われます。
 
 ## 絵柄をそろえるコツ
 
@@ -314,7 +314,7 @@ A tall stone doorway standing alone on a hill at night, slightly open with warm 
 ### 大会 — `tournament.png`
 
 ```text
-A circular ancient arena seen from above at dusk, empty seats, a sun and moon mosaic on the floor, long banners without any emblem. Antique alchemical manuscript illustration, fine copperplate engraving linework in dark sepia ink, layered with flat matte gouache washes, visible cream paper grain, restrained palette, one clear focal subject, symmetrical emblem-like composition, faint celestial chart lines and small stars in the background, solemn and mysterious, generous empty space. Colour palette: ochre brown (#8a662f) and stone grey on cream paper. No text, no letters, no numbers, no watermark, no border, no frame, no user interface, not photorealistic, not 3D render, not anime. Aspect ratio 4:3.
+A circular ancient arena seen from above at dusk, empty seats, a sun and moon mosaic on the floor, long banners without any emblem. Antique alchemical manuscript illustration, fine copperplate engraving linework in dark sepia ink, layered with flat matte gouache washes, visible cream paper grain, restrained palette, one clear focal subject, symmetrical emblem-like composition, faint celestial chart lines and small stars in the background, solemn and mysterious, generous empty space. Colour palette: ochre brown (#8a662f) and stone grey on cream paper. No text, no letters, no numbers, no watermark, no border, no frame, no user interface, not photorealistic, not 3D render, not anime. Aspect ratio 4:5.
 ```
 
 ### 勝利の画面 — `victory.png`

@@ -5,19 +5,24 @@
  *
  * art-inbox/ に docs/04-art-prompts.md の名前（例: iron-sword.png）で置くと、
  * 決まった比率に切り抜き、WebP にして apps/web/src/assets/art/ へ書き出す。
- * 小さく見せるときのための半分の大きさ（iron-sword.small.webp）も一緒に作る。
+ * 画面に合わせて使い分ける、もう 1 つの版（iron-sword.small.webp など）も一緒に作る。
  * 元の画像には手を付けない。
  */
 import { mkdir, readdir } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
-import { artSize, cardArtSlug, OFFICIAL_CARDS, smallArtPath } from "@s4sa-field/shared";
+import { type ArtFile, artFile, artVariant, cardArtSlug, OFFICIAL_CARDS } from "@s4sa-field/shared";
 import sharp from "sharp";
 
 interface ArtSlot {
   /** 置き場所。`cards/iron-sword` のように書く */
   path: string;
   label: string;
+  /** WebP の画質。何も書かなければ QUALITY */
+  quality?: number;
 }
+
+/** 銅版画の細い線が、いちばん大きく見せても崩れない画質 */
+const QUALITY = 75;
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const INBOX = join(ROOT, "art-inbox");
@@ -38,21 +43,19 @@ const SLOTS = new Map<string, ArtSlot>(
     { path: "scenes/tournament", label: "大会" },
     { path: "scenes/victory", label: "勝利" },
     { path: "scenes/defeat", label: "敗北" },
-    { path: "scenes/table", label: "対戦の盤面" },
+    // 暗い面にうすく敷くだけなので、強く縮めても見た目は変わらない
+    { path: "scenes/table", label: "対戦の盤面", quality: 50 },
   ].map((slot) => [basename(slot.path), slot]),
 );
 
 const outputFile = (path: string) => join(OUTPUT, `${path}.webp`);
 
-/** 小さい版を作る。取り込み済みの画像に小さい版が無いときも、ここで補う。 */
-async function writeSmall(path: string): Promise<void> {
-  const smallPath = smallArtPath(path);
-  if (!smallPath) return;
-  const { width, height } = artSize(path);
-  await sharp(outputFile(path))
-    .resize(width / 2, height / 2)
-    .webp({ quality: 82 })
-    .toFile(outputFile(smallPath));
+async function writeArt(source: string, file: ArtFile, quality = QUALITY): Promise<void> {
+  await sharp(source)
+    .rotate()
+    .resize(file.width, file.height, { fit: "cover" })
+    .webp({ quality, effort: 6 })
+    .toFile(outputFile(file.path));
 }
 
 await mkdir(INBOX, { recursive: true });
@@ -70,14 +73,11 @@ for (const file of (await readdir(INBOX)).sort()) {
     continue;
   }
   try {
-    const { width, height } = artSize(slot.path);
+    const source = join(INBOX, file);
+    const art = artFile(slot.path);
     await mkdir(dirname(outputFile(slot.path)), { recursive: true });
-    await sharp(join(INBOX, file))
-      .rotate()
-      .resize(width, height, { fit: "cover" })
-      .webp({ quality: 82 })
-      .toFile(outputFile(slot.path));
-    await writeSmall(slot.path);
+    await writeArt(source, art, slot.quality);
+    await writeArt(source, artVariant(art), slot.quality);
     imported += 1;
     console.log(`取り込み  ${file} → ${slot.path}.webp（${slot.label}）`);
   } catch (err) {
@@ -86,13 +86,16 @@ for (const file of (await readdir(INBOX)).sort()) {
 }
 
 const missing: string[] = [];
-for (const [name, { path, label }] of SLOTS) {
+for (const [name, { path, label, quality }] of SLOTS) {
   if (!(await Bun.file(outputFile(path)).exists())) {
     missing.push(`${name}（${label}）`);
     continue;
   }
-  const smallPath = smallArtPath(path);
-  if (smallPath && !(await Bun.file(outputFile(smallPath)).exists())) await writeSmall(path);
+  // 手で直接置いた画像には、もう 1 つの版をここで補う
+  const variant = artVariant(artFile(path));
+  if (!(await Bun.file(outputFile(variant.path)).exists())) {
+    await writeArt(outputFile(path), variant, quality);
+  }
 }
 
 console.log(

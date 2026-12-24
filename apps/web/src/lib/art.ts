@@ -1,9 +1,9 @@
 import {
-  artSize,
+  artFile,
+  artVariant,
   type CardDefinition,
   type CpuProfile,
   cardArtSlug,
-  smallArtPath,
 } from "@s4sa-field/shared";
 
 /*
@@ -19,22 +19,26 @@ const FILES = import.meta.glob<string>("../assets/art/**/*.webp", {
 
 export type SceneName = "workshop" | "tournament" | "online" | "victory" | "defeat" | "table";
 
-/** 絵 1 枚。`srcSet` があれば、見せる大きさに合うほうをブラウザが選ぶ。 */
+/** 絵 1 枚。もう 1 つの版があれば、画面に合うほうをブラウザが選ぶ。 */
 export interface Art {
   src: string;
+  /** 縦長の絵の、大きさ違い */
   srcSet?: string;
-}
-
-function fileOf(path: string | null): string | undefined {
-  return path ? FILES[`../assets/art/${path}.webp`] : undefined;
+  /** 横長の絵の、縦に持ったスマートフォンのための切り抜き */
+  tall?: string;
 }
 
 function bundled(path: string): Art | undefined {
-  const src = fileOf(path);
+  const urlOf = (file: string) => FILES[`../assets/art/${file}.webp`];
+  const src = urlOf(path);
   if (!src) return undefined;
-  const small = fileOf(smallArtPath(path));
-  const { width } = artSize(path);
-  return { src, srcSet: small ? `${small} ${width / 2}w, ${src} ${width}w` : undefined };
+  const file = artFile(path);
+  const variant = artVariant(file);
+  const other = urlOf(variant.path);
+  if (!other) return { src };
+  return variant.kind === "tall"
+    ? { src, tall: other }
+    : { src, srcSet: `${other} ${variant.width}w, ${src} ${file.width}w` };
 }
 
 /** つくられたカードは保存された画像、標準カードは同梱画像を使う。 */

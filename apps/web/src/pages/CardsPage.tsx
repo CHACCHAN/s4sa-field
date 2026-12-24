@@ -39,6 +39,9 @@ function isNew(card: CatalogCard): boolean {
   );
 }
 
+/** スクロールする前から見えている枚数のめやす */
+const FIRST_CARDS = 4;
+
 export function CardsPage() {
   const { navigate } = useApp();
   const [cards, setCards] = useState<readonly CatalogCard[]>(OFFICIAL_CARDS);
@@ -137,10 +140,11 @@ export function CardsPage() {
 
       {shown.length > 0 ? (
         <div className={CARD_GRID}>
-          {shown.map((card) => (
+          {shown.map((card, i) => (
             <GameCard
               key={card.id}
               card={card}
+              first={i < FIRST_CARDS}
               badge={isNew(card) ? "新着" : undefined}
               onClick={() => setOpened(card)}
             />

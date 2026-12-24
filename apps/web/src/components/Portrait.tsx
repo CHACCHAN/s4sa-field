@@ -16,10 +16,13 @@ function groundOf(name: string): string {
 export function Portrait({
   name,
   cpuProfile,
+  first,
   className = "",
 }: {
   name: string;
   cpuProfile?: CpuProfile;
+  /** 開いてすぐ目に入る肖像 */
+  first?: boolean;
   className?: string;
 }) {
   const art = cpuProfile ? opponentArt(cpuProfile) : undefined;
@@ -29,7 +32,7 @@ export function Portrait({
       style={art ? undefined : { backgroundColor: groundOf(name) }}
     >
       {art ? (
-        <ArtImage art={art} width={120} className="object-[50%_20%]" />
+        <ArtImage art={art} width={120} first={first} className="object-[50%_20%]" />
       ) : cpuProfile ? (
         <OpponentPlate profile={cpuProfile} />
       ) : (

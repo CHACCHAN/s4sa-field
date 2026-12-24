@@ -12,14 +12,12 @@ import { useCallback, useState } from "react";
 import { HowToPlay } from "../battle/HowToPlay";
 import { BattleArena } from "../battle/LazyBattleArena";
 import { HandCard } from "../cards/HandCard";
-import { ArtImage } from "../components/ArtImage";
-import { CelestialChart } from "../components/emblems";
 import { Portrait } from "../components/Portrait";
 import { ArchScene, DoorTile, sheetClass } from "../components/sheet";
+import { TableBackdrop } from "../components/TableBackdrop";
 import { Button, Notice, Segmented } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
-import { sceneArt } from "../lib/art";
 import { describeError } from "../lib/errors";
 
 /** 図鑑の入口に飾る 3 枚 */
@@ -70,18 +68,13 @@ export function HomePage() {
   }
 
   const joining = cpuLineup(cpuProfile, playerCount - 1);
-  const table = sceneArt("table");
 
   return (
     <div className="space-y-3 sm:space-y-5">
       <section
         className={`${sheetClass("night")} grid gap-x-12 gap-y-6 px-5 pt-7 pb-6 sm:px-12 sm:py-12 lg:grid-cols-[1fr_1.15fr] lg:grid-rows-[1fr_auto] lg:py-16`}
       >
-        {table ? (
-          <ArtImage art={table} className="candle absolute inset-0 -z-10 opacity-35" />
-        ) : (
-          <CelestialChart className="absolute top-1/2 left-1/2 -z-10 w-[60rem] max-w-none -translate-x-1/2 -translate-y-1/2 text-vellum/20" />
-        )}
+        <TableBackdrop opacityClass="opacity-35" />
 
         <header className="lg:self-end">
           <h1 className="font-serif text-[2.25rem] leading-[1.2] font-medium sm:text-6xl lg:text-7xl">
@@ -112,6 +105,7 @@ export function HomePage() {
                 className="group text-center"
               >
                 <Portrait
+                  first
                   name={name}
                   cpuProfile={profile}
                   className={`aspect-[3/5] outline-2 outline-offset-4 transition-[outline-color,filter] duration-300 ${

@@ -36,6 +36,7 @@ export function ResultScreen({
     >
       <SceneArt
         art={sceneArt(won ? "victory" : "defeat")}
+        phoneWidth={270}
         className="arch card-reveal aspect-[4/5] h-[min(40dvh,26rem)] shrink-0 short:h-[72dvh]"
       />
       <div>

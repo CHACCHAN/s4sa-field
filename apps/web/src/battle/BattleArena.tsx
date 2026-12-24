@@ -4,12 +4,10 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { CardCost } from "../cards/GameCard";
 import { compareInHand } from "../cards/gist";
 import { HandCard } from "../cards/HandCard";
-import { ArtImage } from "../components/ArtImage";
-import { CelestialChart } from "../components/emblems";
+import { TableBackdrop } from "../components/TableBackdrop";
 import { Button, Notice } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
-import { sceneArt } from "../lib/art";
 import { playSound } from "../sound/player";
 import { BattleMenu } from "./BattleMenu";
 import { ExchangeDialog } from "./ExchangeDialog";
@@ -138,7 +136,6 @@ export function BattleArena({
 
   const log = useMemo(() => events.filter(isReadable), [events]);
   const duel = opponents.length === 1;
-  const table = sceneArt("table");
   const canLoseByLeaving = mode !== "practice" && !isFinished && Boolean(self?.alive);
 
   const handleLeave = () => {
@@ -149,17 +146,9 @@ export function BattleArena({
 
   return (
     <div className="on-night relative isolate flex min-h-dvh flex-col overflow-x-clip bg-night short:h-dvh short:min-h-0 short:flex-row">
-      <div aria-hidden="true" className="absolute inset-0 -z-10 overflow-hidden">
-        {table ? (
-          <ArtImage art={table} className="candle opacity-40" />
-        ) : (
-          <CelestialChart
-            drift
-            className="absolute top-1/2 left-1/2 w-[60rem] max-w-none -translate-x-1/2 -translate-y-1/2 text-vellum/20"
-          />
-        )}
+      <TableBackdrop opacityClass="opacity-40" drift>
         <div className="absolute inset-0 bg-linear-to-t from-night via-night/40 to-night/20" />
-      </div>
+      </TableBackdrop>
 
       <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center justify-between px-2 pt-1 sm:px-4 sm:pt-3">
         {remainingSec !== null && remainingSec <= HURRY_SEC && !isFinished ? (
