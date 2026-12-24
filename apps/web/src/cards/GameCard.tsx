@@ -56,6 +56,7 @@ export function GameCard({
   selected = false,
   disabled = false,
   note,
+  badge,
   onClick,
 }: {
   card: CardFace;
@@ -63,6 +64,8 @@ export function GameCard({
   disabled?: boolean;
   /** 使えない理由など、下端に出す短い文 */
   note?: string;
+  /** 絵の左上に重ねる短い印 */
+  badge?: string;
   onClick?: () => void;
 }) {
   const element = ELEMENT_META[card.element];
@@ -70,7 +73,14 @@ export function GameCard({
 
   const face = (
     <>
-      <CardArt card={card} />
+      <span className="relative block">
+        <CardArt card={card} />
+        {badge ? (
+          <span className="absolute top-1.5 left-1.5 rounded bg-clay-deep px-1.5 py-0.5 text-[11px] font-medium text-paper">
+            {badge}
+          </span>
+        ) : null}
+      </span>
 
       <span
         role="img"

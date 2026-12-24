@@ -21,9 +21,25 @@ const CATEGORY_FILTERS: readonly CategoryFilter[] = ["all", "weapon", "armor", "
 
 const CARD_GRID = "grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6";
 
+const NEW_CARD_DAYS = 7;
+
+type CatalogCard = CardDefinition & { createdAt?: string };
+
+/** 工房でつくられたカードを新しい順に先頭へ。同梱のカードは元の並びのまま続ける。 */
+function newestFirst(cards: readonly CatalogCard[]): CatalogCard[] {
+  return [...cards].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+}
+
+function isNew(card: CatalogCard): boolean {
+  return (
+    card.createdAt !== undefined &&
+    Date.now() - Date.parse(card.createdAt) < NEW_CARD_DAYS * 24 * 60 * 60 * 1000
+  );
+}
+
 export function CardsPage() {
   const { navigate } = useApp();
-  const [cards, setCards] = useState<readonly CardDefinition[]>(OFFICIAL_CARDS);
+  const [cards, setCards] = useState<readonly CatalogCard[]>(OFFICIAL_CARDS);
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [element, setElement] = useState<Element | null>(null);
   const [opened, setOpened] = useState<CardDefinition | null>(null);
@@ -34,7 +50,7 @@ export function CardsPage() {
     void api
       .getCards()
       .then((res) => {
-        if (!cancelled) setCards(res.cards.filter((c) => c.isOfficial));
+        if (!cancelled) setCards(newestFirst(res.cards.filter((c) => c.isOfficial)));
       })
       .catch(() => undefined);
     return () => {
@@ -97,7 +113,12 @@ export function CardsPage() {
       {shown.length > 0 ? (
         <div className={CARD_GRID}>
           {shown.map((card) => (
-            <GameCard key={card.id} card={card} onClick={() => setOpened(card)} />
+            <GameCard
+              key={card.id}
+              card={card}
+              badge={isNew(card) ? "新着" : undefined}
+              onClick={() => setOpened(card)}
+            />
           ))}
         </div>
       ) : (
