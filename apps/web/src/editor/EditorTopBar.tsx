@@ -1,6 +1,6 @@
 import type { CardDefinition, CardSummary } from "@s4sa-field/shared";
 import { Redo2, Undo2 } from "lucide-react";
-import { Button, INPUT_CLASS } from "../components/ui";
+import { Button, INPUT_CLASS, Segmented } from "../components/ui";
 import type { EditableCardStatus, EditorCardDraft } from "./types";
 
 const STATUS_LABELS: Record<EditableCardStatus, string> = {
@@ -9,7 +9,11 @@ const STATUS_LABELS: Record<EditableCardStatus, string> = {
   archived: "非公開",
 };
 
+export type EditorMode = "simple" | "full";
+
 export function EditorTopBar({
+  mode,
+  onModeChange,
   draft,
   myCards,
   officialTemplates,
@@ -24,6 +28,8 @@ export function EditorTopBar({
   onRedo,
   onSave,
 }: {
+  mode: EditorMode;
+  onModeChange: (mode: EditorMode) => void;
   draft: EditorCardDraft;
   myCards: readonly CardSummary[];
   officialTemplates: readonly CardDefinition[];
@@ -93,7 +99,17 @@ export function EditorTopBar({
       </select>
       <span className="text-sm text-ink-faint">{state}</span>
 
-      <div className="flex flex-wrap gap-1.5 md:ml-auto">
+      <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto md:ml-auto">
+        <Segmented<EditorMode>
+          label="編集のしかた"
+          size="sm"
+          value={mode}
+          options={[
+            { value: "simple", label: "かんたん" },
+            { value: "full", label: "くわしい" },
+          ]}
+          onChange={onModeChange}
+        />
         <Button
           variant="quiet"
           disabled={!canUndo}
@@ -103,21 +119,35 @@ export function EditorTopBar({
         >
           <Undo2 className="h-4 w-4" />
         </Button>
-        <Button
-          variant="quiet"
-          disabled={!canRedo}
-          onClick={onRedo}
-          aria-label="やり直す"
-          title="やり直す"
-        >
-          <Redo2 className="h-4 w-4" />
-        </Button>
-        <Button disabled={saving} onClick={() => onSave("draft")}>
-          下書きに保存
-        </Button>
-        <Button variant="primary" disabled={saving} onClick={() => onSave("published")}>
-          公開する
-        </Button>
+        {mode === "full" ? (
+          <Button
+            variant="quiet"
+            disabled={!canRedo}
+            onClick={onRedo}
+            aria-label="やり直す"
+            title="やり直す"
+          >
+            <Redo2 className="h-4 w-4" />
+          </Button>
+        ) : null}
+        <div className="flex w-full gap-1.5 sm:w-auto">
+          {" "}
+          <Button
+            className="flex-1 whitespace-nowrap"
+            disabled={saving}
+            onClick={() => onSave("draft")}
+          >
+            下書きに保存
+          </Button>
+          <Button
+            className="flex-1 whitespace-nowrap"
+            variant="primary"
+            disabled={saving}
+            onClick={() => onSave("published")}
+          >
+            公開する
+          </Button>
+        </div>{" "}
       </div>
     </div>
   );

@@ -48,6 +48,9 @@ export function RankingsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
     }
   }, [loadRankings, refreshKey]);
 
+  // 記録が1つもないうちは、空の表を見せない
+  if (!error && season === "all" && items.length === 0) return null;
+
   return (
     <Section
       title="ランキング"

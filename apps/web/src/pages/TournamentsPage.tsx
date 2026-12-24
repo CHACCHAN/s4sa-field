@@ -4,7 +4,7 @@ import type {
   TournamentSummary,
   WsSignal,
 } from "@s4sa-field/shared";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { BattleArena } from "../battle/BattleArena";
 import { SceneArt } from "../components/emblems";
@@ -255,6 +255,8 @@ export function TournamentsPage() {
     const canStart =
       isHost && selectedDetail.status === "open" && selectedDetail.participants.length >= 2;
 
+    const champion = selectedDetail.participants.find((p) => p.finalRank === 1);
+
     return (
       <>
         <PageHeader
@@ -286,9 +288,9 @@ export function TournamentsPage() {
             </>
           }
         >
-          {STATUS_LABELS[selectedDetail.status]}、{FORMAT_LABELS[selectedDetail.format]}、
-          {selectedDetail.participants.length} / {selectedDetail.maxParticipants}人
-          {selectedDetail.hostDisplayName ? `、主催 ${selectedDetail.hostDisplayName}` : ""}
+          {champion
+            ? `優勝 ${champion.displayName}`
+            : `${STATUS_LABELS[selectedDetail.status]}、${FORMAT_LABELS[selectedDetail.format]}、${selectedDetail.participants.length} / ${selectedDetail.maxParticipants}人`}
         </PageHeader>
 
         {detailError ? (
@@ -306,41 +308,73 @@ export function TournamentsPage() {
           </div>
         ) : null}
 
-        <Section title="対戦表">
-          <BracketView
-            tournament={selectedDetail}
-            viewerUserId={user?.id ?? null}
-            isHost={isHost}
-            busy={detailBusy}
-            onStartMatch={handleStartMatch}
-            onJoinMatch={handleJoinMatch}
-          />
-        </Section>
-
-        <Section title="参加者">
-          <ul className="grid gap-x-10 sm:grid-cols-2 lg:grid-cols-3">
-            {selectedDetail.participants.map((p) => (
-              <li
-                key={p.userId}
-                className="flex items-baseline justify-between gap-3 border-b border-rule py-2.5"
-              >
-                <span className="truncate font-serif text-lg font-semibold">{p.displayName}</span>
-                {p.finalRank !== null ? (
-                  <span
-                    className={`shrink-0 text-sm ${p.finalRank === 1 ? "font-medium text-clay-deep" : "text-ink-faint"}`}
-                  >
-                    {p.finalRank === 1 ? "優勝" : `${p.finalRank}位`}
-                  </span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </Section>
-
-        <RankingsPanel refreshKey={rankingsRefreshKey} />
+        {/* 始まるまでは参加者、始まったら対戦表だけを見せる */}
+        {selectedDetail.status === "open" ? (
+          <Section title="参加者">
+            <ul className="grid gap-x-10 sm:grid-cols-2 lg:grid-cols-3">
+              {selectedDetail.participants.map((p) => (
+                <li
+                  key={p.userId}
+                  className="truncate border-b border-rule py-2.5 font-serif text-lg font-semibold"
+                >
+                  {p.displayName}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-5 text-sm text-ink-soft">
+              {isHost
+                ? canStart
+                  ? "そろったら「大会をはじめる」を押してください。"
+                  : "2人以上集まると始められます。"
+                : alreadyJoined
+                  ? "主催者が始めるのを待っています。"
+                  : null}
+            </p>
+          </Section>
+        ) : (
+          <Section title="対戦表">
+            <BracketView
+              tournament={selectedDetail}
+              viewerUserId={user?.id ?? null}
+              isHost={isHost}
+              busy={detailBusy}
+              onStartMatch={handleStartMatch}
+              onJoinMatch={handleJoinMatch}
+            />
+          </Section>
+        )}
       </>
     );
   }
+
+  const current = items.filter((t) => t.status !== "finished");
+  const finished = items.filter((t) => t.status === "finished");
+  const listError = error ?? detailError;
+
+  const renderList = (tournaments: readonly TournamentSummary[]) => (
+    <ul>
+      {tournaments.map((tournament) => (
+        <li key={tournament.id} className="border-b border-rule">
+          <button
+            type="button"
+            onClick={() => void loadTournamentDetail(tournament.id)}
+            className="group flex w-full items-center justify-between gap-4 py-4 text-left"
+          >
+            <span className="min-w-0 truncate font-serif text-xl font-semibold group-hover:text-clay-deep">
+              {tournament.name}
+            </span>
+            <span className="flex shrink-0 items-center gap-2 text-sm text-ink-soft">
+              {STATUS_LABELS[tournament.status]}
+              {tournament.status === "open"
+                ? ` ${tournament.participantCount} / ${tournament.maxParticipants}人`
+                : ""}
+              <ChevronRight className="h-4 w-4" />
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <>
@@ -355,7 +389,7 @@ export function TournamentsPage() {
             ) : null
           }
         >
-          勝ち抜きか総当たりで腕を競い、結果はランキングに残ります。観戦はどなたでもできます。
+          みんなで順に対戦し、いちばん強い人を決めます。
         </PageHeader>
         <SceneArt
           src={sceneArtUrl("tournament")}
@@ -363,63 +397,76 @@ export function TournamentsPage() {
         />
       </div>
 
-      {error ? (
-        <Notice tone="error" onDismiss={() => setError(null)} className="mb-6">
-          {error}
+      {listError ? (
+        <Notice
+          tone="error"
+          onDismiss={() => {
+            setError(null);
+            setDetailError(null);
+          }}
+          className="mb-6"
+        >
+          {listError}
         </Notice>
       ) : null}
 
       {!isRegistered ? (
         <div className="mb-8 flex flex-wrap items-center gap-4 text-sm">
-          大会をひらいたり参加したりするにはログインが必要です。
+          参加するにはログインが必要です。
           <LoginActions returnTo="/tournaments" />
         </div>
       ) : null}
 
       {isRegistered && createOpen ? (
-        <form onSubmit={handleCreate} className="mb-12 space-y-5 rounded-xl bg-paper-deep p-6">
+        <form
+          onSubmit={handleCreate}
+          className="mb-12 max-w-xl space-y-5 rounded-xl bg-paper-deep p-6"
+        >
           <h2 className="font-serif text-2xl font-medium">大会をひらく</h2>
-          <div className="grid gap-4 sm:grid-cols-[2fr_1fr_1fr]">
-            <Field label="大会名" htmlFor="tournament-name">
-              <input
-                id="tournament-name"
-                type="text"
-                value={createName}
-                onChange={(e) => setCreateName(e.target.value)}
-                placeholder="例: 冬至の杯"
-                maxLength={64}
-                className={INPUT_CLASS}
-              />
-            </Field>
-            <Field label="形式" htmlFor="tournament-format">
-              <select
-                id="tournament-format"
-                value={createFormat}
-                onChange={(e) => setCreateFormat(e.target.value as TournamentFormat)}
-                className={INPUT_CLASS}
-              >
-                {Object.entries(FORMAT_LABELS).map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="定員" htmlFor="tournament-max">
-              <select
-                id="tournament-max"
-                value={createMaxParticipants}
-                onChange={(e) => setCreateMaxParticipants(Number.parseInt(e.target.value, 10))}
-                className={INPUT_CLASS}
-              >
-                {[2, 4, 8, 16].map((n) => (
-                  <option key={n} value={n}>
-                    {n}人
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
+          <Field label="大会名" htmlFor="tournament-name">
+            <input
+              id="tournament-name"
+              type="text"
+              value={createName}
+              onChange={(e) => setCreateName(e.target.value)}
+              placeholder="例: 冬至の杯"
+              maxLength={64}
+              className={INPUT_CLASS}
+            />
+          </Field>
+          <details>
+            <summary className="cursor-pointer text-sm text-ink-soft">くわしい設定</summary>
+            <div className="mt-4 grid grid-cols-2 gap-4">
+              <Field label="形式" htmlFor="tournament-format">
+                <select
+                  id="tournament-format"
+                  value={createFormat}
+                  onChange={(e) => setCreateFormat(e.target.value as TournamentFormat)}
+                  className={INPUT_CLASS}
+                >
+                  {Object.entries(FORMAT_LABELS).map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="定員" htmlFor="tournament-max">
+                <select
+                  id="tournament-max"
+                  value={createMaxParticipants}
+                  onChange={(e) => setCreateMaxParticipants(Number.parseInt(e.target.value, 10))}
+                  className={INPUT_CLASS}
+                >
+                  {[2, 4, 8, 16].map((n) => (
+                    <option key={n} value={n}>
+                      {n}人
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </details>
           <div className="flex gap-2">
             <Button type="submit" variant="primary" disabled={detailBusy}>
               この内容でひらく
@@ -431,48 +478,26 @@ export function TournamentsPage() {
         </form>
       ) : null}
 
-      <Section title="開催中とこれからの大会">
+      <section className="border-t border-ink/80 pb-12">
         {loading && items.length === 0 ? (
           <p className="py-6 text-sm text-ink-faint">読み込んでいます…</p>
-        ) : items.length === 0 ? (
-          <EmptyState>
-            まだ大会がありません。
-            {isRegistered ? "「大会をひらく」から最初の1つを始められます。" : ""}
-          </EmptyState>
+        ) : current.length === 0 ? (
+          <div className="pt-6">
+            <EmptyState>
+              いま開かれている大会はありません。
+              {isRegistered ? "「大会をひらく」から始められます。" : ""}
+            </EmptyState>
+          </div>
         ) : (
-          <ul>
-            {items.map((tournament) => (
-              <li
-                key={tournament.id}
-                className="flex flex-wrap items-center justify-between gap-3 border-b border-rule py-4 first:pt-0"
-              >
-                <div>
-                  <h3 className="font-serif text-xl font-semibold">{tournament.name}</h3>
-                  <p className="mt-0.5 text-sm text-ink-soft">
-                    {STATUS_LABELS[tournament.status]}、{FORMAT_LABELS[tournament.format]}、
-                    {tournament.participantCount} / {tournament.maxParticipants}人
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={() => void loadTournamentDetail(tournament.id)}>
-                    対戦表を見る
-                  </Button>
-                  {tournament.status === "open" && isRegistered ? (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      disabled={detailBusy}
-                      onClick={() => handleJoin(tournament.id)}
-                    >
-                      参加する
-                    </Button>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
+          renderList(current)
         )}
-      </Section>
+        {finished.length > 0 ? (
+          <details className="mt-6">
+            <summary className="cursor-pointer text-sm text-ink-soft">終わった大会</summary>
+            <div className="mt-2">{renderList(finished)}</div>
+          </details>
+        ) : null}
+      </section>
 
       <RankingsPanel refreshKey={rankingsRefreshKey} />
     </>

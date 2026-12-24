@@ -1,14 +1,6 @@
 import type { RoomMode, RoomView, WsSignal } from "@s4sa-field/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Button,
-  CheckRow,
-  INPUT_CLASS,
-  Notice,
-  PageHeader,
-  Section,
-  Segmented,
-} from "../components/ui";
+import { Button, CheckRow, INPUT_CLASS, Notice, PageHeader, Segmented } from "../components/ui";
 import { ApiRequestError, api, type MatchResponse } from "../lib/api";
 import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
@@ -16,6 +8,7 @@ import { formatTeamLabel } from "./labels";
 
 export function OnlineRoomLobby({
   initialRoom,
+  passphrase,
   viewerId,
   maxPlayersCap,
   heartbeatIntervalMs,
@@ -23,6 +16,7 @@ export function OnlineRoomLobby({
   onLeave,
 }: {
   initialRoom: RoomView;
+  passphrase: string;
   viewerId: string;
   maxPlayersCap: number;
   heartbeatIntervalMs?: number;
@@ -167,7 +161,7 @@ export function OnlineRoomLobby({
   const vacancies = Math.max(0, room.settings.maxPlayers - room.members.length);
 
   return (
-    <>
+    <div className="mx-auto max-w-xl">
       <PageHeader
         title="待合室"
         actions={
@@ -176,9 +170,7 @@ export function OnlineRoomLobby({
           </Button>
         }
       >
-        {room.members.length < 2
-          ? "合言葉を伝えて、参加者を待ちましょう。"
-          : "全員の準備ができたら、主催者が対戦を始めます。"}
+        この合言葉を友だちに伝えてください。
       </PageHeader>
 
       {wsStatus === "reconnecting" ? (
@@ -190,135 +182,134 @@ export function OnlineRoomLobby({
         </Notice>
       ) : null}
 
-      <div className="grid gap-x-14 lg:grid-cols-[1fr_20rem]">
-        <Section
-          title="参加者"
-          aside={
-            <span className="text-sm text-ink-soft">
-              {room.members.length} / {room.settings.maxPlayers}人
-            </span>
-          }
-        >
-          <ul>
-            {room.members.map((member) => (
-              <li
-                key={member.playerId}
-                className="flex items-center justify-between gap-3 border-b border-rule py-3.5 first:pt-0"
-              >
-                <span className="min-w-0 truncate">
-                  <span className="font-serif text-lg font-semibold">{member.displayName}</span>
-                  <span className="ml-3 text-sm text-ink-faint">
-                    {[
-                      member.isHost ? "主催者" : null,
-                      member.playerId === viewerId ? "あなた" : null,
-                      isTeamMode && member.teamId ? formatTeamLabel(member.teamId) : null,
-                    ]
-                      .filter(Boolean)
-                      .join("・")}
-                  </span>
-                </span>
-                <span
-                  className={`shrink-0 text-sm ${member.ready ? "font-medium text-moss" : "text-ink-faint"}`}
-                >
-                  {member.ready ? "準備完了" : "準備中"}
-                </span>
-              </li>
-            ))}
-            {vacancies > 0 ? (
-              <li className="py-3.5 text-sm text-ink-faint">あと{vacancies}人入れます</li>
-            ) : null}
-          </ul>
+      <p className="mb-8 rounded-xl bg-paper-deep px-5 py-6 text-center font-serif text-3xl font-medium break-words">
+        {passphrase}
+      </p>
 
-          <div className="mt-7 flex flex-wrap items-center gap-3">
-            <Button
-              variant={me?.ready || isHost ? "secondary" : "primary"}
-              disabled={busy}
-              onClick={handleToggleReady}
-            >
-              {me?.ready ? "準備を取り消す" : "準備完了にする"}
-            </Button>
-            {isHost ? (
-              <Button variant="primary" disabled={busy || !canStart} onClick={handleStartMatch}>
-                対戦をはじめる
-              </Button>
-            ) : null}
-            {isHost && !canStart ? (
-              <span className="text-sm text-ink-soft">
-                {room.members.length < 2
-                  ? "始めるには2人以上必要です。"
-                  : "全員の準備を待っています。"}
+      <ul className="border-t border-ink/80">
+        {room.members.map((member) => (
+          <li
+            key={member.playerId}
+            className="flex items-center justify-between gap-3 border-b border-rule py-3.5"
+          >
+            <span className="min-w-0 truncate">
+              <span className="font-serif text-lg font-semibold">{member.displayName}</span>
+              <span className="ml-3 text-sm text-ink-faint">
+                {[
+                  member.playerId === viewerId ? "あなた" : null,
+                  isTeamMode && member.teamId ? formatTeamLabel(member.teamId) : null,
+                ]
+                  .filter(Boolean)
+                  .join("・")}
               </span>
-            ) : null}
-          </div>
-        </Section>
+            </span>
+            <span
+              className={`shrink-0 text-sm ${member.ready && !member.isHost ? "font-medium text-moss" : "text-ink-faint"}`}
+            >
+              {member.isHost ? "主催者" : member.ready ? "準備完了" : "準備中"}
+            </span>
+          </li>
+        ))}
+        {vacancies > 0 ? (
+          <li className="py-3.5 text-sm text-ink-faint">あと{vacancies}人入れます</li>
+        ) : null}
+      </ul>
 
-        <Section title="ルール">
-          <div className="space-y-5">
-            {isTeamMode && me ? (
-              <div className="flex items-center justify-between gap-3 text-sm">
-                自分のチーム
-                <Segmented
-                  label="自分のチーム"
-                  size="sm"
-                  value={myTeam}
-                  disabled={busy}
-                  options={[
-                    { value: "A", label: "A" },
-                    { value: "B", label: "B" },
-                  ]}
-                  onChange={handleSwitchTeam}
-                />
-              </div>
-            ) : null}
-            {isHost ? (
-              <>
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  対戦形式
-                  <Segmented
-                    label="対戦形式"
-                    size="sm"
-                    value={room.settings.mode}
-                    disabled={busy}
-                    options={[
-                      { value: "ffa", label: "乱戦" },
-                      { value: "team", label: "チーム戦" },
-                    ]}
-                    onChange={(mode) => handleUpdateSettings({ mode })}
-                  />
-                </div>
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  定員
-                  <select
-                    disabled={busy}
-                    value={room.settings.maxPlayers}
-                    onChange={(e) =>
-                      handleUpdateSettings({ maxPlayers: Number.parseInt(e.target.value, 10) })
-                    }
-                    className={`${INPUT_CLASS} !w-auto !py-1.5`}
-                  >
-                    {playerCountOptions.map((n) => (
-                      <option key={n} value={n}>
-                        {n}人
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <CheckRow
-                  checked={room.settings.allowExceptionCards}
-                  disabled={busy}
-                  onChange={(allowExceptionCards) => handleUpdateSettings({ allowExceptionCards })}
-                  label="例外枠のカードを入れる"
-                />
-              </>
-            ) : (
-              <p className="text-sm leading-relaxed text-ink-soft">
-                {isTeamMode ? "チーム戦" : "乱戦"}、定員{room.settings.maxPlayers}人、例外枠
-                {room.settings.allowExceptionCards ? "あり" : "なし"}
-              </p>
-            )}
-          </div>
-        </Section>
+      {isTeamMode && me ? (
+        <div className="mt-6 flex items-center justify-between gap-3 text-sm">
+          自分のチーム
+          <Segmented
+            label="自分のチーム"
+            size="sm"
+            value={myTeam}
+            disabled={busy}
+            options={[
+              { value: "A", label: "A" },
+              { value: "B", label: "B" },
+            ]}
+            onChange={handleSwitchTeam}
+          />
+        </div>
+      ) : null}
+
+      <div className="mt-7 flex flex-wrap items-center gap-4">
+        {isHost ? (
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={busy || !canStart}
+            onClick={handleStartMatch}
+          >
+            対戦をはじめる
+          </Button>
+        ) : (
+          <Button
+            variant={me?.ready ? "secondary" : "primary"}
+            size="lg"
+            disabled={busy}
+            onClick={handleToggleReady}
+          >
+            {me?.ready ? "準備を取り消す" : "準備完了にする"}
+          </Button>
+        )}
+        <span className="text-sm text-ink-soft">
+          {isHost
+            ? canStart
+              ? null
+              : room.members.length < 2
+                ? "友だちが来るのを待っています。"
+                : "全員の準備を待っています。"
+            : me?.ready
+              ? "主催者が始めるのを待っています。"
+              : null}
+        </span>
       </div>
-    </>
+
+      {isHost ? (
+        <details className="mt-8">
+          <summary className="cursor-pointer text-sm text-ink-soft">くわしい設定</summary>
+          <div className="mt-4 space-y-5">
+            <div className="flex items-center justify-between gap-3 text-sm">
+              対戦形式
+              <Segmented
+                label="対戦形式"
+                size="sm"
+                value={room.settings.mode}
+                disabled={busy}
+                options={[
+                  { value: "ffa", label: "乱戦" },
+                  { value: "team", label: "チーム戦" },
+                ]}
+                onChange={(mode) => handleUpdateSettings({ mode })}
+              />
+            </div>
+            <label className="flex items-center justify-between gap-3 text-sm">
+              定員
+              <select
+                disabled={busy}
+                value={room.settings.maxPlayers}
+                onChange={(e) =>
+                  handleUpdateSettings({ maxPlayers: Number.parseInt(e.target.value, 10) })
+                }
+                className={`${INPUT_CLASS} !w-auto !py-1.5`}
+              >
+                {playerCountOptions.map((n) => (
+                  <option key={n} value={n}>
+                    {n}人
+                  </option>
+                ))}
+              </select>
+            </label>
+            <CheckRow
+              checked={room.settings.allowExceptionCards}
+              disabled={busy}
+              onChange={(allowExceptionCards) => handleUpdateSettings({ allowExceptionCards })}
+              label="例外枠のカードを入れる"
+              hint="めったに引けず、決まれば一撃で勝負がつく3枚です。"
+            />
+          </div>
+        </details>
+      ) : null}
+    </div>
   );
 }

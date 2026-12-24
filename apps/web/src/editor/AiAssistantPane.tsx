@@ -60,7 +60,8 @@ export function AiAssistantPane({
   draft: EditorCardDraft;
   publicConfig: PublicConfig | null;
   onApplyProposal: (proposal: CardPatchProposalData) => void;
-  onPreviewVfx: (preset: VfxPresetV1, label?: string) => void;
+  /** 演出を映す場所が画面にあるときだけ渡す */
+  onPreviewVfx?: (preset: VfxPresetV1, label?: string) => void;
 }) {
   const [entries, setEntries] = useState<UiChatEntry[]>([]);
   const [input, setInput] = useState("");
@@ -371,7 +372,7 @@ export function AiAssistantPane({
                           >
                             {entry.applied ? "もう一度使う" : "この案を使う"}
                           </Button>
-                          {proposal.vfxPreset ? (
+                          {proposal.vfxPreset && onPreviewVfx ? (
                             <Button
                               size="sm"
                               onClick={() =>

@@ -1,5 +1,4 @@
 import type {
-  BalanceReport,
   CardDefinition,
   CardSummary,
   EffectGraphV1,
@@ -16,8 +15,9 @@ import { useApp } from "../context/AppContext";
 import { AiAssistantPane } from "../editor/AiAssistantPane";
 import { BalanceVfxSimPane } from "../editor/BalanceVfxSimPane";
 import { CardSheet } from "../editor/CardSheet";
-import { EditorTopBar } from "../editor/EditorTopBar";
+import { type EditorMode, EditorTopBar } from "../editor/EditorTopBar";
 import { NodeGraphEditor } from "../editor/NodeGraphEditor";
+import { SimpleCardForm } from "../editor/SimpleCardForm";
 import {
   applyProposalToDraft,
   type CardPatchProposalData,
@@ -32,6 +32,7 @@ import {
   redoHistory,
   undoHistory,
 } from "../editor/types";
+import { useBalanceReport } from "../editor/useBalanceReport";
 import { api, type EditorCatalogResponse } from "../lib/api";
 import { sceneArtUrl } from "../lib/art";
 import { describeError } from "../lib/errors";
@@ -58,13 +59,15 @@ export function EditorPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
-  const [latestBalance, setLatestBalance] = useState<BalanceReport | null>(null);
   const [externalVfxEvent, setExternalVfxEvent] = useState<QueuedVfxEvent | null>(null);
   const externalVfxSeqRef = useRef(10000);
   const [mobilePane, setMobilePane] = useState<MobilePane>("card");
   const [sidePane, setSidePane] = useState<SidePane>("balance");
 
+  const [mode, setMode] = useState<EditorMode>("simple");
+
   const draft = history.present;
+  const { report: balanceReport, error: balanceError } = useBalanceReport(draft, isRegistered);
 
   const commitDraft = useCallback((updater: (prev: EditorCardDraft) => EditorCardDraft) => {
     setHistory((prev) => pushHistory(prev, updater(prev.present)));
@@ -381,6 +384,8 @@ export function EditorPage() {
   return (
     <>
       <EditorTopBar
+        mode={mode}
+        onModeChange={setMode}
         draft={draft}
         myCards={myCards}
         officialTemplates={officialTemplates}
@@ -402,79 +407,97 @@ export function EditorPage() {
         </Notice>
       ) : null}
 
-      <div className="mb-5 flex xl:hidden">
-        <Segmented<MobilePane>
-          label="編集する場所"
-          size="sm"
-          value={mobilePane}
-          options={[
-            { value: "card", label: "カード" },
-            { value: "graph", label: "効果" },
-            { value: "balance", label: "強さと演出" },
-            { value: "ai", label: "助手" },
-          ]}
-          onChange={setMobilePane}
+      {mode === "simple" ? (
+        <SimpleCardForm
+          draft={draft}
+          balanceReport={balanceReport}
+          balanceError={balanceError}
+          uploadLimitBytes={publicConfig?.upload.maxBytes}
+          publicConfig={publicConfig}
+          onChange={commitDraft}
+          onApplyRecommendedCost={handleApplyRecommendedCost}
+          onApplyProposal={handleApplyProposal}
+          onUploadSuccess={handleUploadSuccess}
+          onError={(text) => setToast({ kind: "error", text })}
         />
-      </div>
-
-      <div className="gap-8 xl:grid xl:grid-cols-[15rem_1fr_20rem]">
-        <div className={paneClass("card")}>
-          <CardSheet
-            draft={draft}
-            tier={latestBalance?.tier ?? "standard"}
-            uploadLimitBytes={publicConfig?.upload.maxBytes}
-            onMetaChange={handleMetaChange}
-            onUploadSuccess={handleUploadSuccess}
-            onError={(text) => setToast({ kind: "error", text })}
-          />
-        </div>
-
-        <div
-          className={`h-[44rem] xl:h-[calc(100vh-13rem)] xl:min-h-[40rem] ${paneClass("graph")}`}
-        >
-          {/* 別のカードを開いたときと、隠れた状態から表示されたときに描き直して全体を収める */}
-          <NodeGraphEditor
-            key={`${draft.graphId}:${mobilePane === "graph"}`}
-            graph={draft.effectGraph}
-            catalogEntries={catalogEntries}
-            statuses={statuses}
-            onGraphChange={handleGraphChange}
-          />
-        </div>
-
-        <div className="xl:h-[calc(100vh-13rem)] xl:min-h-[40rem] xl:overflow-y-auto xl:pr-1">
-          <div className="mb-5 hidden xl:flex">
-            <Segmented<SidePane>
-              label="右側に出すもの"
+      ) : (
+        <>
+          <div className="mb-5 flex xl:hidden">
+            <Segmented<MobilePane>
+              label="編集する場所"
               size="sm"
-              value={sidePane}
+              value={mobilePane}
               options={[
+                { value: "card", label: "カード" },
+                { value: "graph", label: "効果" },
                 { value: "balance", label: "強さと演出" },
                 { value: "ai", label: "助手" },
               ]}
-              onChange={setSidePane}
+              onChange={setMobilePane}
             />
           </div>
-          <div className={sideClass("balance")}>
-            <BalanceVfxSimPane
-              draft={draft}
-              balanceConfig={catalog?.balance ?? publicConfig?.balance}
-              externalVfxEvent={externalVfxEvent}
-              onVfxChange={handleVfxChange}
-              onApplyRecommendedCost={handleApplyRecommendedCost}
-              onBalanceChange={setLatestBalance}
-            />
+
+          <div className="gap-8 xl:grid xl:grid-cols-[15rem_1fr_20rem]">
+            <div className={paneClass("card")}>
+              <CardSheet
+                draft={draft}
+                tier={balanceReport?.tier ?? "standard"}
+                uploadLimitBytes={publicConfig?.upload.maxBytes}
+                onMetaChange={handleMetaChange}
+                onUploadSuccess={handleUploadSuccess}
+                onError={(text) => setToast({ kind: "error", text })}
+              />
+            </div>
+
+            <div
+              className={`h-[44rem] xl:h-[calc(100vh-13rem)] xl:min-h-[40rem] ${paneClass("graph")}`}
+            >
+              {/* 別のカードを開いたときと、隠れた状態から表示されたときに描き直して全体を収める */}
+              <NodeGraphEditor
+                key={`${draft.graphId}:${mobilePane === "graph"}`}
+                graph={draft.effectGraph}
+                catalogEntries={catalogEntries}
+                statuses={statuses}
+                onGraphChange={handleGraphChange}
+              />
+            </div>
+
+            <div className="xl:h-[calc(100vh-13rem)] xl:min-h-[40rem] xl:overflow-y-auto xl:pr-1">
+              <div className="mb-5 hidden xl:flex">
+                <Segmented<SidePane>
+                  label="右側に出すもの"
+                  size="sm"
+                  value={sidePane}
+                  options={[
+                    { value: "balance", label: "強さと演出" },
+                    { value: "ai", label: "助手" },
+                  ]}
+                  onChange={setSidePane}
+                />
+              </div>
+              <div className={sideClass("balance")}>
+                <BalanceVfxSimPane
+                  draft={draft}
+                  balanceConfig={catalog?.balance ?? publicConfig?.balance}
+                  externalVfxEvent={externalVfxEvent}
+                  onVfxChange={handleVfxChange}
+                  onApplyRecommendedCost={handleApplyRecommendedCost}
+                  balanceReport={balanceReport}
+                  balanceError={balanceError}
+                />
+              </div>
+              <div className={`h-[calc(100%-4rem)] ${sideClass("ai")}`}>
+                <AiAssistantPane
+                  draft={draft}
+                  publicConfig={publicConfig}
+                  onApplyProposal={handleApplyProposal}
+                  onPreviewVfx={handlePreviewVfx}
+                />
+              </div>
+            </div>
           </div>
-          <div className={`h-[calc(100%-4rem)] ${sideClass("ai")}`}>
-            <AiAssistantPane
-              draft={draft}
-              publicConfig={publicConfig}
-              onApplyProposal={handleApplyProposal}
-              onPreviewVfx={handlePreviewVfx}
-            />
-          </div>
-        </div>
-      </div>
+        </>
+      )}
     </>
   );
 }

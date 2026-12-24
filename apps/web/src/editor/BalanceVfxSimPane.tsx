@@ -54,18 +54,17 @@ export function BalanceVfxSimPane({
   externalVfxEvent,
   onVfxChange,
   onApplyRecommendedCost,
-  onBalanceChange,
+  balanceReport,
+  balanceError,
 }: {
   draft: EditorCardDraft;
   balanceConfig?: PublicConfig["balance"];
   externalVfxEvent: QueuedVfxEvent | null;
   onVfxChange: (nextVfx: VfxPresetV1) => void;
   onApplyRecommendedCost: (minCost: number, drawWeight: number) => void;
-  onBalanceChange?: (report: BalanceReport | null) => void;
+  balanceReport: BalanceReport | null;
+  balanceError: string | null;
 }) {
-  const [balanceReport, setBalanceReport] = useState<BalanceReport | null>(null);
-  const [balanceError, setBalanceError] = useState<string | null>(null);
-
   const [vfxEvents, setVfxEvents] = useState<QueuedVfxEvent[]>([]);
   const [vfxSeq, setVfxSeq] = useState(1);
   const layerIdSeqRef = useRef(3);
@@ -95,49 +94,6 @@ export function BalanceVfxSimPane({
     if (!externalVfxEvent) return;
     setVfxEvents((prev) => [...prev.slice(-10), externalVfxEvent]);
   }, [externalVfxEvent]);
-
-  // Live Balance evaluation (debounced)
-  useEffect(() => {
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      setBalanceError(null);
-      try {
-        const report = await api.evaluateCardBalance({
-          effectGraph: {
-            ...draft.effectGraph,
-            id: draft.graphId,
-          },
-          category: draft.category,
-          costMp: draft.costMp,
-          costGold: draft.costGold,
-          drawWeight: draft.drawWeight,
-          element: draft.element,
-        });
-        if (!cancelled) {
-          setBalanceReport(report);
-          onBalanceChange?.(report);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setBalanceError(describeError(err, "強さを計算できませんでした。"));
-        }
-      }
-    }, 300);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [
-    draft.effectGraph,
-    draft.graphId,
-    draft.category,
-    draft.costMp,
-    draft.costGold,
-    draft.drawWeight,
-    draft.element,
-    onBalanceChange,
-  ]);
 
   const playVfxPreview = useCallback(
     (preset?: VfxPresetV1, label?: string) => {
