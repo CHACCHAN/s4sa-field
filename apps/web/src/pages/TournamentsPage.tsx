@@ -1,6 +1,6 @@
 import type { TournamentDetail, TournamentSummary, WsSignal } from "@s4sa-field/shared";
 import { useCallback, useEffect, useState } from "react";
-import { BattleArena } from "../battle/BattleArena";
+import { BattleArena } from "../battle/LazyBattleArena";
 import { LoginActions } from "../components/LoginActions";
 import { ArchScene, Hero } from "../components/sheet";
 import { Button, EmptyState, Notice, Section } from "../components/ui";
@@ -148,22 +148,17 @@ export function TournamentsPage() {
             await loadList();
           }, "大会を始められませんでした。もう一度お試しください。")
         }
-        onStartMatch={(tournamentMatchId) =>
+        onEnterMatch={(tournamentMatchId) =>
           void run(async () => {
             const res = await api.startTournamentMatch(detail.id, tournamentMatchId);
             setDetail(res.tournament);
             // 主催者は、自分の出ない試合も始められる。そのときは対戦表に残る
-            const started = res.tournament.matches.find((m) => m.id === tournamentMatchId);
-            if (user && (started?.playerAId === user.id || started?.playerBId === user.id)) {
+            const match = res.tournament.matches.find((m) => m.id === tournamentMatchId);
+            const isPlayer = user && (match?.playerAId === user.id || match?.playerBId === user.id);
+            if (isPlayer && match?.status === "playing") {
               enter(await api.getMatchState(res.matchId, 0));
             }
-          }, "試合を始められませんでした。もう一度お試しください。")
-        }
-        onJoinMatch={(matchRefId) =>
-          void run(
-            async () => enter(await api.getMatchState(matchRefId, 0)),
-            "試合に入れませんでした。もう一度お試しください。",
-          )
+          }, "試合に入れませんでした。もう一度お試しください。")
         }
       />
     );

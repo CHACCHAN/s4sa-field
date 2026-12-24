@@ -21,6 +21,7 @@ import {
 } from "@s4sa-field/shared";
 import type { Env } from "../../config/env";
 import { buildMatchConfig } from "../../config/match-config";
+import { InMemoryLock, type KeyedLock } from "../../infra/lock";
 import { type Logger, serializeError } from "../../infra/logger";
 import { matchSignalChannel, type SignalBus } from "../../infra/ws-hub";
 import type {
@@ -31,7 +32,11 @@ import type {
   TournamentMatchContext,
 } from "./store";
 
-const MAX_AUTO_CPU_STEPS = 80;
+/**
+ * コンピューターの番を続けて進める手数の上限。人が倒れたあとの残りの戦いも最後まで進めるので、
+ * ふつうの対戦では届かない大きさにしてある。
+ */
+const MAX_AUTO_CPU_STEPS = 5_000;
 
 export class MatchError extends Error {
   constructor(
@@ -49,6 +54,10 @@ export interface MatchResponse {
   events: BattleEvent[];
   turnDeadlineAt: string | null;
 }
+
+/** 対戦がいまどうなっているか。記録が残っていなければ `missing`。 */
+export type MatchProgress =
+  { status: "playing" | "missing" } | { status: "finished"; winnerId: string | null };
 
 export type ActionCommandInput =
   | {
@@ -89,6 +98,8 @@ export type MatchFinishedHook = (record: StoredMatchRecord) => Promise<void>;
 export interface MatchServiceDeps {
   env: Env;
   store: MatchStore;
+  /** サーバーを複数並べるときは、必ず共有の鍵を渡す */
+  lock?: KeyedLock;
   logger: Logger;
   signalBus?: SignalBus;
   matchLogRepository?: MatchLogRepository;
@@ -142,11 +153,13 @@ function computeDeadline(
 
 export class MatchService {
   private readonly baseRegistry: EffectRegistry;
+  private readonly lock: KeyedLock;
   private createdCardLoader?: CreatedCardLoader;
   private onMatchFinished?: MatchFinishedHook;
 
   constructor(private readonly deps: MatchServiceDeps) {
     this.baseRegistry = deps.baseRegistry ?? createOfficialRegistry();
+    this.lock = deps.lock ?? new InMemoryLock();
     this.createdCardLoader = deps.createdCardLoader;
     this.onMatchFinished = deps.onMatchFinished;
   }
@@ -215,6 +228,9 @@ export class MatchService {
       const stepped = step(state, cmd, registry);
       state = stepped.nextState;
       events.push(...stepped.events);
+    }
+    if (getWaitingCpuId(state)) {
+      this.deps.logger.error("CPU turns did not settle", { matchId: state.matchId });
     }
 
     return { state, events };
@@ -289,15 +305,35 @@ export class MatchService {
   }
 
   async canViewMatch(userId: string, matchId: string): Promise<boolean> {
-    const record = await this.deps.store.getMatch(matchId);
+    const record = await this.loadMatch(matchId);
+    return record !== null && this.canUserAccessRecord(userId, record);
+  }
+
+  async getProgress(matchId: string): Promise<MatchProgress> {
+    const record = await this.loadMatch(matchId);
     if (!record) {
-      return false;
+      return { status: "missing" };
     }
-    return this.canUserAccessRecord(userId, record);
+    return record.state.phase === "finished"
+      ? { status: "finished", winnerId: record.state.winnerId }
+      : { status: "playing" };
+  }
+
+  private withMatchLock<T>(matchId: string, fn: () => Promise<T>): Promise<T> {
+    return this.lock.run(`match:${matchId}`, fn);
+  }
+
+  /** 保存したあとに増えた設定項目は、いまの設定で補う。更新をまたいだ対戦も続けられるように。 */
+  private async loadMatch(matchId: string): Promise<StoredMatchRecord | null> {
+    const record = await this.deps.store.getMatch(matchId);
+    if (record) {
+      record.state.config = { ...buildMatchConfig(this.deps.env), ...record.state.config };
+    }
+    return record;
   }
 
   private async loadOwnedMatch(viewerUserId: string, matchId: string): Promise<StoredMatchRecord> {
-    const record = await this.deps.store.getMatch(matchId);
+    const record = await this.loadMatch(matchId);
     if (!record) {
       throw new MatchError(404, "MATCH_NOT_FOUND", "Match not found");
     }
@@ -536,7 +572,7 @@ export class MatchService {
     expectedVersion: number;
     command: PlayerCommand;
   }): Promise<MatchResponse> {
-    return this.deps.store.withLock(input.matchId, async () => {
+    return this.withMatchLock(input.matchId, async () => {
       const record = await this.loadOwnedMatch(input.viewerUserId, input.matchId);
 
       if (input.idempotencyKey) {
@@ -636,7 +672,7 @@ export class MatchService {
   }
 
   async leaveMatch(viewerUserId: string, matchId: string): Promise<MatchResponse> {
-    return this.deps.store.withLock(matchId, async () => {
+    return this.withMatchLock(matchId, async () => {
       const record = await this.loadOwnedMatch(viewerUserId, matchId);
       if (record.state.phase === "finished") {
         return this.toResponse(record, viewerUserId, []);
@@ -656,9 +692,10 @@ export class MatchService {
 
     for (const matchId of timedIds) {
       try {
-        const didTick = await this.deps.store.withLock(matchId, async () => {
-          const record = await this.deps.store.getMatch(matchId);
+        const didTick = await this.withMatchLock(matchId, async () => {
+          const record = await this.loadMatch(matchId);
           if (!record || record.state.phase === "finished" || !record.turnDeadlineAt) {
+            await this.deps.store.untrackTimedMatch(matchId);
             return false;
           }
           if (Date.parse(record.turnDeadlineAt) > nowMs) {

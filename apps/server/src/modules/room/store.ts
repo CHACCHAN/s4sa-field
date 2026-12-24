@@ -21,7 +21,6 @@ export interface RoomStore {
   getRoom(roomId: string): Promise<StoredRoomRecord | null>;
   getRoomIdByPassHash(passHash: string): Promise<string | null>;
   saveRoom(record: StoredRoomRecord): Promise<void>;
-  deleteRoom(roomId: string, passHash: string): Promise<void>;
 }
 
 function parseJson<T>(raw: string | null): T | null {
@@ -63,10 +62,6 @@ export class RedisRoomStore implements RoomStore {
     }
     await multi.exec();
   }
-
-  async deleteRoom(roomId: string, passHash: string): Promise<void> {
-    await this.redis.del(roomStateKey(roomId), roomPassKey(passHash));
-  }
 }
 
 export class InMemoryRoomStore implements RoomStore {
@@ -90,10 +85,5 @@ export class InMemoryRoomStore implements RoomStore {
     } else {
       this.passIndex.set(record.passphraseHash, roomId);
     }
-  }
-
-  async deleteRoom(roomId: string, passHash: string): Promise<void> {
-    this.rooms.delete(roomId);
-    this.passIndex.delete(passHash);
   }
 }

@@ -4,7 +4,7 @@ import { createApp } from "../src/app";
 import { parseEnv } from "../src/config/env";
 import { InMemorySignalBus, tournamentSignalChannel } from "../src/infra/ws-hub";
 import { SESSION_COOKIE_NAME } from "../src/modules/auth";
-import { InMemoryPracticeMatchStore, MatchService } from "../src/modules/match";
+import { InMemoryMatchStore, MatchService } from "../src/modules/match";
 import {
   getCurrentSeason,
   InMemoryTournamentRepository,
@@ -30,7 +30,7 @@ function makeTournamentTestEnv() {
   const logger = createSilentLogger();
   const sessionStore = new InMemorySessionStore();
   const userRepository = new InMemoryUserRepository();
-  const matchStore = new InMemoryPracticeMatchStore();
+  const matchStore = new InMemoryMatchStore();
   const signalBus = new InMemorySignalBus();
   const tournamentRepository = new InMemoryTournamentRepository();
 
@@ -48,16 +48,6 @@ function makeTournamentTestEnv() {
     signalBus,
   });
 
-  matchService.setOnMatchFinished(async (record) => {
-    if (record.tournamentContext) {
-      await tournamentService.handleLinkedMatchFinished(
-        record.tournamentContext.tournamentId,
-        record.tournamentContext.tournamentMatchId,
-        record.state.winnerId,
-      );
-    }
-  });
-
   const app = createApp({
     env,
     logger,
@@ -70,7 +60,7 @@ function makeTournamentTestEnv() {
     health: { checkDb: async () => true, checkRedis: async () => true },
   });
 
-  return { app, signalBus, tournamentService, matchService };
+  return { app, signalBus, tournamentService, matchService, matchStore, tournamentRepository };
 }
 
 async function createRegisteredUser(
@@ -243,6 +233,57 @@ describe("tournaments & rankings", () => {
     expect(qRes.items.find((r) => r.userId === p1.userId)?.tournamentWins).toBe(1);
     expect(signals.length).toBeGreaterThanOrEqual(4);
     unsub();
+  });
+
+  test("結果を記しそこねた試合や、記録の消えた試合からも、大会を続けられる", async () => {
+    const { app, tournamentService, matchStore, tournamentRepository } = makeTournamentTestEnv();
+    const p1 = await createRegisteredUser(app, "rec1", "一");
+    const p2 = await createRegisteredUser(app, "rec2", "二");
+    const post = async <T>(cookie: string, path: string, body: unknown = {}) => {
+      const res = await app.request(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+      expect(res.ok).toBe(true);
+      return (await res.json()) as T;
+    };
+    const { id } = await post<TournamentDetail>(p1.cookie, "/api/tournaments", {
+      name: "復旧杯",
+      format: "single_elimination",
+      maxParticipants: 2,
+    });
+    await post(p2.cookie, `/api/tournaments/${id}/join`);
+    const started = await post<TournamentDetail>(p1.cookie, `/api/tournaments/${id}/start`);
+    const final = assertPresent(started.matches[0], "final");
+    const enter = (cookie: string) =>
+      post<{ matchId: string; tournament: TournamentDetail }>(
+        cookie,
+        `/api/tournaments/${id}/matches/${final.id}/start`,
+      );
+
+    // 二人が同時に始めても、同じ対戦に入る
+    const [a, b] = await Promise.all([enter(p1.cookie), enter(p2.cookie)]);
+    expect(a.matchId).toBe(b.matchId);
+
+    // 対戦の記録が消えていたら、新しく始め直す
+    const getMatch = matchStore.getMatch.bind(matchStore);
+    matchStore.getMatch = async (matchId) => (matchId === a.matchId ? null : getMatch(matchId));
+    const restarted = await enter(p1.cookie);
+    expect(restarted.matchId).not.toBe(a.matchId);
+
+    // 終わったときの記録に失敗しても、もう一度入ろうとしたときに記される
+    const updateMatch = tournamentRepository.updateMatch.bind(tournamentRepository);
+    tournamentRepository.updateMatch = async () => {
+      throw new Error("database is down");
+    };
+    await post(p2.cookie, `/api/matches/${restarted.matchId}/leave`);
+    tournamentRepository.updateMatch = updateMatch;
+    expect((await tournamentService.getTournament(id)).status).toBe("running");
+
+    const recovered = await enter(p1.cookie);
+    expect(recovered.tournament.status).toBe("finished");
+    expect(recovered.tournament.matches[0]?.winnerUserId).toBe(p1.userId);
   });
 
   test("round robin generates pairwise matches, allows draws, and crowns champion", async () => {

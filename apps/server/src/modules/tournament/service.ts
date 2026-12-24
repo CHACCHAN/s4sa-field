@@ -7,6 +7,7 @@ import type {
   TournamentSummary,
   WsSignal,
 } from "@s4sa-field/shared";
+import { InMemoryLock, type KeyedLock } from "../../infra/lock";
 import { type Logger, serializeError } from "../../infra/logger";
 import { type SignalBus, tournamentSignalChannel } from "../../infra/ws-hub";
 import type { MatchService } from "../match";
@@ -32,6 +33,8 @@ export function getCurrentSeason(now = new Date()): string {
 export interface TournamentServiceDeps {
   repository: TournamentRepository;
   matchService: MatchService;
+  /** サーバーを複数並べるときは、必ず共有の鍵を渡す */
+  lock?: KeyedLock;
   logger: Logger;
   signalBus?: SignalBus;
 }
@@ -47,7 +50,21 @@ function nextPowerOfTwo(n: number): number {
 export class TournamentService {
   private readonly versions = new Map<string, number>();
 
-  constructor(private readonly deps: TournamentServiceDeps) {}
+  private readonly lock: KeyedLock;
+
+  constructor(private readonly deps: TournamentServiceDeps) {
+    this.lock = deps.lock ?? new InMemoryLock();
+    deps.matchService.setOnMatchFinished(async ({ tournamentContext, state }) => {
+      if (tournamentContext) {
+        const { tournamentId, tournamentMatchId } = tournamentContext;
+        await this.handleLinkedMatchFinished(tournamentId, tournamentMatchId, state.winnerId);
+      }
+    });
+  }
+
+  private withTournamentLock<T>(tournamentId: string, fn: () => Promise<T>): Promise<T> {
+    return this.lock.run(`tournament:${tournamentId}`, fn);
+  }
 
   private nextVersion(tournamentId: string): number {
     const next = (this.versions.get(tournamentId) ?? 0) + 1;
@@ -80,8 +97,11 @@ export class TournamentService {
     return this.deps.repository.listTournaments();
   }
 
-  async getTournament(id: string): Promise<TournamentDetail> {
-    const detail = await this.deps.repository.getTournamentDetail(id);
+  async getTournament(
+    id: string,
+    repository: TournamentRepository = this.deps.repository,
+  ): Promise<TournamentDetail> {
+    const detail = await repository.getTournamentDetail(id);
     if (!detail) {
       throw new TournamentError(404, "TOURNAMENT_NOT_FOUND", "Tournament not found");
     }
@@ -123,6 +143,10 @@ export class TournamentService {
   }
 
   async joinTournament(user: SessionUser, tournamentId: string): Promise<TournamentDetail> {
+    return this.withTournamentLock(tournamentId, () => this.join(user, tournamentId));
+  }
+
+  private async join(user: SessionUser, tournamentId: string): Promise<TournamentDetail> {
     const detail = await this.getTournament(tournamentId);
     if (detail.status !== "open") {
       throw new TournamentError(409, "TOURNAMENT_NOT_OPEN", "Tournament is not accepting entries");
@@ -141,6 +165,10 @@ export class TournamentService {
   }
 
   async startTournament(actor: SessionUser, tournamentId: string): Promise<TournamentDetail> {
+    return this.withTournamentLock(tournamentId, () => this.start(actor, tournamentId));
+  }
+
+  private async start(actor: SessionUser, tournamentId: string): Promise<TournamentDetail> {
     const detail = await this.getTournament(tournamentId);
     if (detail.hostUserId !== actor.id && actor.role !== "admin") {
       throw new TournamentError(403, "HOST_ONLY", "Only the tournament host can start");
@@ -152,14 +180,7 @@ export class TournamentService {
       throw new TournamentError(400, "NOT_ENOUGH_PLAYERS", "At least 2 players are required");
     }
 
-    const seeded = [...detail.participants];
-    for (let i = 0; i < seeded.length; i++) {
-      const p = seeded[i];
-      if (p) {
-        await this.deps.repository.updateParticipantSeed(tournamentId, p.userId, i + 1);
-      }
-    }
-
+    const seeded = detail.participants;
     const matchesToCreate: TournamentMatchRowData[] = [];
 
     if (detail.format === "single_elimination") {
@@ -266,9 +287,12 @@ export class TournamentService {
       }
     }
 
-    await this.deps.repository.createMatches(matchesToCreate);
-    await this.deps.repository.updateTournamentStatus(tournamentId, "running", {
-      startedAt: new Date(),
+    await this.deps.repository.transaction(async (repository) => {
+      for (const [i, participant] of seeded.entries()) {
+        await repository.updateParticipantSeed(tournamentId, participant.userId, i + 1);
+      }
+      await repository.createMatches(matchesToCreate);
+      await repository.updateTournamentStatus(tournamentId, "running", { startedAt: new Date() });
     });
 
     const updated = await this.getTournament(tournamentId);
@@ -276,7 +300,18 @@ export class TournamentService {
     return updated;
   }
 
+  /** 試合を始める。もう始まっていれば、その対戦へ案内する。 */
   async startTournamentMatch(
+    actor: SessionUser,
+    tournamentId: string,
+    tournamentMatchId: string,
+  ): Promise<{ matchId: string; tournament: TournamentDetail }> {
+    return this.withTournamentLock(tournamentId, () =>
+      this.startMatch(actor, tournamentId, tournamentMatchId),
+    );
+  }
+
+  private async startMatch(
     actor: SessionUser,
     tournamentId: string,
     tournamentMatchId: string,
@@ -292,7 +327,20 @@ export class TournamentService {
       throw new TournamentError(403, "FORBIDDEN", "Only participants or host can start this match");
     }
     if (match.matchRefId && match.status === "playing") {
-      return { matchId: match.matchRefId, tournament: detail };
+      const progress = await this.deps.matchService.getProgress(match.matchRefId);
+      if (progress.status === "playing") {
+        return { matchId: match.matchRefId, tournament: detail };
+      }
+      if (progress.status === "finished") {
+        // 終わったときに記録しそこねていたら、ここで記す
+        const tournament = await this.recordResult(
+          tournamentId,
+          tournamentMatchId,
+          progress.winnerId,
+        );
+        return { matchId: match.matchRefId, tournament };
+      }
+      // 対戦の記録が残っていないので、このまま新しく始め直す
     }
     if (!match.playerAId || !match.playerBId) {
       throw new TournamentError(400, "PLAYERS_NOT_DECIDED", "Both players are required to start");
@@ -334,14 +382,29 @@ export class TournamentService {
     tournamentMatchId: string,
     winnerUserId: string | null,
   ): Promise<TournamentDetail> {
-    const detail = await this.getTournament(tournamentId);
+    // 途中で失敗したまま残ると大会が先へ進めなくなるので、ひとまとまりで書く
+    const updated = await this.deps.repository.transaction(async (repository) => {
+      await this.applyResult(repository, tournamentId, tournamentMatchId, winnerUserId);
+      return this.getTournament(tournamentId, repository);
+    });
+    await this.publishUpdated(updated);
+    return updated;
+  }
+
+  private async applyResult(
+    repository: TournamentRepository,
+    tournamentId: string,
+    tournamentMatchId: string,
+    winnerUserId: string | null,
+  ): Promise<void> {
+    const detail = await this.getTournament(tournamentId, repository);
     const match = detail.matches.find((m) => m.id === tournamentMatchId);
     if (!match) {
       throw new TournamentError(404, "MATCH_NOT_FOUND", "Tournament match not found");
     }
 
     if (match.status === "finished" || match.status === "bye") {
-      return detail;
+      return;
     }
     if (!match.playerAId || !match.playerBId) {
       throw new TournamentError(400, "PLAYERS_NOT_DECIDED", "Both players are required");
@@ -355,16 +418,14 @@ export class TournamentService {
     }
     if (detail.format === "single_elimination" && winnerUserId === null) {
       // 勝ち抜きでは、引き分けたらもう一度戦う
-      await this.deps.repository.updateMatch(tournamentMatchId, {
+      await repository.updateMatch(tournamentMatchId, {
         matchRefId: null,
         status: "ready",
       });
-      const rematch = await this.getTournament(tournamentId);
-      await this.publishUpdated(rematch);
-      return rematch;
+      return;
     }
 
-    await this.deps.repository.updateMatch(tournamentMatchId, {
+    await repository.updateMatch(tournamentMatchId, {
       winnerUserId,
       status: "finished",
     });
@@ -372,7 +433,7 @@ export class TournamentService {
     // Update rankings for both "all" and current quarter season
     const seasons = ["all", getCurrentSeason()];
     for (const season of seasons) {
-      await this.deps.repository.applyMatchRanking({
+      await repository.applyMatchRanking({
         season,
         playerAId: match.playerAId,
         playerBId: match.playerBId,
@@ -386,22 +447,22 @@ export class TournamentService {
 
       if (match.roundNo === maxRound) {
         // Finals finished!
-        await this.deps.repository.updateParticipantRank(tournamentId, winnerUserId, {
+        await repository.updateParticipantRank(tournamentId, winnerUserId, {
           finalRank: 1,
         });
-        await this.deps.repository.updateParticipantRank(tournamentId, loserId, {
+        await repository.updateParticipantRank(tournamentId, loserId, {
           eliminatedRound: match.roundNo,
           finalRank: 2,
         });
         for (const season of seasons) {
-          await this.deps.repository.incrementTournamentWin(season, winnerUserId);
+          await repository.incrementTournamentWin(season, winnerUserId);
         }
-        await this.deps.repository.updateTournamentStatus(tournamentId, "finished", {
+        await repository.updateTournamentStatus(tournamentId, "finished", {
           finishedAt: new Date(),
         });
       } else {
         const eliminatedRank = 2 ** (maxRound - match.roundNo) + 1;
-        await this.deps.repository.updateParticipantRank(tournamentId, loserId, {
+        await repository.updateParticipantRank(tournamentId, loserId, {
           eliminatedRound: match.roundNo,
           finalRank: eliminatedRank,
         });
@@ -414,7 +475,7 @@ export class TournamentService {
           const isTop = match.slotNo % 2 === 0;
           const nextA = isTop ? winnerUserId : nextMatch.playerAId;
           const nextB = isTop ? nextMatch.playerBId : winnerUserId;
-          await this.deps.repository.updateMatch(nextMatch.id, {
+          await repository.updateMatch(nextMatch.id, {
             playerAId: nextA,
             playerBId: nextB,
             status: nextA && nextB ? "ready" : "pending",
@@ -422,7 +483,7 @@ export class TournamentService {
         }
       }
     } else if (detail.format === "round_robin") {
-      const refreshed = await this.getTournament(tournamentId);
+      const refreshed = await this.getTournament(tournamentId, repository);
       const allDone = refreshed.matches.every((m) => m.status === "finished" || m.status === "bye");
       if (allDone) {
         const scores = new Map<string, number>();
@@ -444,7 +505,7 @@ export class TournamentService {
         for (let i = 0; i < sorted.length; i++) {
           const p = sorted[i];
           if (p) {
-            await this.deps.repository.updateParticipantRank(tournamentId, p.userId, {
+            await repository.updateParticipantRank(tournamentId, p.userId, {
               finalRank: i + 1,
             });
           }
@@ -452,18 +513,14 @@ export class TournamentService {
         const champion = sorted[0];
         if (champion) {
           for (const season of seasons) {
-            await this.deps.repository.incrementTournamentWin(season, champion.userId);
+            await repository.incrementTournamentWin(season, champion.userId);
           }
         }
-        await this.deps.repository.updateTournamentStatus(tournamentId, "finished", {
+        await repository.updateTournamentStatus(tournamentId, "finished", {
           finishedAt: new Date(),
         });
       }
     }
-
-    const updated = await this.getTournament(tournamentId);
-    await this.publishUpdated(updated);
-    return updated;
   }
 
   async handleLinkedMatchFinished(
@@ -472,7 +529,9 @@ export class TournamentService {
     winnerUserId: string | null,
   ): Promise<void> {
     try {
-      await this.recordResult(tournamentId, tournamentMatchId, winnerUserId);
+      await this.withTournamentLock(tournamentId, () =>
+        this.recordResult(tournamentId, tournamentMatchId, winnerUserId),
+      );
     } catch (err) {
       this.deps.logger.warn("Failed to record tournament match result", {
         tournamentId,

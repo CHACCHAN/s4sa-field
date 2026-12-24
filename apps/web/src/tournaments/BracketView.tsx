@@ -40,15 +40,14 @@ export function BracketView({
   viewerUserId,
   isHost,
   busy,
-  onStartMatch,
-  onJoinMatch,
+  onEnterMatch,
 }: {
   tournament: TournamentDetail;
   viewerUserId: string | null;
   isHost: boolean;
   busy: boolean;
-  onStartMatch: (matchId: string) => void;
-  onJoinMatch: (matchRefId: string) => void;
+  /** 試合を始める。もう始まっていれば、その対戦へ入る */
+  onEnterMatch: (matchId: string) => void;
 }) {
   if (tournament.matches.length === 0) {
     return <EmptyState>主催者が大会を始めると、ここに対戦表が出ます。</EmptyState>;
@@ -69,7 +68,7 @@ export function BracketView({
       viewerUserId !== null &&
       (match.playerAId === viewerUserId || match.playerBId === viewerUserId);
     const canStart = match.status === "ready" && (isParticipant || isHost);
-    const joinRef = match.status === "playing" && isParticipant ? match.matchRefId : null;
+    const canJoin = match.status === "playing" && isParticipant;
     const sides = [
       { id: match.playerAId, name: playerName(match.playerAId, match.playerADisplayName) },
       {
@@ -101,23 +100,14 @@ export function BracketView({
         })}
         <div className="flex min-h-11 items-center justify-between gap-2 bg-paper-edge/60 px-4 py-2 text-sm text-ink-soft">
           {STATUS_LABELS[match.status]}
-          {joinRef ? (
+          {canJoin || canStart ? (
             <Button
               size="sm"
               variant="primary"
               disabled={busy}
-              onClick={() => onJoinMatch(joinRef)}
+              onClick={() => onEnterMatch(match.id)}
             >
-              試合に入る
-            </Button>
-          ) : canStart ? (
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={busy}
-              onClick={() => onStartMatch(match.id)}
-            >
-              試合をはじめる
+              {canJoin ? "試合に入る" : "試合をはじめる"}
             </Button>
           ) : null}
         </div>

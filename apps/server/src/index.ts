@@ -2,6 +2,7 @@ import { createApp } from "./app";
 import { getEnv } from "./config/env";
 import { loadRootEnv } from "./config/load-env";
 import { checkDbHealth, createDbClient, runMigrations } from "./infra/db";
+import { RedisLock } from "./infra/lock";
 import { createLogger, serializeError } from "./infra/logger";
 import { checkRedisHealth, createRedisClient } from "./infra/redis";
 import { checkS3Health, createS3Client, createS3ConfigFromEnv, ensureS3Bucket } from "./infra/s3";
@@ -17,7 +18,7 @@ import {
 } from "./modules/auth";
 import { CardService, PrismaCardRepository } from "./modules/card";
 import { EditorService } from "./modules/editor";
-import { MatchService, PrismaMatchLogRepository, RedisPracticeMatchStore } from "./modules/match";
+import { MatchService, PrismaMatchLogRepository, RedisMatchStore } from "./modules/match";
 import { RedisRoomStore, RoomService } from "./modules/room";
 import { PrismaTournamentRepository, TournamentService } from "./modules/tournament";
 
@@ -67,6 +68,7 @@ async function main() {
   const sessionStore = new RedisSessionStore(redis);
   const userRepository = new PrismaUserRepository(dbClient.db);
   const signalBus = new RedisSignalBus(redis, logger);
+  const lock = new RedisLock(redis);
   const authService = new AuthService({
     env,
     sessionStore,
@@ -74,67 +76,52 @@ async function main() {
     logger,
   });
 
-  const cardRepository = new PrismaCardRepository(dbClient.db);
   const cardService = new CardService({
     env,
-    repository: cardRepository,
+    repository: new PrismaCardRepository(dbClient.db),
   });
 
   const editorService = new EditorService({ env });
 
-  const assetRepository = new PrismaAssetRepository(dbClient.db);
-  const assetStorage = new S3AssetStorage(s3, s3Config.bucket);
   const assetService = new AssetService({
     env,
-    repository: assetRepository,
-    storage: assetStorage,
+    repository: new PrismaAssetRepository(dbClient.db),
+    storage: new S3AssetStorage(s3, s3Config.bucket),
     logger,
   });
 
-  const aiRateLimiter = new RedisAiRateLimiter(redis);
   const aiService = new AiService({
     env,
     editorService,
-    rateLimiter: aiRateLimiter,
+    rateLimiter: new RedisAiRateLimiter(redis),
     logger,
   });
 
-  const matchStore = new RedisPracticeMatchStore(redis);
-  const matchLogRepository = new PrismaMatchLogRepository(dbClient.db);
   const matchService = new MatchService({
     env,
-    store: matchStore,
-    matchLogRepository,
+    store: new RedisMatchStore(redis),
+    lock,
+    matchLogRepository: new PrismaMatchLogRepository(dbClient.db),
     signalBus,
     logger,
     createdCardLoader: () => cardService.getCardsForMatch(),
   });
 
-  const roomStore = new RedisRoomStore(redis);
   const roomService = new RoomService({
     env,
-    store: roomStore,
+    store: new RedisRoomStore(redis),
+    lock,
     matchService,
     signalBus,
     logger,
   });
 
-  const tournamentRepository = new PrismaTournamentRepository(dbClient.db);
   const tournamentService = new TournamentService({
-    repository: tournamentRepository,
+    repository: new PrismaTournamentRepository(dbClient.db),
+    lock,
     matchService,
     signalBus,
     logger,
-  });
-
-  matchService.setOnMatchFinished(async (record) => {
-    if (record.tournamentContext) {
-      await tournamentService.handleLinkedMatchFinished(
-        record.tournamentContext.tournamentId,
-        record.tournamentContext.tournamentMatchId,
-        record.state.winnerId,
-      );
-    }
   });
 
   const wsHub = new WsHub({
@@ -168,22 +155,13 @@ async function main() {
     logger,
     sessionStore,
     userRepository,
-    cardRepository,
     cardService,
     editorService,
-    assetRepository,
-    assetStorage,
     assetService,
-    aiRateLimiter,
     aiService,
-    matchStore,
-    matchLogRepository,
     matchService,
-    roomStore,
     roomService,
-    tournamentRepository,
     tournamentService,
-    signalBus,
     wsHub,
     health: {
       checkDb: () => checkDbHealth(dbClient.db),

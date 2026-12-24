@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { BattleEvent, CardDefinition, MatchState } from "@s4sa-field/shared";
 import type Redis from "ioredis";
 import type { Prisma } from "../../generated/prisma/client";
@@ -6,21 +5,11 @@ import type { Database } from "../../infra/db";
 
 export const MATCH_STATE_TTL_SEC = 4 * 60 * 60;
 export const MATCH_IDEMPOTENCY_TTL_SEC = 2 * 60;
-export const MATCH_LOCK_TTL_MS = 5_000;
-const TIMED_MATCHES_SET_KEY = "match:timed";
+const TIMED_MATCHES_SET_KEY = "match:active";
 
 const matchStateKey = (matchId: string) => `match:${matchId}:state`;
 const matchEventsKey = (matchId: string) => `match:${matchId}:events`;
-const matchLockKey = (matchId: string) => `match:${matchId}:lock`;
 const matchIdempotencyKey = (matchId: string, key: string) => `match:${matchId}:idempotency:${key}`;
-
-const RELEASE_LOCK_LUA = `
-if redis.call("get", KEYS[1]) == ARGV[1] then
-  return redis.call("del", KEYS[1])
-else
-  return 0
-end
-`;
 
 export type MatchMode = "practice" | "online" | "tournament";
 
@@ -49,9 +38,10 @@ export interface MatchStore {
   getEventsSince(matchId: string, sinceEventSeq: number): Promise<BattleEvent[]>;
   getIdempotencyResponse<T>(matchId: string, key: string): Promise<T | null>;
   setIdempotencyResponse<T>(matchId: string, key: string, value: T): Promise<void>;
-  withLock<T>(matchId: string, fn: () => Promise<T>): Promise<T>;
   /** 持ち時間を見張る必要のある対戦 */
   listTimedMatchIds(): Promise<string[]>;
+  /** 保存期限が切れたなどで、もう見張らなくてよい対戦を外す */
+  untrackTimedMatch(matchId: string): Promise<void>;
 }
 
 export interface MatchLogRepository {
@@ -69,11 +59,7 @@ function parseJson<T>(raw: string | null): T | null {
   }
 }
 
-async function sleep(ms: number): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export class RedisPracticeMatchStore implements MatchStore {
+export class RedisMatchStore implements MatchStore {
   constructor(private readonly redis: Redis) {}
 
   async getMatch(matchId: string): Promise<StoredMatchRecord | null> {
@@ -100,15 +86,14 @@ export class RedisPracticeMatchStore implements MatchStore {
   }
 
   async getEventsSince(matchId: string, sinceEventSeq: number): Promise<BattleEvent[]> {
-    const raws = await this.redis.lrange(matchEventsKey(matchId), 0, -1);
-    const result: BattleEvent[] = [];
-    for (const raw of raws) {
-      const parsed = parseJson<BattleEvent>(raw);
-      if (parsed && parsed.seq > sinceEventSeq) {
-        result.push(parsed);
-      }
+    const key = matchEventsKey(matchId);
+    const first = parseJson<BattleEvent>(await this.redis.lindex(key, 0));
+    if (!first) {
+      return [];
     }
-    return result;
+    // 出来事の番号は途切れずに並ぶので、最初の番号との差がリストの位置になる
+    const raws = await this.redis.lrange(key, Math.max(0, sinceEventSeq + 1 - first.seq), -1);
+    return raws.flatMap((raw) => parseJson<BattleEvent>(raw) ?? []);
   }
 
   async getIdempotencyResponse<T>(matchId: string, key: string): Promise<T | null> {
@@ -125,43 +110,20 @@ export class RedisPracticeMatchStore implements MatchStore {
     );
   }
 
-  async withLock<T>(matchId: string, fn: () => Promise<T>): Promise<T> {
-    const key = matchLockKey(matchId);
-    const token = randomUUID();
-    const maxAttempts = 25;
-    let acquired = false;
-
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const res = await this.redis.set(key, token, "PX", MATCH_LOCK_TTL_MS, "NX");
-      if (res === "OK") {
-        acquired = true;
-        break;
-      }
-      await sleep(20 + Math.min(attempt * 10, 80));
-    }
-
-    if (!acquired) {
-      throw new Error(`Failed to acquire lock for match ${matchId}`);
-    }
-
-    try {
-      return await fn();
-    } finally {
-      await this.redis.eval(RELEASE_LOCK_LUA, 1, key, token).catch(() => {});
-    }
-  }
-
   async listTimedMatchIds(): Promise<string[]> {
     return this.redis.smembers(TIMED_MATCHES_SET_KEY);
   }
+
+  async untrackTimedMatch(matchId: string): Promise<void> {
+    await this.redis.srem(TIMED_MATCHES_SET_KEY, matchId);
+  }
 }
 
-export class InMemoryPracticeMatchStore implements MatchStore {
+export class InMemoryMatchStore implements MatchStore {
   private readonly matches = new Map<string, StoredMatchRecord>();
   private readonly events = new Map<string, BattleEvent[]>();
   private readonly idempotency = new Map<string, string>();
   private readonly timedIds = new Set<string>();
-  private readonly lockChains = new Map<string, Promise<void>>();
 
   async getMatch(matchId: string): Promise<StoredMatchRecord | null> {
     const existing = this.matches.get(matchId);
@@ -197,28 +159,12 @@ export class InMemoryPracticeMatchStore implements MatchStore {
     this.idempotency.set(matchIdempotencyKey(matchId, key), JSON.stringify(value));
   }
 
-  async withLock<T>(matchId: string, fn: () => Promise<T>): Promise<T> {
-    const previous = this.lockChains.get(matchId) ?? Promise.resolve();
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const nextChain = previous.then(() => gate);
-    this.lockChains.set(matchId, nextChain);
-
-    await previous;
-    try {
-      return await fn();
-    } finally {
-      release();
-      if (this.lockChains.get(matchId) === nextChain) {
-        this.lockChains.delete(matchId);
-      }
-    }
-  }
-
   async listTimedMatchIds(): Promise<string[]> {
     return Array.from(this.timedIds);
+  }
+
+  async untrackTimedMatch(matchId: string): Promise<void> {
+    this.timedIds.delete(matchId);
   }
 }
 

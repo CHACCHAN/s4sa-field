@@ -9,7 +9,7 @@ import {
   WsHub,
 } from "../src/infra/ws-hub";
 import { AuthService, SESSION_COOKIE_NAME, verifySignedCookieValue } from "../src/modules/auth";
-import { InMemoryPracticeMatchStore, type MatchResponse, MatchService } from "../src/modules/match";
+import { InMemoryMatchStore, type MatchResponse, MatchService } from "../src/modules/match";
 import { InMemoryRoomStore } from "../src/modules/room";
 import {
   createSilentLogger,
@@ -31,7 +31,7 @@ function makeRoomTestEnv() {
   const logger = createSilentLogger();
   const sessionStore = new InMemorySessionStore();
   const userRepository = new InMemoryUserRepository();
-  const matchStore = new InMemoryPracticeMatchStore();
+  const matchStore = new InMemoryMatchStore();
   const roomStore = new InMemoryRoomStore();
   const signalBus = new InMemorySignalBus();
 
@@ -225,6 +225,67 @@ describe("online rooms, locks, timers, and WebSocket hub", () => {
     const finished = (await leaveRes.json()) as MatchResponse;
     expect(finished.view.phase).toBe("finished");
     expect(finished.view.winnerTeamId).toBe("B");
+  });
+
+  test("同時に入っても、だれも抜け落ちない", async () => {
+    const { app } = makeRoomTestEnv();
+    const host = await createGuest(app, "主");
+    const guests = await Promise.all(["一", "二", "三"].map((name) => createGuest(app, name)));
+    const post = (cookie: string, path: string, body: unknown) =>
+      app.request(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+    const room = (await (
+      await post(host.cookie, "/api/rooms", { passphrase: "同時", maxPlayers: 4 })
+    ).json()) as RoomView;
+    await Promise.all(guests.map((g) => post(g.cookie, "/api/rooms/join", { passphrase: "同時" })));
+    const after = (await (
+      await app.request(`/api/rooms/${room.roomId}`, { headers: { Cookie: host.cookie } })
+    ).json()) as RoomView;
+    expect(after.members.map((m) => m.playerId).sort()).toEqual(
+      [host, ...guests].map((g) => g.userId).sort(),
+    );
+  });
+
+  test("対戦が終わった部屋には、同じ合言葉でもう一度集まれる", async () => {
+    const { app } = makeRoomTestEnv();
+    const p1 = await createGuest(app, "P1");
+    const p2 = await createGuest(app, "P2");
+    const post = (cookie: string, path: string, body: unknown = {}) =>
+      app.request(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+    const word = { passphrase: "金曜の夜会" };
+    const room = (await (await post(p1.cookie, "/api/rooms", word)).json()) as RoomView;
+    await post(p2.cookie, "/api/rooms/join", word);
+    await post(p2.cookie, `/api/rooms/${room.roomId}/ready`, { ready: true });
+    const playing = (await (
+      await post(p1.cookie, `/api/rooms/${room.roomId}/start`)
+    ).json()) as RoomView;
+    expect(playing.status).toBe("playing");
+
+    // 対戦中に入り直すと、同じ対戦へ戻る
+    const back = (await (await post(p2.cookie, "/api/rooms/join", word)).json()) as RoomView;
+    expect(back.matchId).toBe(playing.matchId);
+
+    await post(p1.cookie, `/api/matches/${playing.matchId}/leave`);
+
+    // 終わったあとは、先に来た人を主催者にして集まり直す
+    const again = (await (await post(p2.cookie, "/api/rooms/join", word)).json()) as RoomView;
+    expect(again.status).toBe("waiting");
+    expect(again.matchId).toBeNull();
+    expect(again.hostPlayerId).toBe(p2.userId);
+    expect(again.members.map((m) => m.playerId)).toEqual([p2.userId]);
+
+    // 「部屋をつくる」を押しても同じ部屋が使え、よその人には取られない
+    expect((await post(p2.cookie, "/api/rooms", word)).status).toBe(201);
+    expect((await post(p1.cookie, "/api/rooms", word)).status).toBe(409);
+    const joined = (await (await post(p1.cookie, "/api/rooms/join", word)).json()) as RoomView;
+    expect(joined.members.length).toBe(2);
   });
 
   test("turn timeout tickExpiredMatches auto-advances expired human turn", async () => {

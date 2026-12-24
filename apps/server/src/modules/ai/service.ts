@@ -536,6 +536,7 @@ export class AiService {
   private async runLiteLlmStream(
     request: AiChatRequest,
     emit: (event: AiSseEvent) => void,
+    abandoned: AbortSignal,
   ): Promise<void> {
     const { env, logger } = this.deps;
     if (!env.LITELLM_BASE_URL || !env.LITELLM_API_KEY || !env.LITELLM_MODEL) {
@@ -577,7 +578,7 @@ export class AiService {
           tool_choice: "auto",
           max_tokens: env.LITELLM_MAX_TOKENS,
         }),
-        signal: AbortSignal.timeout(env.LITELLM_TIMEOUT_MS),
+        signal: AbortSignal.any([abandoned, AbortSignal.timeout(env.LITELLM_TIMEOUT_MS)]),
       });
 
       if (!response.ok) {
@@ -698,9 +699,16 @@ export class AiService {
     const encoder = new TextEncoder();
     const useMock = this.deps.env.AI_DEV_MOCK_ENABLED && this.deps.env.NODE_ENV !== "production";
 
+    // 途中で画面が閉じられたら、続きを頼まない
+    const abandoned = new AbortController();
+
     return new ReadableStream<Uint8Array>({
+      cancel: () => abandoned.abort(),
       start: async (controller) => {
         const emit = (rawEvent: AiSseEvent) => {
+          if (abandoned.signal.aborted) {
+            return;
+          }
           const validated = aiSseEventSchema.safeParse(rawEvent);
           const payload = validated.success ? validated.data : rawEvent;
           const chunk = `event: ${payload.type}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -711,9 +719,12 @@ export class AiService {
           if (useMock) {
             await this.runMockStream(request, emit);
           } else {
-            await this.runLiteLlmStream(request, emit);
+            await this.runLiteLlmStream(request, emit, abandoned.signal);
           }
         } catch (err) {
+          if (abandoned.signal.aborted) {
+            return;
+          }
           this.deps.logger.error("AI chat stream failed", { error: serializeError(err) });
           emit({
             type: "error",
@@ -722,7 +733,9 @@ export class AiService {
           });
           emit({ type: "done" });
         } finally {
-          controller.close();
+          if (!abandoned.signal.aborted) {
+            controller.close();
+          }
         }
       },
     });

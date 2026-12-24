@@ -157,7 +157,7 @@ describe("auth module & RBAC", () => {
           return Response.json({
             access_token: "mock-access-token",
             token_type: "Bearer",
-            expires_in: 3600,
+            expires_in: 300,
             id_token: createFakeJwt({
               sub: "authentik-sub-123",
               nonce: overrideNonce ?? lastNonce,

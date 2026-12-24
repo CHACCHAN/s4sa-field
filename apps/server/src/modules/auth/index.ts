@@ -19,9 +19,9 @@ export { getGuestPermissions, getRegisteredPermissions, toSessionUser } from "./
 export { PrismaUserRepository, RedisSessionStore } from "./repository";
 export { createAuthRoutes } from "./routes";
 export {
+  AUTH_SESSION_TTL_SEC,
   AuthError,
   AuthService,
-  DEFAULT_AUTH_SESSION_TTL_SEC,
   OIDC_STATE_TTL_SEC,
 } from "./service";
 export type {

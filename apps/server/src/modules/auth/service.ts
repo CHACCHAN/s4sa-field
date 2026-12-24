@@ -21,7 +21,7 @@ import type {
 } from "./types";
 
 export const OIDC_STATE_TTL_SEC = 600;
-export const DEFAULT_AUTH_SESSION_TTL_SEC = 7 * 24 * 60 * 60;
+export const AUTH_SESSION_TTL_SEC = 7 * 24 * 60 * 60;
 
 export class AuthError extends Error {
   constructor(
@@ -277,11 +277,9 @@ export class AuthService {
       displayName: resolvedDisplayName,
     });
 
-    const ttlSec =
-      typeof tokenResponse.expires_in === "number" && Number.isFinite(tokenResponse.expires_in)
-        ? Math.max(60, Math.min(Math.floor(tokenResponse.expires_in), DEFAULT_AUTH_SESSION_TTL_SEC))
-        : DEFAULT_AUTH_SESSION_TTL_SEC;
-
+    // `expires_in` は Authentik の API を呼ぶための期限で、数分のことが多い。
+    // ここではログインの確認にしか使わないので、このゲームのログインは独自の期間で続ける
+    const ttlSec = AUTH_SESSION_TTL_SEC;
     const sessionId = randomUUID();
     const now = Date.now();
     const stored: StoredAuthSession = {
@@ -324,7 +322,7 @@ export class AuthService {
       displayName,
     });
 
-    const ttlSec = DEFAULT_AUTH_SESSION_TTL_SEC;
+    const ttlSec = AUTH_SESSION_TTL_SEC;
     const sessionId = randomUUID();
     const now = Date.now();
     const stored: StoredAuthSession = {

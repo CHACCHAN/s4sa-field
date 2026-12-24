@@ -4,7 +4,7 @@ import { createApp } from "../src/app";
 import { parseEnv } from "../src/config/env";
 import { SESSION_COOKIE_NAME } from "../src/modules/auth";
 import { CardService, InMemoryCardRepository } from "../src/modules/card";
-import { InMemoryPracticeMatchStore, MatchService } from "../src/modules/match";
+import { InMemoryMatchStore, MatchService } from "../src/modules/match";
 import {
   createSilentLogger,
   extractCookiePair,
@@ -42,7 +42,7 @@ const NEW_CARD = {
 function setup() {
   const env = parseEnv(makeBaseRawEnv({ AUTH_DEV_MOCK_ENABLED: "true" }));
   const logger = createSilentLogger();
-  const matchStore = new InMemoryPracticeMatchStore();
+  const matchStore = new InMemoryMatchStore();
   const cardService = new CardService({ env, repository: new InMemoryCardRepository() });
   const matchService = new MatchService({ env, logger, store: matchStore });
   const app = createApp({

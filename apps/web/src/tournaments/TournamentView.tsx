@@ -18,8 +18,7 @@ export function TournamentView({
   onBack,
   onJoin,
   onStart,
-  onStartMatch,
-  onJoinMatch,
+  onEnterMatch,
 }: {
   tournament: TournamentDetail;
   user: SessionUser | null;
@@ -30,8 +29,7 @@ export function TournamentView({
   onBack: () => void;
   onJoin: () => void;
   onStart: () => void;
-  onStartMatch: (tournamentMatchId: string) => void;
-  onJoinMatch: (matchRefId: string) => void;
+  onEnterMatch: (tournamentMatchId: string) => void;
 }) {
   const { participants, maxParticipants, status } = tournament;
   const isOpen = status === "open";
@@ -115,8 +113,7 @@ export function TournamentView({
             viewerUserId={user?.id ?? null}
             isHost={isHost}
             busy={busy}
-            onStartMatch={onStartMatch}
-            onJoinMatch={onJoinMatch}
+            onEnterMatch={onEnterMatch}
           />
         </Section>
       )}

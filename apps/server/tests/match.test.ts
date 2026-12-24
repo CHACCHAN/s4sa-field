@@ -3,10 +3,12 @@ import type { ApiError, MaskedMatchView } from "@s4sa-field/shared";
 import { createApp } from "../src/app";
 import { parseEnv } from "../src/config/env";
 import { SESSION_COOKIE_NAME } from "../src/modules/auth";
+import { toSessionUser } from "../src/modules/auth/permissions";
 import {
-  InMemoryPracticeMatchStore,
+  InMemoryMatchStore,
   type MatchLogRepository,
   type MatchResponse,
+  MatchService,
 } from "../src/modules/match";
 import {
   createSilentLogger,
@@ -29,7 +31,7 @@ function makeTestApp(matchLogRepository?: MatchLogRepository) {
     logger: createSilentLogger(),
     sessionStore: new InMemorySessionStore(),
     userRepository: new InMemoryUserRepository(),
-    matchStore: new InMemoryPracticeMatchStore(),
+    matchStore: new InMemoryMatchStore(),
     matchLogRepository,
     health: { checkDb: async () => true, checkRedis: async () => true },
   });
@@ -274,5 +276,80 @@ describe("practice match & catalog endpoints", () => {
     }
 
     expect(sawDefensePrompt).toBe(true);
+  });
+});
+
+describe("match service", () => {
+  const env = parseEnv(makeBaseRawEnv());
+  const human = toSessionUser({
+    kind: "guest",
+    id: "human",
+    displayName: "人",
+    role: "guest",
+    createdAt: new Date(0).toISOString(),
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+
+  function makeService() {
+    const store = new InMemoryMatchStore();
+    return { store, service: new MatchService({ env, store, logger: createSilentLogger() }) };
+  }
+
+  test("人が倒れたあとも、残りの戦いが最後まで進む", async () => {
+    const { store, service } = makeService();
+    let longest = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const started = await service.startPracticeMatch(human, { playerCount: 4, seed });
+      const { matchId } = started.view;
+      if (started.view.phase === "finished") continue;
+      const left = await service.leaveMatch(human.id, matchId);
+      expect(left.view.phase).toBe("finished");
+      longest = Math.max(longest, left.events.length);
+
+      // Redis から途中を取り出すときの前提: 出来事の番号は途切れない
+      const seqs = (await store.getEventsSince(matchId, 0)).map((event) => event.seq);
+      expect(seqs).toEqual(seqs.map((_, i) => (seqs[0] ?? 0) + i));
+    }
+    // 以前の上限（80 手）では足りない長さの戦いも含まれている
+    expect(longest).toBeGreaterThan(200);
+  });
+
+  test("古い形で保存された対戦も、足りない設定を補って続けられる", async () => {
+    const { store, service } = makeService();
+    const { matchId } = await service.startOnlineMatch({
+      mode: "online",
+      players: [
+        { id: "a", name: "A", isCpu: false, element: "none" },
+        { id: "b", name: "B", isCpu: false, element: "none" },
+      ],
+    });
+    const record = assertPresent(await store.getMatch(matchId), "record");
+    const config: Partial<typeof record.state.config> = record.state.config;
+    delete config.turnDraw;
+    delete config.turnIncome;
+    record.turnDeadlineAt = new Date(0).toISOString();
+    await store.saveMatch(record, []);
+
+    expect(await service.tickExpiredMatches()).toBe(1);
+    const { view } = await service.getMatchState("a", matchId);
+    for (const player of view.players) {
+      expect(Number.isFinite(player.mp) && Number.isFinite(player.gold)).toBe(true);
+    }
+  });
+
+  test("保存期限の切れた対戦は、見張りから外す", async () => {
+    const { store, service } = makeService();
+    const { matchId } = await service.startOnlineMatch({
+      mode: "online",
+      players: [
+        { id: "a", name: "A", isCpu: false, element: "none" },
+        { id: "b", name: "B", isCpu: false, element: "none" },
+      ],
+    });
+    expect(await store.listTimedMatchIds()).toEqual([matchId]);
+    store.getMatch = async () => null;
+    expect(await service.tickExpiredMatches()).toBe(0);
+    expect(await store.listTimedMatchIds()).toEqual([]);
+    expect(await service.getProgress(matchId)).toEqual({ status: "missing" });
   });
 });

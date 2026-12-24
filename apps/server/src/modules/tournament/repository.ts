@@ -24,6 +24,8 @@ export interface TournamentMatchRowData {
 }
 
 export interface TournamentRepository {
+  /** `fn` の書き込みをひとまとまりにする。途中で失敗したら、どれも残さない。 */
+  transaction<T>(fn: (repository: TournamentRepository) => Promise<T>): Promise<T>;
   ensureDefaultRulesetId(): Promise<string>;
   listTournaments(): Promise<TournamentSummary[]>;
   getTournamentDetail(id: string): Promise<TournamentDetail | null>;
@@ -125,7 +127,14 @@ function extractPair(playerIds: unknown): { playerAId: string | null; playerBId:
 }
 
 export class PrismaTournamentRepository implements TournamentRepository {
-  constructor(private readonly db: Database) {}
+  constructor(private readonly db: Database | Prisma.TransactionClient) {}
+
+  async transaction<T>(fn: (repository: TournamentRepository) => Promise<T>): Promise<T> {
+    if (!("$transaction" in this.db)) {
+      return fn(this);
+    }
+    return this.db.$transaction((tx) => fn(new PrismaTournamentRepository(tx)));
+  }
 
   async ensureDefaultRulesetId(): Promise<string> {
     const existing = await this.db.ruleset.findFirst({
@@ -396,43 +405,31 @@ export class PrismaTournamentRepository implements TournamentRepository {
     winnerUserId: string | null;
     kFactor?: number;
   }): Promise<void> {
-    const [rowA, rowB] = await Promise.all([
+    const load = (userId: string) =>
       this.db.ranking.upsert({
-        where: { userId_season: { userId: input.playerAId, season: input.season } },
-        create: { userId: input.playerAId, season: input.season, rating: DEFAULT_RATING },
+        where: { userId_season: { userId, season: input.season } },
+        create: { userId, season: input.season, rating: DEFAULT_RATING },
         update: {},
-      }),
-      this.db.ranking.upsert({
-        where: { userId_season: { userId: input.playerBId, season: input.season } },
-        create: { userId: input.playerBId, season: input.season, rating: DEFAULT_RATING },
-        update: {},
-      }),
-    ]);
+      });
+    const rowA = await load(input.playerAId);
+    const rowB = await load(input.playerBId);
 
     const scoreA =
       input.winnerUserId === null ? 0.5 : input.winnerUserId === input.playerAId ? 1 : 0;
     const { nextA, nextB } = computeElo(rowA.rating, rowB.rating, scoreA, input.kFactor ?? 32);
 
-    await Promise.all([
+    const save = (userId: string, rating: number, score: number) =>
       this.db.ranking.update({
-        where: { userId_season: { userId: input.playerAId, season: input.season } },
+        where: { userId_season: { userId, season: input.season } },
         data: {
-          rating: nextA,
-          wins: scoreA === 1 ? { increment: 1 } : undefined,
-          losses: scoreA === 0 ? { increment: 1 } : undefined,
-          draws: scoreA === 0.5 ? { increment: 1 } : undefined,
+          rating,
+          wins: score === 1 ? { increment: 1 } : undefined,
+          losses: score === 0 ? { increment: 1 } : undefined,
+          draws: score === 0.5 ? { increment: 1 } : undefined,
         },
-      }),
-      this.db.ranking.update({
-        where: { userId_season: { userId: input.playerBId, season: input.season } },
-        data: {
-          rating: nextB,
-          wins: scoreA === 0 ? { increment: 1 } : undefined,
-          losses: scoreA === 1 ? { increment: 1 } : undefined,
-          draws: scoreA === 0.5 ? { increment: 1 } : undefined,
-        },
-      }),
-    ]);
+      });
+    await save(input.playerAId, nextA, scoreA);
+    await save(input.playerBId, nextB, 1 - scoreA);
   }
 
   async incrementTournamentWin(season: string, userId: string): Promise<void> {
@@ -451,6 +448,10 @@ export class InMemoryTournamentRepository implements TournamentRepository {
   private readonly matches = new Map<string, TournamentMatchRowData[]>();
   private readonly rankings = new Map<string, RankingEntry>();
   private readonly userNames = new Map<string, string>();
+
+  async transaction<T>(fn: (repository: TournamentRepository) => Promise<T>): Promise<T> {
+    return fn(this);
+  }
 
   setDisplayName(userId: string, displayName: string): void {
     this.userNames.set(userId, displayName);
