@@ -5,19 +5,9 @@ import { brotliCompress, gzip } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { fonts } from "./vite/fonts";
 
 const apiTarget = process.env.VITE_API_TARGET || "http://localhost:3000";
-
-/** いまのブラウザはどれも .woff2 を読めるので、古い .woff は CSS からも配信物からも外す。 */
-const woff2Only: Plugin = {
-  name: "woff2-only",
-  enforce: "pre",
-  transform(code, id) {
-    if (id.includes("@fontsource") && id.endsWith(".css")) {
-      return code.replace(/,\s*url\([^)]+\.woff\)\s*format\(['"]woff['"]\)/g, "");
-    }
-  },
-};
 
 /** 文字でできたファイルは、作るときに圧縮しておく。サーバーは .br と .gz があればそのまま送る。 */
 const precompress: Plugin = {
@@ -41,7 +31,7 @@ const precompress: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), woff2Only, precompress],
+  plugins: [react(), tailwindcss(), fonts(), precompress],
   server: {
     host: "0.0.0.0",
     port: 5173,
