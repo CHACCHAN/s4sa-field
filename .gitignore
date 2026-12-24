@@ -8,3 +8,4 @@ dist/
 .devcontainer/data/
 apps/server/src/generated/
 art-inbox/
+dump.rdb
