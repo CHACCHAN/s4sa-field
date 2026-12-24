@@ -45,7 +45,7 @@ export function CardPreview({
   };
 
   return (
-    <div className="mx-auto w-52 sm:w-full">
+    <div className="mx-auto w-60 max-w-full md:w-full">
       {/* 囲みがないと、カードが列の高さいっぱいに伸びる */}
       <div>
         <GameCard card={draftToCandidateCard(draft, tier)} />
@@ -76,7 +76,7 @@ export function CardPreview({
           </Button>
         ) : null}
       </div>
-      <p className="mt-1.5 text-[13px] text-ink-faint">縦長（4:5）がきれいに収まります</p>
+      <p className="mt-1.5 text-[13px] text-ink-soft">縦長（4:5）がきれいに収まります</p>
     </div>
   );
 }

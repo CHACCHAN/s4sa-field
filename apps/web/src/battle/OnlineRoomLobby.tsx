@@ -1,6 +1,8 @@
-import type { RoomMode, RoomView, WsSignal } from "@s4sa-field/shared";
+import type { RoomView, WsSignal } from "@s4sa-field/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, INPUT_CLASS, Notice, PageHeader, Segmented } from "../components/ui";
+import { Portrait } from "../components/Portrait";
+import { Hero } from "../components/sheet";
+import { Button, INPUT_CLASS, Notice, Segmented } from "../components/ui";
 import { ApiRequestError, api, type MatchResponse } from "../lib/api";
 import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
@@ -49,10 +51,9 @@ export function OnlineRoomLobby({
 
   const syncRoom = useCallback(async () => {
     try {
-      const res = await api.getRoom(room.roomId);
-      setRoom(res.room);
-      versionRef.current = res.room.version;
-      await launchMatchIfReady(res.room);
+      const latest = await api.getRoom(room.roomId);
+      setRoom(latest);
+      await launchMatchIfReady(latest);
     } catch (err) {
       if (err instanceof ApiRequestError && err.status === 404) {
         onLeave();
@@ -93,62 +94,25 @@ export function OnlineRoomLobby({
   const canStart =
     isHost && room.members.length >= 2 && room.members.every((m) => m.ready || m.isHost);
 
-  const runAction = useCallback(async (fn: () => Promise<void>) => {
+  /** 部屋への操作を 1 つ送る。新しい部屋の様子が返ってきたら、それに合わせる。 */
+  const runAction = async (action: () => Promise<RoomView>) => {
     setBusy(true);
     setError(null);
     try {
-      await fn();
+      const latest = await action();
+      setRoom(latest);
+      await launchMatchIfReady(latest);
     } catch (err) {
       setError(describeError(err, "操作できませんでした。もう一度お試しください。"));
     } finally {
       setBusy(false);
     }
-  }, []);
-
-  const handleToggleReady = () => {
-    void runAction(async () => {
-      const res = await api.toggleRoomReady(room.roomId, !(me?.ready ?? false));
-      setRoom(res.room);
-      versionRef.current = res.room.version;
-    });
   };
 
-  const handleSwitchTeam = (teamId: "A" | "B") => {
-    void runAction(async () => {
-      const res = await api.updateRoom(room.roomId, { teamId });
-      setRoom(res.room);
-      versionRef.current = res.room.version;
-    });
-  };
-
-  const handleUpdateSettings = (
-    patch: Partial<{
-      mode: RoomMode;
-      maxPlayers: number;
-    }>,
-  ) => {
-    void runAction(async () => {
-      const res = await api.updateRoom(room.roomId, patch);
-      setRoom(res.room);
-      versionRef.current = res.room.version;
-    });
-  };
-
-  const handleStartMatch = () => {
-    void runAction(async () => {
-      const res = await api.startRoomMatch(room.roomId);
-      setRoom(res.room);
-      versionRef.current = res.room.version;
-      matchLaunchedRef.current = true;
-      onMatchStarted(res.match, res.room);
-    });
-  };
-
-  const handleLeave = () => {
-    void runAction(async () => {
-      await api.leaveRoom(room.roomId);
-      onLeave();
-    });
+  const handleLeave = async () => {
+    // 抜けられなかったとしても、本人を部屋に閉じこめない
+    await api.leaveRoom(room.roomId).catch(() => undefined);
+    onLeave();
   };
 
   const playerCountOptions: number[] = [];
@@ -159,19 +123,18 @@ export function OnlineRoomLobby({
   const myTeam: "A" | "B" = me?.teamId?.toUpperCase().endsWith("B") ? "B" : "A";
   const vacancies = Math.max(0, room.settings.maxPlayers - room.members.length);
 
-  return (
-    <div className="mx-auto max-w-xl">
-      <PageHeader
-        title="待合室"
-        actions={
-          <Button variant="quiet" disabled={busy} onClick={handleLeave}>
-            部屋を出る
-          </Button>
-        }
-      >
-        この合言葉を友だちに伝えてください。
-      </PageHeader>
+  const hint = isHost
+    ? canStart
+      ? null
+      : room.members.length < 2
+        ? "友だちが来るのを待っています。"
+        : "全員の準備を待っています。"
+    : me?.ready
+      ? "主催者が始めるのを待っています。"
+      : null;
 
+  return (
+    <Hero tone="plum" title={passphrase} lead="この合言葉を友だちに伝えてください。">
       {wsStatus === "reconnecting" ? (
         <Notice className="mb-6">接続が切れました。つなぎ直しています…</Notice>
       ) : null}
@@ -181,41 +144,40 @@ export function OnlineRoomLobby({
         </Notice>
       ) : null}
 
-      <p className="mb-8 rounded-xl bg-paper-deep px-5 py-6 text-center font-serif text-3xl font-medium break-words">
-        {passphrase}
-      </p>
-
-      <ul className="border-t border-ink/80">
+      <ul aria-label="集まった人" className="grid grid-cols-4 gap-3 sm:flex sm:flex-wrap sm:gap-7">
         {room.members.map((member) => (
-          <li
-            key={member.playerId}
-            className="flex items-center justify-between gap-3 border-b border-rule py-3.5"
-          >
-            <span className="min-w-0 truncate">
-              <span className="font-serif text-lg font-semibold">{member.displayName}</span>
-              <span className="ml-3 text-sm text-ink-faint">
-                {[
-                  member.playerId === viewerId ? "あなた" : null,
-                  isTeamMode && member.teamId ? formatTeamLabel(member.teamId) : null,
-                ]
-                  .filter(Boolean)
-                  .join("・")}
-              </span>
+          <li key={member.playerId} className="min-w-0 text-center sm:w-36">
+            <Portrait
+              name={member.displayName}
+              className={`aspect-[3/4] outline-2 outline-offset-4 ${member.ready || member.isHost ? "outline-moss" : "outline-transparent"}`}
+            />
+            <span className="mt-3 block truncate font-serif text-base font-semibold sm:text-xl">
+              {member.displayName}
             </span>
-            <span
-              className={`shrink-0 text-sm ${member.ready && !member.isHost ? "font-medium text-moss" : "text-ink-faint"}`}
-            >
-              {member.isHost ? "主催者" : member.ready ? "準備完了" : "準備中"}
+            <span className="block text-[13px] text-ink-soft sm:text-sm">
+              {[
+                member.isHost ? "主催者" : member.ready ? "準備完了" : "準備中",
+                isTeamMode && member.teamId ? formatTeamLabel(member.teamId) : null,
+              ]
+                .filter(Boolean)
+                .join("・")}
             </span>
           </li>
         ))}
-        {vacancies > 0 ? (
-          <li className="py-3.5 text-sm text-ink-faint">あと{vacancies}人入れます</li>
-        ) : null}
+        {Array.from({ length: vacancies }, (_, i) => (
+          <li
+            // biome-ignore lint/suspicious/noArrayIndexKey: 空席は見分けのつかない同じもの
+            key={`vacant-${i}`}
+            className="text-center sm:w-36"
+          >
+            <span className="arch block aspect-[3/4] border-2 border-dashed border-rule" />
+            <span className="mt-3 block text-[13px] text-ink-faint sm:text-sm">空席</span>
+          </li>
+        ))}
       </ul>
 
       {isTeamMode && me ? (
-        <div className="mt-6 flex items-center justify-between gap-3 text-sm">
+        <div className="mt-7 flex items-center gap-4">
           自分のチーム
           <Segmented
             label="自分のチーム"
@@ -226,18 +188,18 @@ export function OnlineRoomLobby({
               { value: "A", label: "A" },
               { value: "B", label: "B" },
             ]}
-            onChange={handleSwitchTeam}
+            onChange={(teamId) => void runAction(() => api.updateRoom(room.roomId, { teamId }))}
           />
         </div>
       ) : null}
 
-      <div className="mt-7 flex flex-wrap items-center gap-4">
+      <div className="mt-9 flex flex-wrap items-center gap-3">
         {isHost ? (
           <Button
             variant="primary"
             size="lg"
             disabled={busy || !canStart}
-            onClick={handleStartMatch}
+            onClick={() => void runAction(() => api.startRoomMatch(room.roomId))}
           >
             対戦をはじめる
           </Button>
@@ -246,29 +208,22 @@ export function OnlineRoomLobby({
             variant={me?.ready ? "secondary" : "primary"}
             size="lg"
             disabled={busy}
-            onClick={handleToggleReady}
+            onClick={() => void runAction(() => api.toggleRoomReady(room.roomId, !me?.ready))}
           >
             {me?.ready ? "準備を取り消す" : "準備完了にする"}
           </Button>
         )}
-        <span className="text-sm text-ink-soft">
-          {isHost
-            ? canStart
-              ? null
-              : room.members.length < 2
-                ? "友だちが来るのを待っています。"
-                : "全員の準備を待っています。"
-            : me?.ready
-              ? "主催者が始めるのを待っています。"
-              : null}
-        </span>
+        <Button variant="quiet" disabled={busy} onClick={() => void handleLeave()}>
+          部屋を出る
+        </Button>
+        {hint ? <p className="w-full text-[15px] text-ink-soft">{hint}</p> : null}
       </div>
 
       {isHost ? (
-        <details className="mt-8">
-          <summary className="cursor-pointer text-sm text-ink-soft">くわしい設定</summary>
-          <div className="mt-4 space-y-5">
-            <div className="flex items-center justify-between gap-3 text-sm">
+        <details className="mt-6">
+          <summary className="cursor-pointer text-[15px] text-ink-soft">くわしい設定</summary>
+          <div className="mt-4 max-w-sm space-y-4">
+            <div className="flex items-center justify-between gap-3">
               対戦形式
               <Segmented
                 label="対戦形式"
@@ -279,16 +234,18 @@ export function OnlineRoomLobby({
                   { value: "ffa", label: "乱戦" },
                   { value: "team", label: "チーム戦" },
                 ]}
-                onChange={(mode) => handleUpdateSettings({ mode })}
+                onChange={(mode) => void runAction(() => api.updateRoom(room.roomId, { mode }))}
               />
             </div>
-            <label className="flex items-center justify-between gap-3 text-sm">
+            <label className="flex items-center justify-between gap-3">
               定員
               <select
                 disabled={busy}
                 value={room.settings.maxPlayers}
                 onChange={(e) =>
-                  handleUpdateSettings({ maxPlayers: Number.parseInt(e.target.value, 10) })
+                  void runAction(() =>
+                    api.updateRoom(room.roomId, { maxPlayers: Number(e.target.value) }),
+                  )
                 }
                 className={`${INPUT_CLASS} !w-auto !py-1.5`}
               >
@@ -302,6 +259,6 @@ export function OnlineRoomLobby({
           </div>
         </details>
       ) : null}
-    </div>
+    </Hero>
   );
 }

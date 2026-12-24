@@ -2,8 +2,8 @@ import { lazy, Suspense } from "react";
 import { Layout } from "./components/Layout";
 import { AppProvider, useApp } from "./context/AppContext";
 import { CardsPage } from "./pages/CardsPage";
+import { HomePage } from "./pages/HomePage";
 import { OnlinePage } from "./pages/OnlinePage";
-import { PracticePage } from "./pages/PracticePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TournamentsPage } from "./pages/TournamentsPage";
 
@@ -15,8 +15,8 @@ function RouteView() {
   const { route } = useApp();
 
   switch (route) {
-    case "/practice":
-      return <PracticePage />;
+    case "/":
+      return <HomePage />;
     case "/online":
       return <OnlinePage />;
     case "/tournaments":

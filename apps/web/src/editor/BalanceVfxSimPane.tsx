@@ -45,7 +45,7 @@ const EMITTER_LABELS: Record<VfxEmitter, string> = {
 };
 
 const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-1.5`;
-const COLOR_CLS = "h-9 w-full cursor-pointer rounded-lg border border-ink/25 bg-white p-1";
+const COLOR_CLS = "h-9 w-full cursor-pointer rounded-lg border border-ink/25 bg-field p-1";
 const LABEL_CLS = "mb-1 block text-[13px] text-ink-soft";
 
 export function BalanceVfxSimPane({
@@ -297,7 +297,7 @@ export function BalanceVfxSimPane({
                 onVfxChange(preset);
                 playVfxPreview(preset, TEMPLATE_LABELS[key]);
               }}
-              className="rounded-md border border-rule bg-white px-2 py-1 text-[13px] hover:border-ink"
+              className="rounded-md border border-rule bg-field px-2 py-1 text-[13px] hover:border-ink"
             >
               {TEMPLATE_LABELS[key]}
             </button>

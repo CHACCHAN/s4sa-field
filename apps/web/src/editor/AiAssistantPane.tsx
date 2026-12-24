@@ -7,7 +7,8 @@ import type {
 } from "@s4sa-field/shared";
 import { evaluateCardBalance } from "@s4sa-field/shared";
 import { useEffect, useRef, useState } from "react";
-import { Button, EmptyState, INPUT_CLASS, Notice, Segmented } from "../components/ui";
+import { HandCard } from "../cards/HandCard";
+import { Button, EmptyState, INPUT_CLASS, Notice } from "../components/ui";
 import { ApiRequestError, api } from "../lib/api";
 import { describeError } from "../lib/errors";
 import { formatPercent } from "../lib/format";
@@ -15,6 +16,7 @@ import {
   applyProposalToDraft,
   type CardPatchProposalData,
   computeProposalDiff,
+  draftToCandidateCard,
   type EditorCardDraft,
   normalizeAiProposal,
 } from "./types";
@@ -66,7 +68,6 @@ export function AiAssistantPane({
   const [entries, setEntries] = useState<UiChatEntry[]>([]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
-  const [chatMode, setChatMode] = useState<"1v1" | "4p">("1v1");
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -156,7 +157,6 @@ export function AiAssistantPane({
       await api.streamAiChat(
         {
           messages: historyMessages,
-          mode: chatMode,
           currentCard: {
             id: draft.persistedId ?? draft.graphId,
             name: draft.name,
@@ -267,19 +267,7 @@ export function AiAssistantPane({
 
   return (
     <div className="flex h-full min-h-[480px] flex-col">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="font-serif text-xl font-medium">助手に相談</h2>
-        <Segmented
-          label="想定する人数"
-          size="sm"
-          value={chatMode}
-          options={[
-            { value: "1v1", label: "2人戦" },
-            { value: "4p", label: "4人戦" },
-          ]}
-          onChange={setChatMode}
-        />
-      </div>
+      <h2 className="mb-3 font-serif text-2xl font-medium">助手に相談</h2>
 
       {!aiEnabled ? (
         <EmptyState>このサーバーでは助手（AI）が設定されていません。</EmptyState>
@@ -310,7 +298,7 @@ export function AiAssistantPane({
               entries.map((entry) => {
                 if (entry.role === "user") {
                   return (
-                    <p key={entry.id} className="ml-8 rounded-lg bg-paper-edge px-3.5 py-2.5">
+                    <p key={entry.id} className="ml-8 rounded-2xl bg-paper-edge px-4 py-2.5">
                       {entry.text}
                     </p>
                   );
@@ -333,36 +321,41 @@ export function AiAssistantPane({
                     ) : null}
                     {entry.error ? <Notice tone="error">{entry.error}</Notice> : null}
                     {proposal ? (
-                      <div className="rounded-lg border border-ink/35 bg-white p-4">
-                        <p className="leading-relaxed">{proposal.summary}</p>
-                        <dl className="mt-3 text-[13px]">
-                          {diffs.map((d) => (
-                            <div key={d.field} className="border-t border-rule py-1.5">
-                              <dt className="text-ink-faint">{d.label}</dt>
-                              <dd>
-                                <span className="text-ink-faint line-through">{d.before}</span>
-                                <span className="ml-2 font-medium">{d.after}</span>
-                              </dd>
-                            </div>
-                          ))}
-                          {entry.proposalBalance ? (
-                            <div className="flex justify-between border-t border-rule py-1.5">
-                              <dt className="text-ink-faint">強さの目安</dt>
-                              <dd className="font-medium">
-                                {entry.proposalBalance.netPower}
-                                {entry.proposalBalance.tier === "exception" ? "（例外枠）" : ""}
-                              </dd>
-                            </div>
-                          ) : null}
-                          {entry.proposalSim ? (
-                            <div className="flex justify-between border-t border-rule py-1.5">
-                              <dt className="text-ink-faint">試し撃ちの勝率</dt>
-                              <dd className="font-medium">
-                                {formatPercent(entry.proposalSim.winRate)}
-                              </dd>
-                            </div>
-                          ) : null}
-                        </dl>
+                      <div className="rounded-2xl border border-ink/20 bg-field p-4">
+                        <div className="flex items-center gap-4">
+                          <div className="w-28 shrink-0">
+                            <HandCard
+                              card={draftToCandidateCard(
+                                applyProposalToDraft(draft, proposal),
+                                entry.proposalBalance?.tier ?? "standard",
+                              )}
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="leading-relaxed">{proposal.summary}</p>
+                            {entry.proposalSim ? (
+                              <p className="mt-2 text-[13px] text-ink-soft">
+                                試し撃ちの勝率 {formatPercent(entry.proposalSim.winRate)}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                        {diffs.length > 0 ? (
+                          <details className="mt-3 text-[13px]">
+                            <summary className="cursor-pointer text-ink-soft">変わるところ</summary>
+                            <dl className="mt-2">
+                              {diffs.map((d) => (
+                                <div key={d.field} className="border-t border-rule py-1.5">
+                                  <dt className="text-ink-faint">{d.label}</dt>
+                                  <dd>
+                                    <span className="text-ink-faint line-through">{d.before}</span>
+                                    <span className="ml-2 font-medium">{d.after}</span>
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </details>
+                        ) : null}
                         <div className="mt-3 flex gap-2">
                           <Button
                             size="sm"

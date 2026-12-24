@@ -81,7 +81,7 @@ export function applyEventToView(
     switch (event.type) {
       case "action.declared":
       case "defense.resolved":
-        // 「完全に防いだ」も同じ種類で届くが、カードは防御を選んだ時点で手札を離れている
+        // 「防ぎきった」も同じ種類で届くが、カードは防御を選んだ時点で手札を離れている
         return event.actorId === viewerId && event.amount === undefined
           ? withoutFirst(hand, cardId)
           : hand;

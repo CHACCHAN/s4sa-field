@@ -94,9 +94,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (typeof window === "undefined") {
       return;
     }
-    if (window.location.pathname === "/") {
-      window.history.replaceState(null, "", "/practice");
-    }
     const handlePopState = () => {
       setRoute(getCurrentRoute());
     };

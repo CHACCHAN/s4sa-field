@@ -304,7 +304,7 @@ export function NodeGraphEditor({
                 key={entry.type}
                 type="button"
                 onClick={() => handleAddNode(entry)}
-                className="rounded-lg border border-rule bg-white px-3 py-2 text-left hover:border-ink"
+                className="rounded-lg border border-rule bg-field px-3 py-2 text-left hover:border-ink"
               >
                 <span className="block text-sm font-medium">{entry.label}</span>
                 <span className="block text-[12px] text-ink-soft">{entry.description}</span>

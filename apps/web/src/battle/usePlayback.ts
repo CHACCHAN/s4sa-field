@@ -24,18 +24,16 @@ export function writeFastSetting(fast: boolean): void {
   writePref(FAST_KEY, fast ? "1" : "0");
 }
 
-/** 相手の並びの最大幅（max-w-4xl） */
-const OPPONENT_ROW_PX = 896;
-
-/** 盤面の中での、演出の出どころと当たる場所。 */
-function positionOf(playerId: string | undefined, view: MaskedMatchView): { x: number; y: number } {
-  if (!playerId || playerId === view.viewerPlayerId) return { x: 0.5, y: 0.94 };
-  const opponents = view.players.filter((p) => p.id !== view.viewerPlayerId);
-  const index = opponents.findIndex((p) => p.id === playerId);
-  // 広い画面では、相手の並びは中央の決まった幅に収まる
-  const spread = Math.min(1, OPPONENT_ROW_PX / window.innerWidth);
-  const x = (Math.max(0, index) + 0.5) / opponents.length;
-  return { x: 0.5 + (x - 0.5) * spread, y: 0.12 };
+/** 演出の出どころと当たる場所。画面のどこに座席があるかを、その場で測る。 */
+function positionOf(playerId: string | undefined): { x: number; y: number } {
+  const seat = playerId
+    ? document.querySelector(`[data-seat="${CSS.escape(playerId)}"]`)?.getBoundingClientRect()
+    : undefined;
+  if (!seat) return { x: 0.5, y: 0.5 };
+  return {
+    x: (seat.left + seat.width / 2) / window.innerWidth,
+    y: (seat.top + seat.height / 2) / window.innerHeight,
+  };
 }
 
 function mergeEvents(shown: BattleEvent[], added: readonly BattleEvent[]): BattleEvent[] {
@@ -136,8 +134,8 @@ export function usePlayback({
           {
             seq: event.seq,
             preset: vfxPreset,
-            sourceNorm: positionOf(event.actorId, after),
-            targetNorm: positionOf(event.targetId, after),
+            sourceNorm: positionOf(event.actorId),
+            targetNorm: positionOf(event.targetId),
           },
         ]);
       }

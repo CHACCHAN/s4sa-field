@@ -8,8 +8,8 @@ import type {
 } from "@s4sa-field/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { QueuedVfxEvent } from "../battle/VfxCanvas";
-import { SceneArt } from "../components/emblems";
 import { LoginActions } from "../components/LoginActions";
+import { ArchScene, Hero } from "../components/sheet";
 import { Notice, Segmented } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { AiAssistantPane } from "../editor/AiAssistantPane";
@@ -17,6 +17,7 @@ import { BalanceVfxSimPane } from "../editor/BalanceVfxSimPane";
 import { CardSheet } from "../editor/CardSheet";
 import { type EditorMode, EditorTopBar } from "../editor/EditorTopBar";
 import { NodeGraphEditor } from "../editor/NodeGraphEditor";
+import { SaveCard } from "../editor/SaveCard";
 import { SimpleCardForm } from "../editor/SimpleCardForm";
 import {
   applyProposalToDraft,
@@ -34,7 +35,6 @@ import {
 } from "../editor/types";
 import { useBalanceReport } from "../editor/useBalanceReport";
 import { api, type EditorCatalogResponse } from "../lib/api";
-import { sceneArtUrl } from "../lib/art";
 import { describeError } from "../lib/errors";
 
 type SidePane = "balance" | "ai";
@@ -360,20 +360,15 @@ export function EditorPage() {
 
   if (!isRegistered) {
     return (
-      <div className="grid items-center gap-12 py-8 md:grid-cols-[1fr_20rem] md:py-14">
-        <div>
-          <h1 className="font-serif text-[34px] leading-tight font-medium sm:text-[44px]">工房</h1>
-          <p className="mt-4 max-w-md leading-relaxed text-ink-soft">
-            効果、絵、演出まで、自分だけのカードをつくる場所です。言葉で相談すれば、助手が下ごしらえをします。
-          </p>
-          <p className="mt-6 mb-3 text-sm">使うにはログインが必要です。</p>
-          <LoginActions returnTo="/editor" />
-        </div>
-        <SceneArt
-          src={sceneArtUrl("workshop")}
-          className="arch mx-auto aspect-[3/4] w-full max-w-80"
-        />
-      </div>
+      <Hero
+        tone="clay"
+        title="工房"
+        lead="自分のカードをつくる場所です。できたカードは、そのまま公式カードになります。"
+        art={<ArchScene name="workshop" className="aspect-[3/4] lg:aspect-[4/5]" />}
+      >
+        <p className="mb-3 text-[15px] text-ink-soft">つくるにはログインが必要です。</p>
+        <LoginActions returnTo="/editor" />
+      </Hero>
     );
   }
 
@@ -391,14 +386,12 @@ export function EditorPage() {
         officialTemplates={officialTemplates}
         canUndo={history.past.length > 0}
         canRedo={history.future.length > 0}
-        saving={saving}
         dirty={dirty}
         onNewCard={handleNewCard}
         onSelectMyCard={handleSelectMyCard}
         onSelectTemplate={handleSelectTemplate}
         onUndo={handleUndo}
         onRedo={handleRedo}
-        onSave={(status) => void handleSave(status)}
       />
 
       {toast ? (
@@ -410,6 +403,8 @@ export function EditorPage() {
       {mode === "simple" ? (
         <SimpleCardForm
           draft={draft}
+          saving={saving}
+          onSave={(status) => void handleSave(status)}
           balanceReport={balanceReport}
           balanceError={balanceError}
           uploadLimitBytes={publicConfig?.upload.maxBytes}
@@ -439,6 +434,13 @@ export function EditorPage() {
 
           <div className="gap-8 xl:grid xl:grid-cols-[15rem_1fr_20rem]">
             <div className={paneClass("card")}>
+              <div className="mb-7">
+                <SaveCard
+                  draft={draft}
+                  saving={saving}
+                  onSave={(status) => void handleSave(status)}
+                />
+              </div>
               <CardSheet
                 draft={draft}
                 tier={balanceReport?.tier ?? "standard"}

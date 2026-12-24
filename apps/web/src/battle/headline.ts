@@ -8,7 +8,8 @@ const HIDDEN_EVENTS: ReadonlySet<BattleEvent["type"]> = new Set([
 ]);
 
 export function isReadable(event: BattleEvent): boolean {
-  return !HIDDEN_EVENTS.has(event.type);
+  // HP が満ちているときの「0回復した」も、知らせる意味がない
+  return !HIDDEN_EVENTS.has(event.type) && !(event.type === "heal.applied" && event.amount === 0);
 }
 
 /** 起こした側ではなく、受けた側が文の主語になる出来事 */
@@ -39,11 +40,7 @@ export function headlineOf(
   players: ReadonlyArray<{ id: string; name: string }>,
   viewerId: string,
 ): string {
-  const text = event.message
-    .replace(/^ターン\s*\d+:\s*/, "")
-    .replace(/（[^）]*）$/, "")
-    .replace(/（[^）]*）が付与された$/, "が付与された")
-    .replace(/の手番$/, "の番");
+  const text = event.message.replace(/^ターン\s*\d+:\s*/, "").replace(/（[^）]*）$/, "");
 
   const subject = players.find((p) => p.id === subjectIdOf(event));
   if (!subject || !text.startsWith(subject.name)) return text;

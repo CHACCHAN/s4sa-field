@@ -168,21 +168,11 @@ export interface UpdateRoomInput {
   teamId?: string | null;
 }
 
-export interface RoomStartResponse {
-  room: RoomView;
-  match: MatchResponse;
-}
-
 export interface CreateTournamentInput {
   name: string;
   format: TournamentFormat;
   maxParticipants: number;
   rulesetId?: string;
-}
-
-export interface TournamentMatchStartResponse {
-  tournament: TournamentDetail;
-  match: MatchResponse;
 }
 
 function isApiErrorBody(value: unknown): value is ApiError {
@@ -551,154 +541,74 @@ export const api = {
     });
   },
 
-  // Online Rooms (Phase 3)
-  async createRoom(input: CreateRoomInput): Promise<{ room: RoomView }> {
-    const res = await requestJson<RoomView | { room: RoomView }>("/api/rooms", {
-      method: "POST",
+  // 友だちとの部屋
+  createRoom(input: CreateRoomInput): Promise<RoomView> {
+    return requestJson("/api/rooms", { method: "POST", body: JSON.stringify(input) });
+  },
+
+  joinRoom(input: JoinRoomInput): Promise<RoomView> {
+    return requestJson("/api/rooms/join", { method: "POST", body: JSON.stringify(input) });
+  },
+
+  getRoom(roomId: string): Promise<RoomView> {
+    return requestJson(`/api/rooms/${encodeURIComponent(roomId)}`);
+  },
+
+  updateRoom(roomId: string, input: UpdateRoomInput): Promise<RoomView> {
+    return requestJson(`/api/rooms/${encodeURIComponent(roomId)}`, {
+      method: "PATCH",
       body: JSON.stringify(input),
     });
-    return "room" in res ? res : { room: res };
   },
 
-  async joinRoom(input: JoinRoomInput): Promise<{ room: RoomView }> {
-    const res = await requestJson<RoomView | { room: RoomView }>("/api/rooms/join", {
+  toggleRoomReady(roomId: string, ready: boolean): Promise<RoomView> {
+    return requestJson(`/api/rooms/${encodeURIComponent(roomId)}/ready`, {
       method: "POST",
-      body: JSON.stringify(input),
+      body: JSON.stringify({ ready }),
     });
-    return "room" in res ? res : { room: res };
   },
 
-  async getRoom(roomId: string): Promise<{ room: RoomView }> {
-    const res = await requestJson<RoomView | { room: RoomView }>(
-      `/api/rooms/${encodeURIComponent(roomId)}`,
-    );
-    return "room" in res ? res : { room: res };
+  startRoomMatch(roomId: string): Promise<RoomView> {
+    return requestJson(`/api/rooms/${encodeURIComponent(roomId)}/start`, { method: "POST" });
   },
 
-  async updateRoom(roomId: string, input: UpdateRoomInput): Promise<{ room: RoomView }> {
-    const res = await requestJson<RoomView | { room: RoomView }>(
-      `/api/rooms/${encodeURIComponent(roomId)}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(input),
-      },
-    );
-    return "room" in res ? res : { room: res };
+  leaveRoom(roomId: string): Promise<unknown> {
+    return requestJson(`/api/rooms/${encodeURIComponent(roomId)}/leave`, { method: "POST" });
   },
 
-  async toggleRoomReady(roomId: string, ready?: boolean): Promise<{ room: RoomView }> {
-    const res = await requestJson<RoomView | { room: RoomView }>(
-      `/api/rooms/${encodeURIComponent(roomId)}/ready`,
-      {
-        method: "POST",
-        body: JSON.stringify(ready === undefined ? {} : { ready }),
-      },
-    );
-    return "room" in res ? res : { room: res };
-  },
-
-  async startRoomMatch(roomId: string): Promise<RoomStartResponse> {
-    const res = await requestJson<RoomView | RoomStartResponse>(
-      `/api/rooms/${encodeURIComponent(roomId)}/start`,
-      {
-        method: "POST",
-      },
-    );
-    if ("match" in res && "room" in res) {
-      return res;
-    }
-    const room = res as RoomView;
-    if (!room.matchId) {
-      throw new ApiRequestError(500, "MISSING_MATCH_ID", "開始したマッチIDを取得できませんでした");
-    }
-    const match = await api.getMatchState(room.matchId, 0);
-    return { room, match };
-  },
-
-  leaveRoom(roomId: string): Promise<{ ok: boolean; room?: RoomView | null }> {
-    return requestJson<{ ok: boolean; room?: RoomView | null }>(
-      `/api/rooms/${encodeURIComponent(roomId)}/leave`,
-      {
-        method: "POST",
-      },
-    );
-  },
-
-  // Tournaments & Rankings (Phase 5)
+  // 大会
   getTournaments(): Promise<TournamentsResponse> {
-    return requestJson<TournamentsResponse>("/api/tournaments");
+    return requestJson("/api/tournaments");
   },
 
-  async getTournament(tournamentId: string): Promise<{ tournament: TournamentDetail }> {
-    const res = await requestJson<TournamentDetail | { tournament: TournamentDetail }>(
-      `/api/tournaments/${encodeURIComponent(tournamentId)}`,
-    );
-    return "tournament" in res ? res : { tournament: res };
+  getTournament(tournamentId: string): Promise<TournamentDetail> {
+    return requestJson(`/api/tournaments/${encodeURIComponent(tournamentId)}`);
   },
 
-  async createTournament(input: CreateTournamentInput): Promise<{ tournament: TournamentDetail }> {
-    const res = await requestJson<TournamentDetail | { tournament: TournamentDetail }>(
-      "/api/tournaments",
-      {
-        method: "POST",
-        body: JSON.stringify(input),
-      },
-    );
-    return "tournament" in res ? res : { tournament: res };
+  createTournament(input: CreateTournamentInput): Promise<TournamentDetail> {
+    return requestJson("/api/tournaments", { method: "POST", body: JSON.stringify(input) });
   },
 
-  async joinTournament(tournamentId: string): Promise<{ tournament: TournamentDetail }> {
-    const res = await requestJson<TournamentDetail | { tournament: TournamentDetail }>(
-      `/api/tournaments/${encodeURIComponent(tournamentId)}/join`,
-      {
-        method: "POST",
-      },
-    );
-    return "tournament" in res ? res : { tournament: res };
+  joinTournament(tournamentId: string): Promise<TournamentDetail> {
+    return requestJson(`/api/tournaments/${encodeURIComponent(tournamentId)}/join`, {
+      method: "POST",
+    });
   },
 
-  async startTournament(tournamentId: string): Promise<{ tournament: TournamentDetail }> {
-    const res = await requestJson<TournamentDetail | { tournament: TournamentDetail }>(
-      `/api/tournaments/${encodeURIComponent(tournamentId)}/start`,
-      {
-        method: "POST",
-      },
-    );
-    return "tournament" in res ? res : { tournament: res };
+  startTournament(tournamentId: string): Promise<TournamentDetail> {
+    return requestJson(`/api/tournaments/${encodeURIComponent(tournamentId)}/start`, {
+      method: "POST",
+    });
   },
 
-  async startTournamentMatch(
+  startTournamentMatch(
     tournamentId: string,
     tournamentMatchId: string,
-  ): Promise<TournamentMatchStartResponse> {
-    const res = await requestJson<
-      { matchId: string; tournament: TournamentDetail } | TournamentMatchStartResponse
-    >(
+  ): Promise<{ matchId: string; tournament: TournamentDetail }> {
+    return requestJson(
       `/api/tournaments/${encodeURIComponent(tournamentId)}/matches/${encodeURIComponent(tournamentMatchId)}/start`,
-      {
-        method: "POST",
-      },
+      { method: "POST" },
     );
-    if ("match" in res) {
-      return res;
-    }
-    const match = await api.getMatchState(res.matchId, 0);
-    return { tournament: res.tournament, match };
-  },
-
-  async reportTournamentMatch(
-    tournamentId: string,
-    tournamentMatchId: string,
-    winnerUserId?: string | null,
-  ): Promise<{ tournament: TournamentDetail }> {
-    const res = await requestJson<TournamentDetail | { tournament: TournamentDetail }>(
-      `/api/tournaments/${encodeURIComponent(tournamentId)}/matches/${encodeURIComponent(tournamentMatchId)}/report`,
-      {
-        method: "POST",
-        body: JSON.stringify({ winnerUserId: winnerUserId ?? null }),
-      },
-    );
-    return "tournament" in res ? res : { tournament: res };
   },
 
   getRankings(season = "all"): Promise<RankingsResponse> {

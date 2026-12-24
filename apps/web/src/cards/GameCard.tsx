@@ -1,26 +1,23 @@
-import type { CardCategory, CardDefinition } from "@s4sa-field/shared";
-import { CATEGORY_LABELS, ELEMENT_META } from "../battle/labels";
+import type { CardDefinition } from "@s4sa-field/shared";
+import { ELEMENT_META } from "../battle/labels";
 import { CardPlate, ElementGlyph } from "../components/emblems";
 import { cardArtUrl } from "../lib/art";
+import { cardGist } from "./gist";
 
-/** 表示に必要な項目だけ。標準カード・自作カード・編集中の下書きのどれでも渡せる。 */
-export type CardFace = Pick<
-  CardDefinition,
-  "id" | "name" | "description" | "element" | "tier" | "costMp" | "costGold" | "imageUrl"
-> & { category: CardCategory };
+/* カードの見た目。標準カード・つくられたカード・編集中の下書きのどれも、同じ部品で描く。 */
 
-export function CardCost({ costMp, costGold }: Pick<CardFace, "costMp" | "costGold">) {
+export function CardCost({ costMp, costGold }: Pick<CardDefinition, "costMp" | "costGold">) {
   if (costMp === 0 && costGold === 0) return <span>無償</span>;
   return (
     <span className="flex gap-2">
       {costMp > 0 ? (
         <span>
-          <span className="numerals text-[1.15em] font-semibold">{costMp}</span> MP
+          <span className="numerals text-[1.2em] font-semibold">{costMp}</span> MP
         </span>
       ) : null}
       {costGold > 0 ? (
         <span>
-          ¥<span className="numerals text-[1.15em] font-semibold">{costGold}</span>
+          ¥<span className="numerals text-[1.2em] font-semibold">{costGold}</span>
         </span>
       ) : null}
     </span>
@@ -32,14 +29,14 @@ export function CardArt({
   card,
   windowClass = "aspect-[4/5]",
 }: {
-  card: Pick<CardFace, "id" | "element" | "category" | "imageUrl">;
+  card: Pick<CardDefinition, "id" | "element" | "category" | "imageUrl">;
   /** 絵の窓の縦横比 */
   windowClass?: string;
 }) {
   const art = cardArtUrl(card);
   return (
     <span
-      className={`relative block ${windowClass} w-full overflow-hidden rounded-[5px] bg-white ${ELEMENT_META[card.element].textClass}`}
+      className={`relative block ${windowClass} w-full overflow-hidden rounded-lg bg-field ${ELEMENT_META[card.element].textClass}`}
     >
       {art ? (
         <img src={art} alt="" loading="lazy" className="h-full w-full object-cover" />
@@ -50,82 +47,85 @@ export function CardArt({
   );
 }
 
-/**
- * 効果まで読めるカードの表面。図鑑と編集画面で使う。対戦中は簡潔な HandCard を使う。
- * 幅は親が決め、絵の窓は常に 4:5。
- */
+/** 「攻撃 10」のひとこと。属性の色で書く。 */
+export function CardGistLine({
+  card,
+  className = "",
+}: {
+  card: CardDefinition;
+  className?: string;
+}) {
+  const gist = cardGist(card);
+  return (
+    <span
+      className={`flex items-baseline gap-[0.3em] font-medium whitespace-nowrap ${ELEMENT_META[card.element].textClass} ${className}`}
+    >
+      {gist.label}
+      {gist.value ? (
+        <span className="numerals text-[1.55em] leading-none font-semibold">{gist.value}</span>
+      ) : null}
+    </span>
+  );
+}
+
+/** カードの縁。例外枠だけは金で縁取る。 */
+export function cardFrameClass(card: Pick<CardDefinition, "tier">, selected = false): string {
+  const isException = card.tier === "exception";
+  return `on-paper block w-full rounded-2xl border text-left ${
+    isException
+      ? "bg-gold-wash outline outline-1 -outline-offset-[5px] outline-gold/45"
+      : "bg-paper"
+  } ${selected ? "border-clay ring-2 ring-clay" : isException ? "border-gold" : "border-ink/25"}`;
+}
+
+/** 効果まで読めるカード。図鑑と工房で使う。対戦中は簡潔な HandCard を使う。幅は親が決める。 */
 export function GameCard({
   card,
-  selected = false,
-  disabled = false,
-  note,
   badge,
   onClick,
 }: {
-  card: CardFace;
-  selected?: boolean;
-  disabled?: boolean;
-  /** 使えない理由など、下端に出す短い文 */
-  note?: string;
+  card: CardDefinition;
   /** 絵の左上に重ねる短い印 */
   badge?: string;
   onClick?: () => void;
 }) {
   const element = ELEMENT_META[card.element];
-  const isException = card.tier === "exception";
-
   const face = (
-    <>
+    <span className="flex h-full flex-col p-2 pb-3">
       <span className="relative block">
         <CardArt card={card} />
         {badge ? (
-          <span className="absolute top-1.5 left-1.5 rounded bg-clay-deep px-1.5 py-0.5 text-[11px] font-medium text-paper">
+          <span className="absolute top-2 left-2 rounded-md bg-clay-deep px-2 py-0.5 text-xs font-medium text-paper">
             {badge}
           </span>
         ) : null}
+        <span
+          role="img"
+          aria-label={`${element.label}属性`}
+          className={`absolute -bottom-4 left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-current bg-paper ${element.textClass}`}
+        >
+          <ElementGlyph element={card.element} />
+        </span>
       </span>
-
-      <span
-        role="img"
-        aria-label={`${element.label}属性`}
-        className={`relative z-10 mx-auto -mt-3.5 flex h-7 w-7 items-center justify-center rounded-full border border-current bg-paper ${element.textClass}`}
-      >
-        <ElementGlyph element={card.element} />
-      </span>
-
-      <span className="mt-1 block px-1 text-center font-serif text-[15px] leading-snug font-semibold">
+      <span className="mt-6 block px-1 text-center font-serif text-lg leading-snug font-semibold">
         {card.name}
       </span>
-      <span className="mt-1 line-clamp-5 flex-1 px-1 text-[11px] leading-[1.55] text-ink-soft">
+      <span className="mt-1.5 line-clamp-5 flex-1 px-1.5 text-[13px] leading-relaxed text-ink-soft">
         {card.description}
       </span>
-      <span className="mt-2 flex items-center justify-between border-t border-rule px-1 pt-1.5 text-[11px]">
-        <span className={isException ? "font-medium text-clay-deep" : "text-ink-faint"}>
-          {isException ? "例外枠" : CATEGORY_LABELS[card.category]}
-        </span>
+      <span className="mt-3 flex items-baseline justify-between gap-1 border-t border-rule px-1.5 pt-2 text-[13px]">
+        <CardGistLine card={card} />
         <CardCost costMp={card.costMp} costGold={card.costGold} />
       </span>
-      {note ? <span className="px-1 pt-1 text-[11px] font-medium text-blood">{note}</span> : null}
-    </>
+    </span>
   );
 
-  const frame = `flex h-full w-full flex-col rounded-[10px] border p-1.5 pb-2 text-left ${
-    isException ? "bg-gold-wash outline outline-1 -outline-offset-4 outline-gold/50" : "bg-paper"
-  } ${selected ? "border-clay ring-2 ring-clay" : isException ? "border-gold" : "border-ink/35"}`;
-
-  if (!onClick) return <div className={frame}>{face}</div>;
-
+  if (!onClick) return <div className={cardFrameClass(card)}>{face}</div>;
   return (
     <button
       type="button"
-      disabled={disabled}
-      aria-pressed={selected}
       onClick={onClick}
-      className={`${frame} transition-[transform,border-color,opacity] duration-150 ${
-        disabled
-          ? "opacity-50 saturate-50"
-          : `hover:-translate-y-1 ${selected ? "-translate-y-2" : "hover:border-ink"}`
-      }`}
+      className={`${cardFrameClass(card)} transition-[transform,border-color] duration-150 hover:-translate-y-1 hover:border-ink`}
     >
       {face}
     </button>

@@ -1,4 +1,4 @@
-import { Brush, Globe, Layers, Swords, Trophy } from "lucide-react";
+import { Brush, Layers, Swords, Trophy } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import markUrl from "../assets/brand/mark.webp";
 import wordmarkUrl from "../assets/brand/wordmark.webp";
@@ -6,9 +6,14 @@ import { useApp } from "../context/AppContext";
 import type { AppRoute } from "../lib/router";
 import { Notice } from "./ui";
 
-const NAV_ITEMS: ReadonlyArray<{ route: AppRoute; label: string; icon: typeof Swords }> = [
-  { route: "/practice", label: "練習", icon: Swords },
-  { route: "/online", label: "オンライン", icon: Globe },
+const NAV_ITEMS: ReadonlyArray<{
+  route: AppRoute;
+  label: string;
+  icon: typeof Swords;
+  /** この行き先の中にあるページ */
+  covers?: readonly AppRoute[];
+}> = [
+  { route: "/", label: "あそぶ", icon: Swords, covers: ["/online"] },
   { route: "/tournaments", label: "大会", icon: Trophy },
   { route: "/cards", label: "図鑑", icon: Layers },
   { route: "/editor", label: "工房", icon: Brush },
@@ -27,6 +32,9 @@ export function Layout({ children }: { children: ReactNode }) {
   const { route, navigate, inMatch, user, authLoading, isGuest, configError, notice, clearNotice } =
     useApp();
 
+  const isActive = (item: (typeof NAV_ITEMS)[number]) =>
+    route === item.route || Boolean(item.covers?.includes(route));
+
   const linkProps = (to: AppRoute) => ({
     href: to,
     "aria-current": route === to ? ("page" as const) : undefined,
@@ -39,18 +47,18 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
       {inMatch ? null : (
-        <header className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-6 px-4 sm:px-8">
-          <a {...linkProps("/practice")}>
+        <header className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-6 px-3 sm:h-20 sm:px-8">
+          <a {...linkProps("/")}>
             <BrandMark />
           </a>
 
-          <nav aria-label="メイン" className="hidden items-center gap-7 md:flex">
+          <nav aria-label="メイン" className="hidden items-center gap-9 md:flex">
             {NAV_ITEMS.map((item) => (
               <a
                 key={item.route}
                 {...linkProps(item.route)}
-                className={`border-b-2 py-1 text-[15px] transition-colors ${
-                  route === item.route
+                className={`border-b-2 py-1 text-base transition-colors ${
+                  isActive(item)
                     ? "border-clay font-medium"
                     : "border-transparent text-ink-soft hover:text-ink"
                 }`}
@@ -62,7 +70,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
           <a
             {...linkProps("/settings")}
-            className="max-w-44 truncate rounded-lg border border-ink/25 px-3 py-1.5 text-sm transition-colors hover:border-ink"
+            className="max-w-44 truncate rounded-xl border border-ink/25 px-4 py-2 text-[15px] transition-colors hover:border-ink"
           >
             {authLoading
               ? "…"
@@ -76,7 +84,7 @@ export function Layout({ children }: { children: ReactNode }) {
       {/* 対戦の状態を持つページが作り直されないよう、main 自体は対戦中も同じものを使う */}
       <main
         className={
-          inMatch ? "w-full flex-1" : "mx-auto w-full max-w-7xl flex-1 px-4 pb-28 sm:px-8 md:pb-16"
+          inMatch ? "w-full flex-1" : "mx-auto w-full max-w-7xl flex-1 px-3 pb-24 sm:px-8 md:pb-16"
         }
       >
         {configError && !inMatch ? (
@@ -95,11 +103,11 @@ export function Layout({ children }: { children: ReactNode }) {
       {inMatch ? null : (
         <nav
           aria-label="メイン"
-          className="pb-safe fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-rule bg-paper md:hidden"
+          className="pb-safe fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-rule bg-paper md:hidden"
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const active = route === item.route;
+            const active = isActive(item);
             return (
               <a
                 key={item.route}

@@ -76,34 +76,33 @@ export function RankingsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
       ) : items.length === 0 ? (
         <EmptyState>この期間の記録はまだありません。大会の試合が終わると載ります。</EmptyState>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[30rem] text-left text-sm">
-            <thead className="border-b border-ink/40 text-ink-faint">
-              <tr>
-                <th className="py-2 font-normal">順位</th>
-                <th className="py-2 font-normal">名前</th>
-                <th className="py-2 text-right font-normal">レート</th>
-                <th className="py-2 text-right font-normal">勝・敗・分</th>
-                <th className="py-2 text-right font-normal">優勝</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((entry, idx) => (
-                <tr key={`${entry.userId}-${entry.season}`} className="border-b border-rule">
-                  <td className="numerals py-2.5 text-xl">{entry.rank ?? idx + 1}</td>
-                  <td className="py-2.5 font-medium">{entry.displayName}</td>
-                  <td className="numerals py-2.5 text-right text-lg font-semibold">
-                    {Math.round(entry.rating)}
-                  </td>
-                  <td className="numerals py-2.5 text-right text-lg">
-                    {entry.wins}・{entry.losses}・{entry.draws}
-                  </td>
-                  <td className="numerals py-2.5 text-right text-lg">{entry.tournamentWins}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ol className="grid gap-x-12 lg:grid-cols-2">
+          {items.map((entry, idx) => (
+            <li
+              key={`${entry.userId}-${entry.season}`}
+              className="flex items-center gap-4 border-b border-rule py-3.5"
+            >
+              <span className="numerals w-9 shrink-0 text-center text-3xl text-ink-faint">
+                {entry.rank ?? idx + 1}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-serif text-xl font-semibold">
+                  {entry.displayName}
+                </span>
+                <span className="block text-sm text-ink-soft">
+                  {[
+                    `${entry.wins}勝${entry.losses}敗`,
+                    entry.draws > 0 ? `${entry.draws}分` : null,
+                    entry.tournamentWins > 0 ? `優勝${entry.tournamentWins}回` : null,
+                  ]
+                    .filter(Boolean)
+                    .join("・")}
+                </span>
+              </span>
+              <span className="numerals text-3xl font-semibold">{Math.round(entry.rating)}</span>
+            </li>
+          ))}
+        </ol>
       )}
     </Section>
   );

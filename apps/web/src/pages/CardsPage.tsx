@@ -9,16 +9,19 @@ import { useEffect, useMemo, useState } from "react";
 import { CATEGORY_LABELS, ELEMENT_META, TARGET_LABELS } from "../battle/labels";
 import { VfxCanvas } from "../battle/VfxCanvas";
 import { GameCard } from "../cards/GameCard";
+import { HandCard } from "../cards/HandCard";
 import { CelestialChart, ElementGlyph } from "../components/emblems";
-import { Button, Dialog, EmptyState, PageHeader } from "../components/ui";
+import { Hero } from "../components/sheet";
+import { Button, Dialog, EmptyState } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
+import { cardArtUrl } from "../lib/art";
 
 type CategoryFilter = "all" | CardDefinition["category"];
 
 const CATEGORY_FILTERS: readonly CategoryFilter[] = ["all", "weapon", "armor", "miracle", "item"];
 
-const CARD_GRID = "grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6";
+const CARD_GRID = "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-5";
 
 const NEW_CARD_DAYS = 7;
 
@@ -67,14 +70,37 @@ export function CardsPage() {
 
   return (
     <>
-      <PageHeader
-        title="カード図鑑"
-        actions={<Button onClick={() => navigate("/editor")}>カードをつくる</Button>}
+      <Hero
+        tone="sage"
+        title="図鑑"
+        lead={`山札に入るカードは${cards.length}枚。工房でつくったカードも、ここに加わります。`}
+        art={
+          <div className="relative -mb-6 aspect-[4/5] w-full">
+            {[...cards]
+              // 絵のあるカードから見せる
+              .sort((a, b) => Number(!cardArtUrl(a)) - Number(!cardArtUrl(b)))
+              .slice(0, 3)
+              .map((card, i) => (
+                <div
+                  key={card.id}
+                  className="absolute top-4 left-1/2 w-[62%] origin-bottom max-sm:top-0"
+                  style={{
+                    transform: `translateX(calc(-50% + ${(i - 1) * 34}%)) rotate(${(i - 1) * 9}deg)`,
+                    zIndex: i === 1 ? 1 : 0,
+                  }}
+                >
+                  <HandCard card={card} />
+                </div>
+              ))}
+          </div>
+        }
       >
-        山札に入るカードは{cards.length}枚。工房でつくったカードも、ここに加わります。
-      </PageHeader>
+        <Button variant="primary" onClick={() => navigate("/editor")}>
+          カードをつくる
+        </Button>
+      </Hero>
 
-      <div className="mb-8 flex flex-wrap items-center gap-x-8 gap-y-3">
+      <div className="my-7 flex flex-wrap items-center gap-x-8 gap-y-3 sm:my-9">
         <fieldset aria-label="種類で絞り込む" className="flex flex-wrap gap-1">
           {CATEGORY_FILTERS.map((id) => (
             <button
@@ -82,7 +108,7 @@ export function CardsPage() {
               type="button"
               aria-pressed={category === id}
               onClick={() => setCategory(id)}
-              className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
+              className={`rounded-xl px-3.5 py-2 text-[15px] transition-colors ${
                 category === id ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-edge"
               }`}
             >
@@ -99,9 +125,9 @@ export function CardsPage() {
               aria-label={`${ELEMENT_META[id].label}属性`}
               title={`${ELEMENT_META[id].label}属性`}
               onClick={() => setElement((prev) => (prev === id ? null : id))}
-              className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
+              className={`flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
                 ELEMENT_META[id].textClass
-              } ${element === id ? "border-current bg-white" : "border-transparent hover:border-rule"}`}
+              } ${element === id ? "border-current bg-field" : "border-transparent hover:border-rule"}`}
             >
               <ElementGlyph element={id} className="h-5 w-5" />
             </button>
@@ -156,7 +182,7 @@ function CardDialog({ card, onClose }: { card: CardDefinition; onClose: () => vo
               </div>
             ))}
           </dl>
-          <div className="relative mt-3 min-h-36 flex-1 overflow-hidden rounded-lg bg-night text-vellum/25">
+          <div className="relative mt-3 min-h-36 flex-1 overflow-hidden rounded-2xl bg-night text-vellum/25">
             <CelestialChart className="absolute inset-0 m-auto h-[150%] w-full -translate-y-[16%]" />
             <VfxCanvas events={plays} />
             <button
@@ -164,7 +190,7 @@ function CardDialog({ card, onClose }: { card: CardDefinition; onClose: () => vo
               onClick={() =>
                 setPlays((prev) => [...prev, { seq: prev.length + 1, preset: card.vfxPreset }])
               }
-              className="absolute right-3 bottom-3 rounded-lg border border-vellum/40 bg-night px-3 py-1.5 text-[13px] text-vellum hover:border-vellum"
+              className="absolute right-3 bottom-3 rounded-lg border border-vellum/40 bg-night px-3 py-2 text-sm text-vellum hover:border-vellum"
             >
               演出を見る
             </button>

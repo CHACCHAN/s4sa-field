@@ -43,22 +43,22 @@ describe("盤面の1行", () => {
   const players = [
     { id: "me", name: "ゲスト" },
     { id: "you", name: "ゲスト" },
-    { id: "cpu", name: "ベアトリーチェ" },
+    { id: "cpu", name: "天秤の賢者" },
   ];
   const of = (event: Partial<BattleEvent> & Pick<BattleEvent, "type" | "message">) =>
     headlineOf({ seq: 1, turn: 2, ...event }, players, "me");
 
   test("ターン番号と補足のかっこを省く", () => {
-    expect(
-      of({ type: "turn.started", actorId: "cpu", message: "ターン 2: ベアトリーチェの手番" }),
-    ).toBe("ベアトリーチェの番");
+    expect(of({ type: "turn.started", actorId: "cpu", message: "ターン 2: 天秤の賢者の番" })).toBe(
+      "天秤の賢者の番",
+    );
     expect(
       of({
         type: "status.applied",
         targetId: "cpu",
-        message: "ベアトリーチェに「隠密」（2ターン）が付与された",
+        message: "天秤の賢者に「隠密」がついた（2ターン）",
       }),
-    ).toBe("ベアトリーチェに「隠密」が付与された");
+    ).toBe("天秤の賢者に「隠密」がついた");
   });
 
   test("自分は「あなた」、同じ名前の相手は「相手」と呼び分ける", () => {

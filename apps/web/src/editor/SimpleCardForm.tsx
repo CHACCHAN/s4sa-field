@@ -2,14 +2,16 @@ import type { BalanceReport, Element, PublicConfig } from "@s4sa-field/shared";
 import { ELEMENTS } from "@s4sa-field/shared";
 import { Minus, Plus } from "lucide-react";
 import { ELEMENT_META } from "../battle/labels";
+import { sheetClass } from "../components/sheet";
 import { Button, Field, INPUT_CLASS, Notice } from "../components/ui";
 import { AiAssistantPane } from "./AiAssistantPane";
 import { CardPreview } from "./CardPreview";
 import { changeElement, effectKnobs, turnKnob } from "./quickEffects";
-import type { CardPatchProposalData, EditorCardDraft } from "./types";
+import { SaveCard } from "./SaveCard";
+import type { CardPatchProposalData, EditableCardStatus, EditorCardDraft } from "./types";
 
 const STEP_BUTTON =
-  "flex h-10 w-10 items-center justify-center rounded-lg border border-ink/25 bg-white hover:border-ink disabled:opacity-35";
+  "flex h-10 w-10 items-center justify-center rounded-xl border border-ink/25 bg-field hover:border-ink disabled:opacity-35";
 
 function Stepper({
   label,
@@ -33,7 +35,7 @@ function Stepper({
       aria-label={label}
       className="flex items-center justify-between gap-3 border-b border-rule py-2"
     >
-      <span className="text-sm">{label}</span>
+      <span>{label}</span>
       <span className="flex shrink-0 items-center gap-1">
         <button
           type="button"
@@ -65,6 +67,7 @@ function Stepper({
 /** 絵・名前・数字だけでカードをつくる画面。効果の組み立ては「くわしい」に任せる。 */
 export function SimpleCardForm({
   draft,
+  saving,
   balanceReport,
   balanceError,
   uploadLimitBytes,
@@ -74,8 +77,10 @@ export function SimpleCardForm({
   onApplyProposal,
   onUploadSuccess,
   onError,
+  onSave,
 }: {
   draft: EditorCardDraft;
+  saving: boolean;
   balanceReport: BalanceReport | null;
   balanceError: string | null;
   uploadLimitBytes?: number;
@@ -85,6 +90,7 @@ export function SimpleCardForm({
   onApplyProposal: (proposal: CardPatchProposalData) => void;
   onUploadSuccess: (assetId: string, url: string) => void;
   onError: (message: string) => void;
+  onSave: (status: EditableCardStatus) => void;
 }) {
   const patch = (next: Partial<EditorCardDraft>) => onChange((prev) => ({ ...prev, ...next }));
   const knobs = effectKnobs(draft);
@@ -93,7 +99,9 @@ export function SimpleCardForm({
     balanceReport !== null && balanceReport.totalCost < balanceReport.recommendedMinCost;
 
   return (
-    <div className="mx-auto grid max-w-4xl gap-x-14 gap-y-8 pb-10 md:grid-cols-[17rem_1fr]">
+    <div
+      className={`${sheetClass("clay")} grid gap-x-16 gap-y-8 px-5 py-8 sm:p-12 md:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]`}
+    >
       <CardPreview
         draft={draft}
         tier={balanceReport?.tier ?? "standard"}
@@ -103,7 +111,7 @@ export function SimpleCardForm({
         onError={onError}
       />
 
-      <div className="space-y-8">
+      <div className="max-w-xl space-y-9">
         <div className="space-y-4">
           <div className="grid grid-cols-[1fr_6rem] gap-3">
             <Field label="名前" htmlFor="card-name">
@@ -147,7 +155,7 @@ export function SimpleCardForm({
         </div>
 
         <section>
-          <h2 className="mb-1 font-serif text-xl font-medium">効果</h2>
+          <h2 className="mb-1 font-serif text-2xl font-medium">効果</h2>
           {knobs.length > 0 ? (
             knobs.map((knob) => (
               <Stepper
@@ -164,7 +172,7 @@ export function SimpleCardForm({
         </section>
 
         <section>
-          <h2 className="mb-1 font-serif text-xl font-medium">使うのに必要なもの</h2>
+          <h2 className="mb-1 font-serif text-2xl font-medium">使うのに必要なもの</h2>
           <Stepper
             label="MP"
             value={draft.costMp}
@@ -207,9 +215,7 @@ export function SimpleCardForm({
           </div>
         </section>
 
-        <p className="text-sm text-ink-soft">
-          つくったカードは公式カードになり、次の対戦から全員の山札に入ります。
-        </p>
+        <SaveCard draft={draft} saving={saving} onSave={onSave} />
 
         {publicConfig?.ai.enabled ? (
           <details>

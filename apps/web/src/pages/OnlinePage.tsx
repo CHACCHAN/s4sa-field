@@ -2,11 +2,10 @@ import type { RoomView } from "@s4sa-field/shared";
 import { type FormEvent, useCallback, useState } from "react";
 import { BattleArena } from "../battle/BattleArena";
 import { OnlineRoomLobby } from "../battle/OnlineRoomLobby";
-import { SceneArt } from "../components/emblems";
-import { Button, Field, INPUT_CLASS, Notice, PageHeader } from "../components/ui";
+import { ArchScene, Hero } from "../components/sheet";
+import { Button, Field, INPUT_CLASS, Notice } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api, type MatchResponse } from "../lib/api";
-import { sceneArtUrl } from "../lib/art";
 import { describeError } from "../lib/errors";
 
 export function OnlinePage() {
@@ -30,7 +29,7 @@ export function OnlinePage() {
     return loginAsGuest();
   }, [isAuthenticated, loginAsGuest]);
 
-  const enterRoom = (open: (passphrase: string) => Promise<{ room: RoomView }>, failed: string) => {
+  const enterRoom = (open: (passphrase: string) => Promise<RoomView>, failed: string) => {
     const trimmed = passphrase.trim();
     if (!trimmed) {
       setError("合言葉を入力してください。");
@@ -41,8 +40,7 @@ export function OnlinePage() {
     void (async () => {
       try {
         if (!(await ensureSession())) return;
-        const res = await open(trimmed);
-        setActiveRoom(res.room);
+        setActiveRoom(await open(trimmed));
       } catch (err) {
         setError(describeError(err, failed));
       } finally {
@@ -108,43 +106,39 @@ export function OnlinePage() {
   }
 
   return (
-    <div className="grid items-center gap-x-14 lg:grid-cols-[1fr_18rem]">
-      <div className="max-w-md">
-        <PageHeader title="友だちと遊ぶ">
-          同じ合言葉を入れた人どうしが集まります。登録はいりません。
-        </PageHeader>
-
+    <Hero
+      tone="plum"
+      title="友だちと遊ぶ"
+      lead="同じ合言葉を入れた人どうしが集まります。登録はいりません。"
+      art={<ArchScene name="online" className="aspect-[3/4] lg:aspect-[3/5]" />}
+    >
+      <form onSubmit={handleJoin} className="max-w-lg space-y-5">
         {error ? (
-          <Notice tone="error" onDismiss={() => setError(null)} className="mb-6">
+          <Notice tone="error" onDismiss={() => setError(null)}>
             {error}
           </Notice>
         ) : null}
-
-        <form onSubmit={handleJoin} className="space-y-6">
-          <Field label="合言葉" htmlFor="passphrase">
-            <input
-              id="passphrase"
-              type="text"
-              autoComplete="off"
-              maxLength={64}
-              value={passphrase}
-              onChange={(e) => setPassphrase(e.target.value)}
-              placeholder="例: 金曜の夜会"
-              className={`${INPUT_CLASS} !py-3 !text-lg`}
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Button size="lg" disabled={busy || authBusy} onClick={handleCreate}>
-              部屋をつくる
-            </Button>
-            <Button type="submit" size="lg" variant="primary" disabled={busy || authBusy}>
-              部屋に入る
-            </Button>
-          </div>
-        </form>
-      </div>
-
-      <SceneArt src={sceneArtUrl("online")} className="arch mt-8 hidden aspect-[3/5] lg:block" />
-    </div>
+        <Field label="合言葉" htmlFor="passphrase">
+          <input
+            id="passphrase"
+            type="text"
+            autoComplete="off"
+            maxLength={64}
+            value={passphrase}
+            onChange={(e) => setPassphrase(e.target.value)}
+            placeholder="例: 金曜の夜会"
+            className={`${INPUT_CLASS} !py-4 font-serif !text-2xl`}
+          />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Button type="submit" size="lg" variant="primary" disabled={busy || authBusy}>
+            部屋に入る
+          </Button>
+          <Button size="lg" disabled={busy || authBusy} onClick={handleCreate}>
+            部屋をつくる
+          </Button>
+        </div>
+      </form>
+    </Hero>
   );
 }

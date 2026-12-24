@@ -82,22 +82,24 @@ export function BracketView({
     ];
 
     return (
-      <li key={match.id} className="rounded-lg border border-ink/30 bg-white text-sm">
+      <li key={match.id} className="overflow-hidden rounded-2xl bg-paper-deep">
         {sides.map((side, i) => {
           const won = side.id !== null && match.winnerUserId === side.id;
           return (
             <div
               key={side.id ?? `empty-${i === 0 ? "a" : "b"}`}
-              className={`flex justify-between gap-3 px-3 py-2 ${i === 0 ? "border-b border-rule" : ""} ${
-                won ? "font-medium" : match.winnerUserId ? "text-ink-faint" : ""
+              className={`flex justify-between gap-3 px-4 py-3 font-serif text-lg ${i === 0 ? "border-b border-rule" : ""} ${
+                won ? "font-semibold" : match.winnerUserId ? "text-ink-faint" : ""
               }`}
             >
               <span className="truncate">{side.name}</span>
-              {won ? <span className="shrink-0 text-clay-deep">勝ち</span> : null}
+              {won ? (
+                <span className="shrink-0 font-sans text-sm font-medium text-clay-deep">勝ち</span>
+              ) : null}
             </div>
           );
         })}
-        <div className="flex min-h-9 items-center justify-between gap-2 rounded-b-lg bg-paper-deep px-3 py-1.5 text-[13px] text-ink-soft">
+        <div className="flex min-h-11 items-center justify-between gap-2 bg-paper-edge/60 px-4 py-2 text-sm text-ink-soft">
           {STATUS_LABELS[match.status]}
           {joinRef ? (
             <Button
@@ -162,7 +164,7 @@ export function BracketView({
     <div className="flex gap-8 overflow-x-auto pb-2">
       {rounds.map(({ roundNo, matches }) => (
         <div key={roundNo} className="flex min-w-60 flex-1 flex-col">
-          <h3 className="mb-3 font-serif text-lg font-medium">
+          <h3 className="mb-3 font-serif text-xl font-medium">
             {roundNo === rounds.length && matches.length === 1 ? "決勝" : `第${roundNo}回戦`}
           </h3>
           <ul className="flex flex-1 flex-col justify-around gap-4">{matches.map(renderMatch)}</ul>

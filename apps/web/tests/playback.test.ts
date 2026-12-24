@@ -23,6 +23,8 @@ const CONFIG: MatchState["config"] = {
   defaultGold: 20,
   initialHandSize: 6,
   maxHandSize: 9,
+  turnDraw: 1,
+  turnIncome: 1,
   engineMaxSteps: 64,
   engineMaxChainDepth: 8,
 };

@@ -6,8 +6,9 @@ const RULES: Array<[string, string]> = [
   ["勝ち方", "相手のHPを0にすれば勝ちです。"],
   [
     "自分の番",
-    "カードを使うか、使わずに1枚引きます。引くとMPと¥も少し増えます。使ったカードは手札から減ります。",
+    "番のはじめに1枚引き、MPと¥が1ずつ増えます。それからカードを使うか、祈るかを選びます。",
   ],
+  ["祈る", "もう1枚引き、MPと¥が2ずつ増えます。手札が9枚のときは、いちばん古い1枚と取り替えます。"],
   ["攻撃されたら", "防具で防ぐか、そのまま受けるかを選びます。"],
   [
     "重ねる",
@@ -15,9 +16,9 @@ const RULES: Array<[string, string]> = [
   ],
   [
     "属性",
-    "火は木に、木は土に、土は水に、水は火に強く、光と闇は互いに強く当たります。同じ属性か、強い属性の防具なら、少し多く防げます。",
+    "火は木に、木は土に、土は水に、水は火に強く、光と闇は互いに強く当たります。相手の属性は、名前の横の印で分かります。",
   ],
-  ["両替", "メニューから、MPと¥を同じ数だけ入れ替えられます。それで自分の番は終わります。"],
+  ["両替", "MPと¥を同じ数だけ入れ替えられます。それで自分の番は終わります。"],
 ];
 
 const STATUSES = [
@@ -41,8 +42,8 @@ export function HowToPlay({
   onClose: () => void;
 }) {
   return (
-    <Dialog label="遊び方" className="w-[min(34rem,calc(100vw-2rem))]" onClose={onClose}>
-      <h2 className="font-serif text-3xl font-medium">遊び方</h2>
+    <Dialog label="遊び方" className="w-[min(38rem,calc(100vw-2rem))]" onClose={onClose}>
+      <h2 className="font-serif text-4xl font-medium">遊び方</h2>
       {remainingSec !== null ? (
         <p className="mt-2 text-sm text-blood">
           持ち時間は進んでいます。あと<span className="numerals px-0.5">{remainingSec}</span>秒
@@ -50,8 +51,8 @@ export function HowToPlay({
       ) : null}
       <dl className="mt-5 text-[15px] leading-relaxed">
         {RULES.map(([term, text]) => (
-          <div key={term} className="border-t border-rule py-3 sm:grid sm:grid-cols-[7rem_1fr]">
-            <dt className="font-serif font-semibold">{term}</dt>
+          <div key={term} className="border-t border-rule py-3 sm:grid sm:grid-cols-[8rem_1fr]">
+            <dt className="font-serif text-lg leading-relaxed font-semibold">{term}</dt>
             <dd className="text-ink-soft">{text}</dd>
           </div>
         ))}

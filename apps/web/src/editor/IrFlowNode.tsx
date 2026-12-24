@@ -114,7 +114,7 @@ export function IrFlowNodeComponent({ data, selected }: NodeProps<IrFlowNode>) {
 
   return (
     <div
-      className={`max-w-60 min-w-44 rounded-lg border bg-white text-ink ${
+      className={`max-w-60 min-w-44 rounded-lg border bg-field text-ink ${
         selected ? "border-clay ring-2 ring-clay" : "border-ink/35"
       }`}
     >
