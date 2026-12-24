@@ -1,115 +1,41 @@
 import type { StandardCardSource } from "../../catalog";
-import { VFX_TEMPLATES } from "../../vfx";
-import { inCategory, selfGraph } from "./graphs";
+import { shelf } from "./recipes";
+
+/** いざというときのためのカード。引きやすさを、強さとは別に決める */
+const COMMON = { drawWeight: 100 };
+const SCARCE = { drawWeight: 50 };
 
 /** 標準カード: 雑貨。1 回使うと無くなる。 */
-export const ITEMS: readonly StandardCardSource[] = inCategory("item", [
-  {
-    id: "card_moon_herb",
-    name: "朝露の聖瓶",
-    description: "自分のHPが5回復する。",
-    element: "water",
-    effectGraph: selfGraph({
-      id: "heal",
-      type: "action.heal",
-      params: { amount: 5, kind: "flat" },
-    }),
-    vfxPreset: VFX_TEMPLATES.heal,
-  },
-  {
-    id: "card_potion",
-    name: "生命の聖水瓶",
-    description: "自分のHPが10回復する。",
-    element: "none",
-    effectGraph: selfGraph({
-      id: "heal",
-      type: "action.heal",
-      params: { amount: 10, kind: "flat" },
-    }),
-    vfxPreset: VFX_TEMPLATES.heal,
-  },
-  {
-    id: "card_ether",
-    name: "薫香の霊花",
-    description: "自分のMPが10増える。",
-    element: "water",
-    effectGraph: selfGraph({
-      id: "mp",
-      type: "action.resource",
-      params: { resource: "mp", amount: 10 },
-    }),
-    vfxPreset: VFX_TEMPLATES.water,
-  },
-  {
-    id: "card_gold_bag",
-    name: "黄金の法螺貝",
-    description: "自分の¥が12増える。",
-    element: "earth",
-    effectGraph: selfGraph({
-      id: "gold",
-      type: "action.resource",
-      params: { resource: "gold", amount: 12 },
-    }),
-    vfxPreset: VFX_TEMPLATES.earth,
-  },
-  {
-    id: "card_scout_scroll",
-    name: "占いの札",
-    description: "カードを2枚授かる。",
-    element: "none",
-    effectGraph: selfGraph({ id: "draw", type: "action.draw", params: { count: 2 } }),
-    vfxPreset: VFX_TEMPLATES.wood,
-  },
-  {
-    id: "card_panacea",
-    name: "浄化の聖石鹸",
-    description: "自分の病と災いが、すべて治る。",
-    element: "none",
-    drawWeight: 100,
-    effectGraph: selfGraph({
-      id: "cure",
-      type: "status.remove",
-      params: { statusId: "cold", mode: "all_negative" },
-    }),
-    vfxPreset: VFX_TEMPLATES.heal,
-  },
-  {
-    id: "card_taunt_banner",
-    name: "太陽のお守り",
-    description: "自分の番が2回来るまで、攻撃を引き受け、ダメージは半分になる。",
-    element: "light",
-    drawWeight: 50,
-    effectGraph: selfGraph({
-      id: "status",
-      type: "status.apply",
-      params: { statusId: "taunt", turns: 2 },
-    }),
-    vfxPreset: VFX_TEMPLATES.taunt,
-  },
-  {
-    id: "card_stealth_mist",
-    name: "蜃気楼の幻影",
-    description: "次の自分の番まで、ひとりを狙う攻撃を受けない。",
-    element: "dark",
-    drawWeight: 50,
-    effectGraph: selfGraph({
-      id: "status",
-      type: "status.apply",
-      params: { statusId: "stealth", turns: 1 },
-    }),
-    vfxPreset: VFX_TEMPLATES.stealth,
-  },
-  {
-    id: "card_soul_link",
-    name: "契約の組紐",
-    description: "自分の番が2回来るまで、受けるダメージを全員で分ける。",
-    element: "none",
-    drawWeight: 50,
-    effectGraph: selfGraph({
-      id: "status",
-      type: "status.apply",
-      params: { statusId: "split", turns: 2 },
-    }),
-    vfxPreset: VFX_TEMPLATES.split,
-  },
-]);
+export const ITEMS: readonly StandardCardSource[] = shelf("item", {
+  none: [
+    ["potion", "生命の聖水瓶", { heal: 10 }],
+    ["elixir_teardrop", "天恵の聖涙", { heal: 20 }],
+    ["gambit_teardrop", "運命の涙", { chance: 0.5, heal: 16, miss: 6 }],
+    ["panacea", "浄化の聖石鹸", { cure: true }, COMMON],
+    ["night_broom", "夜空の箒", { cure: true, draw: 1 }],
+    ["scout_scroll", "占いの札", { draw: 2 }],
+    ["sealed_urn", "禁忌の壺", { draw: 3 }],
+    ["silver_shell", "銀貨の貝殻", { gold: 8 }],
+    ["soul_link", "契約の組紐", { bless: ["split", 2] }, SCARCE],
+    ["winged_effigy", "身代わりの聖人形", { bless: ["split", 3] }, SCARCE],
+  ],
+  fire: [
+    ["crimson_chalice", "紅玉の聖杯", { heal: 14 }],
+    ["spark_powder", "雷光の聖粉", { heal: 4, mp: 5 }],
+  ],
+  water: [
+    ["moon_herb", "朝露の聖瓶", { heal: 5 }],
+    ["moon_petal", "月光の花弁", { mp: 6 }],
+    ["ether", "薫香の霊花", { mp: 10 }],
+  ],
+  earth: [["gold_bag", "黄金の法螺貝", { gold: 12 }]],
+  light: [
+    ["seraph_feather", "熾天使の羽根", { mp: 14 }],
+    ["taunt_banner", "太陽のお守り", { bless: ["taunt", 2] }, SCARCE],
+  ],
+  dark: [
+    ["astral_censer", "星霧の香炉", { mp: 18 }],
+    ["stealth_mist", "蜃気楼の幻影", { bless: ["stealth", 1] }, SCARCE],
+    ["cursed_mortar", "禁断の石臼", { curse: "hell", recoil: 5 }],
+  ],
+});

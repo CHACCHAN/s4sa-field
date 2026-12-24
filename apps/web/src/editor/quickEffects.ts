@@ -3,7 +3,7 @@ import { VFX_TEMPLATES } from "@s4sa-field/shared";
 import { ELEMENT_META, getStatusMeta } from "../battle/labels";
 import type { EditorCardDraft } from "./types";
 
-/** 効果の配線を見せずに、かんたん編集で増減できる数字。 */
+/** 効果に出てくる数字のうち、カードの説明文にも書かれるもの。 */
 export interface EffectKnob {
   nodeId: string;
   param: string;
@@ -11,29 +11,12 @@ export interface EffectKnob {
   /** 画面に出す値。割合は百分率 */
   value: number;
   unit: string;
-  min: number;
-  max: number;
-  step: number;
 }
 
 type Spec = Omit<EffectKnob, "nodeId" | "value">;
 
-const amount = (param: string, label: string, max: number, unit = ""): Spec => ({
-  param,
-  label,
-  unit,
-  min: 1,
-  max,
-  step: 1,
-});
-const percent = (param: string, label: string): Spec => ({
-  param,
-  label,
-  unit: "%",
-  min: 5,
-  max: 100,
-  step: 5,
-});
+const amount = (param: string, label: string, unit = ""): Spec => ({ param, label, unit });
+const percent = (param: string, label: string): Spec => amount(param, label, "%");
 
 function specsOf(node: EffectNode): Spec[] {
   switch (node.type) {
@@ -42,24 +25,23 @@ function specsOf(node: EffectNode): Spec[] {
         amount(
           "amount",
           node.params.selfDamage ? "自分が受ける反動" : node.params.plus ? "＋攻" : "攻撃",
-          40,
         ),
         percent("hitRate", "当たる確率"),
       ];
     case "action.heal":
-      return [amount("amount", "HPの回復", 40)];
+      return [amount("amount", "HPの回復")];
     case "action.resource":
-      return [amount("amount", node.params.resource === "gold" ? "増えるお金" : "MPの回復", 40)];
+      return [amount("amount", node.params.resource === "gold" ? "増えるお金" : "MPの回復")];
     case "action.draw":
-      return [amount("count", "授かる枚数", 5, "枚")];
+      return [amount("count", "授かる枚数", "枚")];
     case "action.mitigate":
-      return [amount("amount", "守", 40), percent("ratio", "さらに減らす割合")];
+      return [amount("amount", "守"), percent("ratio", "さらに減らす割合")];
     case "action.negate":
       return [percent("chance", "打ち消す確率")];
     case "cond.chance":
       return [percent("probability", "起こる確率")];
     case "status.apply":
-      return [amount("turns", `${getStatusMeta(node.params.statusId).label}の長さ`, 5, "回")];
+      return [amount("turns", `${getStatusMeta(node.params.statusId).label}の長さ`, "回")];
     default:
       return [];
   }
@@ -78,7 +60,7 @@ export function effectKnobs(draft: Pick<EditorCardDraft, "effectGraph">): Effect
 }
 
 /** 説明文の中の数字も一緒に直す。どの数字のことか決められないときは文を変えない。 */
-function syncDescription(
+export function syncDescription(
   description: string,
   knobs: readonly EffectKnob[],
   knob: EffectKnob,
@@ -97,25 +79,6 @@ function syncDescription(
     seen += 1;
     return seen === order ? String(next) : found;
   });
-}
-
-export function turnKnob(draft: EditorCardDraft, knob: EffectKnob, value: number): EditorCardDraft {
-  const next = Math.max(knob.min, Math.min(knob.max, value));
-  return {
-    ...draft,
-    description: syncDescription(draft.description, effectKnobs(draft), knob, next),
-    effectGraph: {
-      ...draft.effectGraph,
-      nodes: draft.effectGraph.nodes.map((node) =>
-        node.id === knob.nodeId
-          ? ({
-              ...node,
-              params: { ...node.params, [knob.param]: knob.unit === "%" ? next / 100 : next },
-            } as EffectNode)
-          : node,
-      ),
-    },
-  };
 }
 
 /** カードの属性を変え、ダメージ・説明文・標準の演出も同じ属性にそろえる。 */

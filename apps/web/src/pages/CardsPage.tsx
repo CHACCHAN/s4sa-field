@@ -28,7 +28,9 @@ const CATEGORY_FILTERS: readonly CategoryFilter[] = [
   "trade",
 ];
 
-const CARD_GRID = "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-5";
+/** 画面の外の段は描かず、300枚近く並べても軽く送れるようにする */
+const CARD_GRID =
+  "grid grid-cols-4 gap-2 *:[contain-intrinsic-size:auto_10rem] *:[content-visibility:auto] sm:grid-cols-6 sm:gap-3 lg:grid-cols-8";
 
 const NEW_CARD_DAYS = 7;
 
@@ -79,7 +81,7 @@ export function CardsPage() {
     <>
       <Hero
         title="図鑑"
-        lead={`山札に入るカードは${cards.length}枚。工房でつくったカードも、ここに加わります。`}
+        lead={`${cards.length}枚`}
         art={
           <div className="relative -mb-6 aspect-[4/5] w-full">
             {[...cards]
@@ -144,12 +146,14 @@ export function CardsPage() {
       {shown.length > 0 ? (
         <div className={CARD_GRID}>
           {shown.map((card) => (
-            <GameCard
-              key={card.id}
-              card={card}
-              badge={isNew(card) ? "新着" : undefined}
-              onClick={() => setOpened(card)}
-            />
+            <div key={card.id} className="relative py-1.5">
+              <HandCard card={card} onClick={() => setOpened(card)} />
+              {isNew(card) ? (
+                <span className="pointer-events-none absolute top-3 right-1.5 bg-ink px-1.5 py-0.5 text-[11px] text-paper">
+                  新着
+                </span>
+              ) : null}
+            </div>
           ))}
         </div>
       ) : (

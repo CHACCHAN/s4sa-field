@@ -4,6 +4,7 @@ import {
   canCombineGuards,
   canCombineWeapons,
   canGuardWith,
+  canUseOnTurn,
   chooseBlocks,
   type IncomingAttack,
   type MaskedMatchView,
@@ -29,11 +30,13 @@ export type HandScene =
 export interface Usability {
   /** main はいま使う札、spare は捨てることだけできる札 */
   use: "main" | "spare" | null;
-  /** 使えない理由。いまは出番のない札には付けない */
+  /** 使えない理由のひとこと。いまは出番のない札には付けない */
   reason?: string;
+  /** 使えない札を押したときに読める、理由の文 */
+  why?: string;
 }
 
-const NONE: Usability = { use: null };
+const cannot = (why: string, reason?: string): Usability => ({ use: null, reason, why });
 
 /** その場面で、手札のカードを押せるか。 */
 export function usabilityOf(
@@ -43,14 +46,21 @@ export function usabilityOf(
 ): Usability {
   const { card } = slot;
   if (scene.phase === "defense") {
-    if (!canGuardWith(card, scene.attack)) return NONE;
-    return card.costMp > scene.mp ? { use: null, reason: "MP不足" } : { use: "main" };
+    if (!canGuardWith(card, scene.attack)) {
+      return cannot(card.guardStyle ? "この攻撃は防げません。" : "自分の番に使うカードです。");
+    }
+    return card.costMp > scene.mp ? cannot("MPが足りません。", "MP不足") : { use: "main" };
   }
   // 「売る」を選んでいる間は、どのカードも売り物になる
-  if (picks[0]?.card.trade === "sell") return slot.kept ? NONE : { use: "main" };
+  if (picks[0]?.card.trade === "sell") {
+    return slot.kept ? cannot("一度起こした奇跡は売れません。") : { use: "main" };
+  }
   if (card.category === "armor") return { use: "spare" };
-  if (card.costMp > scene.mp) return { use: null, reason: "MP不足" };
-  if (!scene.targets[slot.index]?.length) return { use: null, reason: "狙えない" };
+  if (!canUseOnTurn(card)) return cannot("攻撃されたときに使うカードです。");
+  if (card.costMp > scene.mp) return cannot("MPが足りません。", "MP不足");
+  if (!scene.targets[slot.index]?.length) {
+    return cannot("いまは狙える相手がいません。", "狙えない");
+  }
   return { use: "main" };
 }
 
@@ -81,6 +91,7 @@ export function togglePick(
 /**
  * 攻撃されたときに、はじめから選んでおく防具。
  * いちばん無駄なく防げる組を選び、守では間に合わないときだけ特別な防具をすすめる。
+ * 攻めにも使える武器は、防具だけで防ぎきれるなら取っておく。
  */
 export function suggestGuards(
   slots: readonly HandPick[],
@@ -88,12 +99,16 @@ export function suggestGuards(
   onlyOne: boolean,
 ): HandPick[] {
   const guards = slots.filter(({ card }) => card.costMp === 0 && canGuardWith(card, attack));
-  const blocks = chooseBlocks(
-    guards.filter(({ card }) => card.guardStyle === "block"),
-    attack.baseDamage,
-    onlyOne ? 1 : guards.length,
-  );
-  const total = blocks.reduce((sum, { card }) => sum + card.guard, 0);
+  const limit = onlyOne ? 1 : guards.length;
+  const blockers = guards.filter(({ card }) => card.guardStyle === "block");
+  const armors = blockers.filter(({ card }) => !card.isAttack);
+  const totalOf = (picks: readonly HandPick[]) =>
+    picks.reduce((sum, { card }) => sum + card.guard, 0);
+  let blocks = chooseBlocks(armors, attack.baseDamage, limit);
+  if (totalOf(blocks) < attack.baseDamage) {
+    blocks = chooseBlocks(blockers, attack.baseDamage, limit);
+  }
+  const total = totalOf(blocks);
   const saves = attack.element !== "dark" || total >= attack.baseDamage;
   if (blocks.length > 0 && saves) return blocks;
   const special = guards.find(({ card }) => card.guardStyle !== "block");
@@ -113,6 +128,16 @@ export function damageAfter(cards: readonly CardDefinition[], damage: number): n
     }
   }
   return Math.max(0, Math.round(rest * ratio));
+}
+
+/** 選んだ守のカードがすること。何枚か重ねるときは、合わせていくつ減らせるかを伝える。 */
+export function describeGuards(cards: readonly CardDefinition[]): string {
+  const [first] = cards;
+  if (!first || cards.length === 1) return first?.description ?? "";
+  // どんな攻撃より大きな数から引いて、減る分だけを取り出す
+  const huge = 100_000;
+  const rest = damageAfter(cards, huge);
+  return rest === null ? first.description : `合わせてダメージを${huge - rest}減らす。`;
 }
 
 /** 重ねて出されたカードの出来事を、最初の 1 枚から順に取り出す */

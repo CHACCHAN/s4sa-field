@@ -155,6 +155,9 @@ export const CATEGORY_RATE: Record<Exclude<CardCategory, "status">, number> = {
   trade: 8,
 };
 
+/** 奇跡を授かるとき、それが例外枠である確率 */
+export const EXCEPTION_RATE = 0.04;
+
 /** 終末に、カードの代わりに悪魔が現れる確率 */
 export const DOOM_DEMON_RATE = 0.25;
 
@@ -187,13 +190,23 @@ function pickCard(state: MatchState, registry: EffectRegistry): CardDefinition |
     kinds.map(({ rate }) => rate),
   );
   state.prngState = kind.prngState;
-  const pool = kinds[kind.value]?.pool ?? [];
+  const pool = narrowByTier(state, kinds[kind.value]?.pool ?? []);
   const pick = nextWeightedIndex(
     state,
     pool.map((card) => card.drawWeight),
   );
   state.prngState = pick.prngState;
   return pool[pick.value];
+}
+
+/**
+ * 例外枠が混ざる種類では、先に例外枠かどうかを決める。
+ * カードの枚数が増えても、例外枠の出やすさは変わらない。
+ */
+function narrowByTier(state: MatchState, pool: CardDefinition[]): CardDefinition[] {
+  const rare = pool.filter((card) => card.tier === "exception");
+  if (rare.length === 0 || rare.length === pool.length) return pool;
+  return rollChance(state, EXCEPTION_RATE) ? rare : pool.filter((card) => !rare.includes(card));
 }
 
 /** 夢の中では、同じ使い方の別のカードに見えることがある */

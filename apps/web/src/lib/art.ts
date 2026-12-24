@@ -34,6 +34,18 @@ export function cardArt(card: Pick<CardDefinition, "id" | "imageUrl">): Art | un
   return card.imageUrl ? { src: card.imageUrl } : artAt(`cards/${cardArtSlug(card.id)}`);
 }
 
+/** 加護には自分の絵が無いので、その加護を授ける札の絵を使う */
+const BLESSING_ART: Record<string, string> = {
+  taunt: "cards/taunt-banner",
+  stealth: "cards/stealth-mist",
+  split: "cards/soul-link",
+};
+
+/** 病・災い・加護の絵 */
+export function statusArt(statusId: string): Art | undefined {
+  return artAt(BLESSING_ART[statusId] ?? `statuses/${statusId}`);
+}
+
 export function sceneArt(name: SceneName): Art | undefined {
   return artAt(`scenes/${name}`);
 }

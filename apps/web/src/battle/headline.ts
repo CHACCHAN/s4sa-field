@@ -39,12 +39,19 @@ export function headlineOf(
   players: ReadonlyArray<{ id: string; name: string }>,
   viewerId: string,
 ): string {
-  const text = event.message.replace(/^ターン\s*\d+:\s*/, "").replace(/（[^）]*）$/, "");
+  const sharesName = (name: string) => players.some((p) => p.id === viewerId && p.name === name);
+  const said = event.message.replace(/^ターン\s*\d+:\s*/, "").replace(/（[^）]*）$/, "");
+  // 取引の文だけは、相手の名前も途中に出てくる
+  const partner = event.type.startsWith("trade.") && players.find((p) => p.id === event.targetId);
+  const at = partner && sharesName(partner.name) ? said.lastIndexOf(partner.name) : -1;
+  const text =
+    partner && at > 0
+      ? `${said.slice(0, at)}${partner.id === viewerId ? "あなた" : "相手"}${said.slice(at + partner.name.length)}`
+      : said;
 
   const subject = players.find((p) => p.id === subjectIdOf(event));
   if (!subject || !text.startsWith(subject.name)) return text;
   const isSelf = subject.id === viewerId;
-  const sharesName = players.some((p) => p.id === viewerId && p.name === subject.name);
-  if (!isSelf && !sharesName) return text;
+  if (!isSelf && !sharesName(subject.name)) return text;
   return `${isSelf ? "あなた" : "相手"}${text.slice(subject.name.length)}`;
 }

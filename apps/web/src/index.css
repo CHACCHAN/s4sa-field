@@ -88,6 +88,19 @@
   --scene-dream-dot: #4a3784;
   --scene-gloom: #12101f;
   --scene-gloom-dot: #3a3357;
+  /* 名札の上で動く、病・災い・加護の色。文字の下に敷くので、背景より明るくてよい */
+  --aura-cold: #6fa9c9;
+  --aura-fever: #b8434f;
+  --aura-hell: #b3261e;
+  --aura-heaven: #b39c4d;
+  --aura-fog: #6b7f7c;
+  --aura-flash: #e8cf6a;
+  --aura-dream: #7f63c9;
+  --aura-gloom: #6a5fa0;
+  --aura-taunt: #b8842a;
+  --aura-stealth: #3f5d63;
+  --aura-split: #7ea877;
+
   --scene-doom: #1c0508;
   --scene-doom-dot: #5e151a;
 }
@@ -288,6 +301,67 @@
   }
 }
 
+/* 模様の上でも読めるよう、文字を紙の色で縁取る */
+@utility plate-text {
+  text-shadow:
+    0 0 2px var(--color-paper),
+    0 0 3px var(--color-paper),
+    0 0 5px var(--color-paper);
+}
+
+/* 入口のカードの壁。同じ並びを 2 回つなげてあるので、半分ずらすと元に戻る */
+.card-column {
+  animation: card-column 100s linear infinite;
+}
+
+@keyframes card-column {
+  to {
+    transform: translateY(-50%);
+  }
+}
+
+/* 工房の輪が、長押ししたところから回りながら開く */
+.ring-open {
+  animation: ring-open 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+@keyframes ring-open {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-28deg);
+  }
+}
+
+.sheet-open {
+  animation: sheet-open 0.2s ease-out both;
+}
+
+@keyframes sheet-open {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+}
+
+/* 減っていく持ち時間 */
+.time-line {
+  background: var(--color-gold);
+  animation: time-line var(--total) linear var(--elapsed) both;
+}
+
+@keyframes time-line {
+  60% {
+    background: var(--color-gold);
+  }
+  70% {
+    background: var(--color-blood);
+  }
+  to {
+    background: var(--color-blood);
+    transform: scaleX(0);
+  }
+}
+
 /* 灯りがゆっくり揺れる */
 .candle {
   animation: candle 6s ease-in-out infinite;
@@ -365,6 +439,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .chart-drift,
+  .card-column,
+  .ring-open,
+  .sheet-open,
   .candle,
   .card-reveal,
   .hud-hit-a,

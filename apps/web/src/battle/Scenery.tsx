@@ -7,7 +7,7 @@ const CHANGE_MS = 520;
 const FRAME_MS = 70;
 
 /** 点を打つ順番を決める 8×8 の升目 */
-const ORDER = Array.from({ length: 64 }, (_, i) => {
+export const DOT_ORDER = Array.from({ length: 64 }, (_, i) => {
   const [x, y] = [i % 8, i >> 3];
   let order = 0;
   for (let bit = 0; bit < 3; bit++) {
@@ -24,7 +24,7 @@ interface Scene {
 }
 
 /** CSS の色を、画素 1 つ分の数にする */
-function packColor(css: string): number {
+export function packColor(css: string): number {
   const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) =>
     Number.parseInt(css.trim().slice(i, i + 2), 16),
   );
@@ -64,7 +64,7 @@ function createPainter(canvas: HTMLCanvasElement) {
       const y = py / height;
       for (let px = 0; px < width; px++) {
         const x = px / height;
-        const order = ORDER[(py & 7) * 8 + (px & 7)] ?? 0;
+        const order = DOT_ORDER[(py & 7) * 8 + (px & 7)] ?? 0;
         // 新しい場面は、まん中から点で染み出す
         const spread = passed * 2 - Math.hypot(x - wide / 2, y - 0.45) / wide;
         const scene = passed >= 1 || spread > order ? current : before;

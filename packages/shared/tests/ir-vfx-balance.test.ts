@@ -213,7 +213,9 @@ describe("強さの目安", () => {
   it("防ぎにくい属性、全員への攻撃、当たる確率を強さに数える", () => {
     const power = (graph: EffectGraphV1) => evaluate(graph).netPower;
     expect(power(graphOf(hit(4, { element: "light" })))).toBeGreaterThan(power(graphOf(hit(4))));
-    expect(power(graphOf(hit(4, { element: "dark" })))).toBe(16);
+    expect(power(graphOf(hit(4, { element: "dark" })))).toBe(14);
+    // 闇は、小さくても通れば倒れるので、1 ダメージでも安くない
+    expect(power(graphOf(hit(1, { element: "dark" })))).toBe(8);
     expect(power(aimedAt(graphOf(hit(10)), "everyone"))).toBe(18);
     expect(power(aimedAt(graphOf(hit(10, { hitRate: 0.5 })), "everyone"))).toBe(9);
   });
@@ -232,7 +234,7 @@ describe("強さの目安", () => {
     expect(evaluate(recoil)).toMatchObject({ positivePower: 10, drawbackDiscount: 5, netPower: 5 });
   });
 
-  it("加護は自分に、災いは相手につけたときだけ強さに数える", () => {
+  it("加護は自分か選んだ人に、災いは相手につけたときだけ強さに数える", () => {
     const status = (statusId: string, target: string) =>
       evaluate(
         aimedAt(graphOf({ id: "st", type: "status.apply", params: { statusId } }), target, "st"),
@@ -240,7 +242,8 @@ describe("強さの目安", () => {
     expect(status("hell", "enemy")).toBe(15);
     expect(status("hell", "me")).toBe(0);
     expect(status("stealth", "me")).toBe(10);
-    expect(status("stealth", "enemy")).toBe(0);
+    expect(status("stealth", "enemy")).toBe(10);
+    expect(status("stealth", "everyone")).toBe(0);
   });
 
   it("HPの8割を超えるダメージは例外枠になる", () => {

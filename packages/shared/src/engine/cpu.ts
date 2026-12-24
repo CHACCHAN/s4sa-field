@@ -222,7 +222,15 @@ function decideAction(
       supportValue(card, actor, target, enemies.length, temper) -
       card.costMp * 0.4;
 
-    if (card.targetScope === "single") {
+    if (card.targetScope === "any") {
+      // 良い効果は、自分か味方にだけ使う
+      for (const id of targetIds) {
+        const friend = playerOf(id);
+        if (!friend || !isAlly(actor, friend)) continue;
+        const value = supportValue(card, friend, undefined, enemies.length, temper);
+        consider(value * (friend === actor ? 1 : 0.8) - card.costMp * 0.4, command(id));
+      }
+    } else if (card.targetScope === "single") {
       for (const id of targetIds) consider(valueFor(playerOf(id)), command(id));
     } else if (card.targetScope === "aoe") {
       const total = targetIds.reduce((sum, id) => sum + valueFor(playerOf(id)), 0);
@@ -309,6 +317,9 @@ function considerTrades(
   }
 }
 
+/** 守りに使うのが惜しい度合い */
+const thrift = (card: CardDefinition) => Number(card.isAttack) + (card.costMp > 0 ? 2 : 0);
+
 function decideDefense(
   state: MatchState,
   actor: PlayerState,
@@ -324,8 +335,19 @@ function decideDefense(
   });
   if (!attack) return answer([]);
 
-  const usable = held.filter(({ card }) => card.costMp <= actor.mp && canGuardWith(card, attack));
-  const guards = usable.filter(({ card }) => card.guardStyle === "block");
+  const usable = held
+    .filter(({ card }) => card.costMp <= actor.mp && canGuardWith(card, attack))
+    // 攻めにも使える札と、MP の要る奇跡は、なるべく取っておく
+    .sort((a, b) => thrift(a.card) - thrift(b.card));
+  const guards = usable.filter(
+    ({ card }, nth) =>
+      card.guardStyle === "block" &&
+      // MP の要るものは 1 枚まで。重ねると払いきれないことがある
+      (card.costMp === 0 ||
+        !usable
+          .slice(0, nth)
+          .some((one) => one.card.guardStyle === "block" && one.card.costMp > 0)),
+  );
   const special = usable.find(({ card }) => card.guardStyle !== "block");
   const blocks = chooseBlocks(
     guards,

@@ -50,9 +50,9 @@ describe("組み合わせ", () => {
   const cards = (...names: string[]) => names.map(cardOf);
 
   test("ふつうの武器は1枚まで、＋攻は何枚でも重ねられる", () => {
-    expect(canCombineWeapons(cards("鉄の剣", "吹き矢", "クロスボウ", "発火のワンド"))).toBe(true);
+    expect(canCombineWeapons(cards("鉄の剣", "吹き矢", "クロスボウ", "火種の杖"))).toBe(true);
     expect(canCombineWeapons(cards("吹き矢", "クロスボウ"))).toBe(true);
-    expect(canCombineWeapons(cards("鉄の剣", "銅のこん棒"))).toBe(false);
+    expect(canCombineWeapons(cards("鉄の剣", "青銅の棍棒"))).toBe(false);
     expect(canCombineWeapons(cards("矢の雨", "吹き矢"))).toBe(false);
     expect(canCombineWeapons(cards("紅蓮の火球", "吹き矢"))).toBe(false);
   });

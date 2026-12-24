@@ -53,6 +53,14 @@ export function canCombineWeapons(cards: readonly CardDefinition[]): boolean {
   return cards.every(isCombinableWeapon) && cards.filter((card) => !card.isPlus).length <= 1;
 }
 
+/** 自分の番に使えるカードか。守りの効果しか持たないカードは、攻撃されたときにだけ使う。 */
+export function canUseOnTurn(card: CardDefinition): boolean {
+  if (card.category === "armor") return false;
+  return card.effectGraph.nodes.some(
+    (node) => node.type === "trigger.on_event" && node.params.event !== "defense.resolve",
+  );
+}
+
 export interface IncomingAttack {
   element: Element;
   unblockable: boolean;

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { OFFICIAL_CARDS } from "@s4sa-field/shared";
-import { changeElement, effectKnobs, turnKnob } from "../src/editor/quickEffects";
+import { type EffectNode, OFFICIAL_CARDS } from "@s4sa-field/shared";
+import { updatePart } from "../src/editor/partOps";
+import { changeElement, type EffectKnob, effectKnobs } from "../src/editor/quickEffects";
 import { cardDefinitionToDraft, createStarterDraft } from "../src/editor/types";
 
 const draftOf = (name: string) => {
@@ -11,10 +12,15 @@ const draftOf = (name: string) => {
 const turn = (draft: ReturnType<typeof draftOf>, label: string, value: number) => {
   const knob = effectKnobs(draft).find((k) => k.label === label);
   if (!knob) throw new Error(label);
-  return turnKnob(draft, knob, value);
+  return setKnob(draft, knob, value);
+};
+const setKnob = (draft: ReturnType<typeof draftOf>, knob: EffectKnob, value: number) => {
+  const node = draft.effectGraph.nodes.find((n) => n.id === knob.nodeId);
+  const params = { ...node?.params, [knob.param]: knob.unit === "%" ? value / 100 : value };
+  return updatePart(draft, { ...node, params } as EffectNode);
 };
 
-describe("かんたん編集", () => {
+describe("部品の数字と説明文", () => {
   test("数字を変えると効果と説明文がそろって変わる", () => {
     const next = turn(draftOf("矢の雨"), "当たる確率", 45);
     expect(next.description).toBe("全員に6ダメージ。45%で当たる。");
@@ -33,14 +39,14 @@ describe("かんたん編集", () => {
     for (const card of OFFICIAL_CARDS) {
       const draft = cardDefinitionToDraft(card);
       for (const knob of effectKnobs(draft)) {
-        const value = knob.value === knob.max ? knob.value - knob.step : knob.value + knob.step;
-        if (turnKnob(draft, knob, value).description === draft.description) {
+        const value = knob.value === 100 ? 95 : knob.value + 1;
+        if (setKnob(draft, knob, value).description === draft.description) {
           stuck.push(`${card.name}: ${knob.label}`);
         }
       }
     }
     // 「次の自分の番まで」と書いたカードだけは、文に直す数字がない
-    expect(stuck).toEqual(["蜃気楼の幻影: 隠密の長さ"]);
+    expect(stuck).toEqual(["熾天使の光輪: 隠密の長さ", "蜃気楼の幻影: 隠密の長さ"]);
   });
 
   test("属性を変えるとダメージと説明文と演出もそろう", () => {

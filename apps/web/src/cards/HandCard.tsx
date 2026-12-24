@@ -40,7 +40,7 @@ export function HandCard({
   const face = (
     <span className="block p-1 pb-1.5 sm:p-1.5 sm:pb-2 short:p-1 short:pb-1">
       <span className="relative block">
-        <CardArt card={card} windowClass={small ? "aspect-square short:aspect-[5/4]" : undefined} />
+        <CardArt card={card} windowClass={small ? "aspect-square" : undefined} />
         <ElementSeal card={card} />
       </span>
       <span
@@ -67,6 +67,7 @@ export function HandCard({
       disabled={disabled}
       aria-pressed={selected}
       aria-label={[card.name, note ?? gist.label, note ? "" : (gist.value ?? "")]
+        .concat(gist.also && !note ? [gist.also.label, gist.also.value ?? ""] : [])
         .filter(Boolean)
         .join(" ")}
       onClick={onClick}

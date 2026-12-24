@@ -21,7 +21,7 @@ import {
   TARGET_SELECT_MODES,
 } from "@s4sa-field/shared";
 import { ELEMENT_META } from "../battle/labels";
-import { Button, INPUT_CLASS, Notice } from "../components/ui";
+import { INPUT_CLASS, Notice } from "../components/ui";
 import {
   COMPARE_OP_LABELS,
   EVENT_LABELS,
@@ -29,7 +29,6 @@ import {
   REFERENCE_OPTIONS,
   targetLabel,
 } from "./nodeLabels";
-import { NODE_CATEGORY_META } from "./types";
 
 const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-1.5`;
 
@@ -47,16 +46,13 @@ export function NodeParamEditor({
   catalogEntry,
   statuses,
   onChange,
-  onDelete,
 }: {
   node: EffectNode;
   catalogEntry?: NodeCatalogEntry;
   statuses?: readonly StatusDefinition[];
   onChange: (updated: EffectNode) => void;
-  onDelete: (nodeId: string) => void;
 }) {
   const statusList = statuses && statuses.length > 0 ? statuses : OFFICIAL_STATUSES;
-  const visual = NODE_CATEGORY_META[catalogEntry?.category ?? "action"];
 
   const updateParams = (patch: Record<string, unknown>) => {
     onChange({
@@ -628,18 +624,10 @@ export function NodeParamEditor({
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 style={{ color: visual.color }}>{catalogEntry?.label ?? node.type}</h3>
-          {catalogEntry?.description ? (
-            <p className="mt-0.5 text-[13px] text-ink-soft">{catalogEntry.description}</p>
-          ) : null}
-        </div>
-        <Button size="sm" variant="danger" onClick={() => onDelete(node.id)}>
-          削除
-        </Button>
-      </div>
+    <div className="space-y-4">
+      {catalogEntry?.description ? (
+        <p className="text-[13px] text-ink-soft">{catalogEntry.description}</p>
+      ) : null}
       {renderParams()}
       <datalist id="effect-references">
         {REFERENCE_OPTIONS.map(([value, label]) => (

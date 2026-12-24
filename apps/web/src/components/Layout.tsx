@@ -32,11 +32,25 @@ function BrandMark() {
 }
 
 export function Layout({ children }: { children: ReactNode }) {
-  const { route, navigate, inMatch, user, authLoading, isGuest, configError, notice, clearNotice } =
-    useApp();
+  const {
+    route,
+    navigate,
+    fullScreen,
+    user,
+    authLoading,
+    isGuest,
+    configError,
+    notice,
+    clearNotice,
+  } = useApp();
+
+  /** 入口は画面いっぱいに見せ、上の帯はその手前に浮かべる */
+  const isHome = route === "/";
 
   const isActive = (item: (typeof NAV_ITEMS)[number]) =>
     route === item.route || Boolean(item.covers?.includes(route));
+
+  const noticeClass = isHome ? "absolute inset-x-3 top-20 z-20 mx-auto max-w-xl" : "mb-4";
 
   const linkProps = (to: AppRoute) => ({
     href: to,
@@ -49,13 +63,23 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col">
-      {inMatch ? null : (
-        <header className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-6 px-3 sm:h-20 sm:px-8">
-          <a {...linkProps("/")}>
-            <BrandMark />
-          </a>
+      {fullScreen ? null : (
+        <header
+          className={`flex h-16 w-full items-center justify-between gap-6 px-3 sm:h-20 sm:px-8 ${isHome ? "absolute inset-x-0 top-0 z-20" : "mx-auto max-w-7xl"}`}
+        >
+          {/* 入口では、同じ名前を大きく出している */}
+          {isHome ? (
+            <img src={markUrl} alt="" className="h-12 w-12 rounded-full bg-ink" />
+          ) : (
+            <a {...linkProps("/")}>
+              <BrandMark />
+            </a>
+          )}
 
-          <nav aria-label="メイン" className="hidden items-center gap-9 md:flex">
+          <nav
+            aria-label="メイン"
+            className={`hidden items-center gap-9 md:flex ${isHome ? "bg-paper/85 px-7 py-1.5" : ""}`}
+          >
             {NAV_ITEMS.map((item) => (
               <a
                 key={item.route}
@@ -73,7 +97,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
           <a
             {...linkProps("/settings")}
-            className="max-w-44 truncate border border-ink/45 px-4 py-2 font-dot transition-colors hover:border-ink"
+            className="max-w-44 truncate border border-ink/45 bg-paper/85 px-4 py-2 font-dot transition-colors hover:border-ink"
           >
             {authLoading
               ? "…"
@@ -87,23 +111,25 @@ export function Layout({ children }: { children: ReactNode }) {
       {/* 対戦の状態を持つページが作り直されないよう、main 自体は対戦中も同じものを使う */}
       <main
         className={
-          inMatch ? "w-full flex-1" : "mx-auto w-full max-w-7xl flex-1 px-3 pb-24 sm:px-8 md:pb-16"
+          fullScreen || isHome
+            ? "w-full flex-1"
+            : "mx-auto w-full max-w-7xl flex-1 px-3 pb-24 sm:px-8 md:pb-16"
         }
       >
-        {configError && !inMatch ? (
-          <Notice tone="error" className="mb-4">
+        {configError && !fullScreen ? (
+          <Notice tone="error" className={noticeClass}>
             {configError}
           </Notice>
         ) : null}
-        {notice && !inMatch ? (
-          <Notice tone={notice.kind} onDismiss={clearNotice} className="mb-4">
+        {notice && !fullScreen ? (
+          <Notice tone={notice.kind} onDismiss={clearNotice} className={noticeClass}>
             {notice.text}
           </Notice>
         ) : null}
         {children}
       </main>
 
-      {inMatch ? null : (
+      {fullScreen ? null : (
         <nav
           aria-label="メイン"
           className="pb-safe fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-rule bg-paper md:hidden"

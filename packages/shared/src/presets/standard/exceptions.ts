@@ -1,31 +1,19 @@
 import type { StandardCardSource } from "../../catalog";
-import { VFX_TEMPLATES } from "../../vfx";
-import { gambleGraph, inCategory } from "./graphs";
+import { shelf } from "./recipes";
 
 /** 標準カード: 例外枠。めったに授からず、めったに決まらない、桁ちがいの奇跡。 */
-export const EXCEPTIONS: readonly StandardCardSource[] = inCategory("miracle", [
-  {
-    id: "card_ascension_bow",
-    name: "熾天使の弓",
-    description: "15%で相手を倒す。外れると光の4ダメージ。",
-    element: "light",
-    effectGraph: gambleGraph(0.15, { defeat: true }, 4, "light"),
-    vfxPreset: VFX_TEMPLATES.exception,
-  },
-  {
-    id: "card_eclipse_nova",
-    name: "日蝕ノヴァ",
-    description: "18%で火の36ダメージ。外れると火の5ダメージ。",
-    element: "fire",
-    effectGraph: gambleGraph(0.18, { damage: 36 }, 5, "fire"),
-    vfxPreset: VFX_TEMPLATES.exception,
-  },
-  {
-    id: "card_divine_verdict",
-    name: "天罰の雷霆",
-    description: "20%で相手を倒す。外れると光の3ダメージ。",
-    element: "light",
-    effectGraph: gambleGraph(0.2, { defeat: true }, 3, "light"),
-    vfxPreset: VFX_TEMPLATES.exception,
-  },
-]);
+export const EXCEPTIONS: readonly StandardCardSource[] = shelf("miracle", {
+  fire: [
+    ["eclipse_nova", "日蝕ノヴァ", { chance: 0.18, hit: 36, miss: 5 }],
+    ["fire_crimson_supernova", "紅蓮の超新星", { chance: 0.15, hit: 40, miss: 6 }],
+  ],
+  light: [
+    ["ascension_bow", "熾天使の弓", { chance: 0.15, defeat: true, miss: 4 }],
+    ["divine_verdict", "天罰の雷霆", { chance: 0.2, defeat: true, miss: 3 }],
+    ["light_solar_wheel", "太陽の戦車輪", { chance: 0.18, hit: 34, miss: 4 }],
+  ],
+  dark: [
+    ["black_hole", "虚無の黒点", { chance: 0.12, defeat: true, miss: 8 }],
+    ["dark_phantom_lantern", "幽炎の角灯", { chance: 0.18, defeat: true, miss: 4 }],
+  ],
+});

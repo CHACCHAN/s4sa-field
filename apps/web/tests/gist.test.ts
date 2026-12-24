@@ -9,8 +9,10 @@ const cardOf = (name: string) => {
   return card;
 };
 const gistOf = (name: string) => {
-  const { label, value } = cardGist(cardOf(name));
-  return value ? `${label} ${value}` : label;
+  const { also, ...gist } = cardGist(cardOf(name));
+  return (also ? [gist, also] : [gist])
+    .map(({ label, value }) => (value ? `${label} ${value}` : label))
+    .join("・");
 };
 
 describe("カードのひとこと表示", () => {
@@ -19,6 +21,9 @@ describe("カードのひとこと表示", () => {
     ["邪神の大剣", "攻 18"],
     ["吹き矢", "＋攻 3"],
     ["矢の雨", "全員 6"],
+    ["剣と盾", "攻 8・守 6"],
+    ["鏡の剣", "攻 6・返"],
+    ["鉄壁の聖砦", "守 9"],
     ["紅蓮の火球", "攻 4"],
     ["日蝕ノヴァ", "攻 36"],
     ["熾天使の弓", "即死 15%"],
@@ -41,8 +46,9 @@ describe("カードのひとこと表示", () => {
 
   test("どの標準カードも、カードの幅に収まる長さになる", () => {
     for (const card of OFFICIAL_CARDS) {
-      const { label, value = "" } = cardGist(card);
-      expect(label.length + value.length).toBeLessThanOrEqual(7);
+      const { label, value = "", also } = cardGist(card);
+      const { label: second = "", value: amount = "" } = also ?? {};
+      expect((label + value + second + amount).length).toBeLessThanOrEqual(7);
     }
   });
 });
@@ -70,6 +76,14 @@ describe("盤面の1行", () => {
     const hit = { type: "damage.applied", message: "ゲストは6ダメージを受けた" } as const;
     expect(of({ ...hit, actorId: "you", targetId: "me" })).toBe("あなたは6ダメージを受けた");
     expect(of({ ...hit, actorId: "me", targetId: "you" })).toBe("相手は6ダメージを受けた");
+    expect(
+      of({
+        type: "trade.sold",
+        actorId: "cpu",
+        targetId: "me",
+        message: "天秤の賢者は「革の頭巾」を¥3でゲストに売りつけた！",
+      }),
+    ).toBe("天秤の賢者は「革の頭巾」を¥3であなたに売りつけた！");
   });
 });
 

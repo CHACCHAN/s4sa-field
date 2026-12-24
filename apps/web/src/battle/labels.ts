@@ -35,6 +35,7 @@ export const CATEGORY_LABELS: Record<CardCategory, string> = {
 
 export const TARGET_LABELS: Record<TargetScope, string> = {
   single: "ひとり",
+  any: "自分かだれか",
   aoe: "敵全員",
   self: "自分",
   none: "なし",

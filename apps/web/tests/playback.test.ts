@@ -12,7 +12,7 @@ import {
   step,
 } from "@s4sa-field/shared";
 import { isReadable, subjectIdOf } from "../src/battle/headline";
-import { applyEventToView, MAX_PLAYBACK_MS, planPlayback } from "../src/battle/playback";
+import { applyEventToView, blowsToAccept, planPlayback } from "../src/battle/playback";
 
 const VIEWER = "p1";
 
@@ -73,9 +73,45 @@ describe("対戦の順送り再生", () => {
   test("長い出来事の列も上限の時間に収まり、速い設定ではさらに短くなる", () => {
     const events = playMatch(3, 4).turns.flatMap((t) => t.events);
     const total = (fast: boolean) =>
-      planPlayback(events, fast).reduce((sum, s) => sum + s.holdMs, 0);
-    expect(total(false)).toBeLessThanOrEqual(MAX_PLAYBACK_MS + events.length);
+      planPlayback(events, fast, 9000).reduce((sum, s) => sum + s.holdMs, 0);
+    expect(total(false)).toBeLessThanOrEqual(9000 + events.length);
     expect(total(true)).toBeLessThan(total(false) / 2 + events.length);
+  });
+
+  test("自分が受けたときだけ止まり、自分で答えた攻撃の続きでは止まらない", () => {
+    const at = (seq: number, type: BattleEvent["type"], extra: Partial<BattleEvent> = {}) => ({
+      seq,
+      type,
+      turn: 1,
+      message: "",
+      actorId: "p2",
+      targetId: VIEWER,
+      ...extra,
+    });
+    const blows = (...events: BattleEvent[]) => blowsToAccept(events, VIEWER);
+    // 災いは、たずねられずに届く。続けて 2 つ付いても、止まるのは 1 回
+    expect(
+      blows(
+        at(1, "action.declared"),
+        at(2, "status.applied", { statusId: "fog" }),
+        at(3, "status.applied", { statusId: "cold" }),
+        at(4, "turn.started"),
+      ),
+    ).toEqual([3]);
+    // 売りつけられて HP で払うときは、払う前に止まる
+    expect(blows(at(1, "trade.sold"), at(2, "damage.applied"))).toEqual([1]);
+    // 防ぐかどうかを答えた攻撃の続き
+    expect(blows(at(1, "defense.resolved"), at(2, "damage.applied"))).toEqual([]);
+    expect(blows(at(1, "action.declared"), at(2, "defense.prompted"))).toEqual([]);
+    // 加護や、ほかの人に起きたこと、自分の反動
+    expect(
+      blows(
+        at(1, "action.declared"),
+        at(2, "status.applied", { statusId: "split" }),
+        at(3, "damage.applied", { targetId: "p3" }),
+        at(4, "damage.applied", { actorId: VIEWER }),
+      ),
+    ).toEqual([]);
   });
 
   test("相手の手札の中身は、状態の写しにも含まれない", () => {

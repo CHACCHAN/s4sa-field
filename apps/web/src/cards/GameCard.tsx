@@ -65,17 +65,24 @@ export function CardGistLine({
   card: CardDefinition;
   className?: string;
 }) {
-  const gist = cardGist(card);
+  const { also, ...gist } = cardGist(card);
   return (
     <span className={`flex items-baseline gap-[0.25em] font-dot whitespace-nowrap ${className}`}>
-      {gist.label}
-      {gist.value ? (
+      {(also ? [gist, also] : [gist]).map(({ label, value }, nth) => (
         <span
-          className={`numerals leading-none ${gist.value.length > 2 ? "text-[1.25em]" : "text-[1.6em]"}`}
+          key={label}
+          className={`flex items-baseline ${also ? "gap-[0.1em]" : "gap-[0.25em]"} ${nth > 0 ? "ml-[0.15em]" : ""}`}
         >
-          {gist.value}
+          {label}
+          {value ? (
+            <span
+              className={`numerals leading-none ${value.length > 2 || also ? "text-[1.3em]" : "text-[1.6em]"}`}
+            >
+              {value}
+            </span>
+          ) : null}
         </span>
-      ) : null}
+      ))}
     </span>
   );
 }
@@ -95,49 +102,23 @@ export function cardFrameClass(
   }`;
 }
 
-/** 効果まで読めるカード。図鑑と工房で使う。対戦中は簡潔な HandCard を使う。幅は親が決める。 */
-export function GameCard({
-  card,
-  badge,
-  onClick,
-}: {
-  card: CardDefinition;
-  /** 絵の右上に重ねる短い印 */
-  badge?: string;
-  onClick?: () => void;
-}) {
-  const face = (
-    <span className="flex h-full flex-col p-2 pb-3">
-      <span className="relative block">
-        <CardArt card={card} width={240} />
-        <ElementSeal card={card} className="h-9 w-9" />
-        {badge ? (
-          <span className="absolute top-2 right-2 bg-gold px-2 py-0.5 font-dot text-sm text-paper">
-            {badge}
-          </span>
-        ) : null}
-      </span>
-      <span className="mt-3 block px-1 text-center font-serif text-lg leading-snug">
-        {card.name}
-      </span>
-      <span className="mt-1.5 line-clamp-5 flex-1 px-1.5 text-[13px] leading-relaxed">
-        {card.description}
-      </span>
-      <span className="mt-3 flex items-baseline justify-between gap-1 border-t border-current/30 px-1.5 pt-2 text-[13px]">
-        <CardGistLine card={card} />
-        <CardCost costMp={card.costMp} />
-      </span>
-    </span>
-  );
-
-  if (!onClick) return <div className={cardFrameClass(card)}>{face}</div>;
+/** 効果まで読める大きなカード。図鑑で 1 枚を開いたときに使う。並べるときは HandCard を使う。 */
+export function GameCard({ card }: { card: CardDefinition }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`${cardFrameClass(card)} transition-[transform,border-color] duration-150 hover:-translate-y-1 hover:border-ink`}
-    >
-      {face}
-    </button>
+    <div className={cardFrameClass(card)}>
+      <span className="flex h-full flex-col p-2 pb-3">
+        <span className="relative block">
+          <CardArt card={card} width={240} />
+          <ElementSeal card={card} className="h-9 w-9" />
+        </span>
+        <span className="mt-3 block px-1 text-center font-serif text-lg leading-snug">
+          {card.name}
+        </span>
+        <span className="mt-3 flex items-baseline justify-between gap-1 border-t border-current/30 px-1.5 pt-2 text-[13px]">
+          <CardGistLine card={card} />
+          <CardCost costMp={card.costMp} />
+        </span>
+      </span>
+    </div>
   );
 }

@@ -160,3 +160,34 @@ export const FIELDS: Record<Mood, Field> = {
     Math.max((0.34 - y) * 1.6 + (noise(x * 4 + t * 0.15, y * 6) - 0.5) * 0.9, 0) +
     noise(x * 70, y * 2.4 - t * 3.2) ** 6 * 1.3,
 };
+
+/** 名札の上で動く、かかっている効果の模様。背景より小さいので、粒を大きくする。 */
+export const AURAS: Record<string, Field> = {
+  cold: drift(9, 0.16, 0.05, disc, (y) => (y - 0.82) * 1.6),
+  fever: (x, y, t) => wave(y * 16 + Math.sin(x * 5 + t * 2) * 1.6 + t * 3) ** 2 * y * 0.75,
+  hell: (x, y, t) => flames(0.8, 0.8)(x * 0.7, y, t, 1),
+  heaven: (x, y, t, wide) => rays(1.3, 0.25, 0.55)(x, y, t, wide),
+  fog: (x, y, t) =>
+    noise(x * 1.4 - t * 0.3, y * 4) * 0.7 + noise(x * 2.6 + t * 0.2, y * 8) * 0.35 - 0.2,
+  flash: (x, y, t, wide) => {
+    // 光の帯が、ときどき札の上を走る
+    const at = ((t * 0.45) % 1.6) * (wide + 1) - 0.5;
+    return Math.max(0, 1 - Math.abs(x + y * 0.5 - at) * 4) * 0.9 + 0.02;
+  },
+  dream: (x, y, t, wide) => rings(0.5, 0.5, 15, 1.4, 0.12)(x, y, t, wide) * 0.9,
+  gloom: (x, y, t) =>
+    Math.max((0.42 - y) * 1.5 + (noise(x * 3 + t * 0.3, y * 4) - 0.5) * 0.9, 0) +
+    noise(x * 22, y * 1.6 - t * 2.4) ** 6 * 1.6,
+  // 挑発は、まわりの狙いを引き寄せる
+  taunt: (x, y, t, wide) => rings(0.5, 0.5, 13, -2.2, 0)(x, y, t, wide) * 0.8,
+  // 隠密は、影が札を横切って隠す
+  stealth: (x, y, t) => (wave(x * 5 - y * 3 - t * 1.3) - 0.45) * 1.1,
+  // 分散は、みんなと結ばれた糸
+  split: (x, y, t) => {
+    for (let strand = 0; strand < 3; strand++) {
+      const at = 0.5 + 0.34 * Math.sin(x * 5 + t * 1.5 + strand * 2.1);
+      if (Math.abs(y - at) < 0.035) return 0.95;
+    }
+    return 0;
+  },
+};

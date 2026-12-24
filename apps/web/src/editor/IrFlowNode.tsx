@@ -1,6 +1,8 @@
 import type { EffectNode } from "@s4sa-field/shared";
 import { Handle, type NodeProps, Position } from "@xyflow/react";
 import { ELEMENT_META, getStatusMeta } from "../battle/labels";
+import { ArtImage } from "../components/ArtImage";
+import { statusArt } from "../lib/art";
 import type { IrFlowNode } from "./flowConverter";
 import {
   COMPARE_OP_LABELS,
@@ -9,6 +11,7 @@ import {
   targetLabel,
   valueLabel,
 } from "./nodeLabels";
+import { iconOfNode } from "./parts";
 import { NODE_CATEGORY_META, PORT_TYPE_META, portLabel } from "./types";
 
 function summarizeNodeParams(node: EffectNode): string {
@@ -81,53 +84,85 @@ function summarizeNodeParams(node: EffectNode): string {
   }
 }
 
-const PORT_ROW = 22;
+const PORT_CLASS =
+  "!flex !h-3.5 !w-3.5 !items-center !justify-center !border-2 !border-paper after:absolute after:-inset-2.5 after:rounded-full after:content-['']";
 
+/** 台に置いた部品 1 つ。印とひとことだけを見せ、中身は押したときに開く。 */
 export function IrFlowNodeComponent({ data, selected }: NodeProps<IrFlowNode>) {
-  const { effectNode, catalogEntry } = data;
+  const { effectNode, catalogEntry, vertical } = data;
   const visual = NODE_CATEGORY_META[catalogEntry?.category ?? "action"];
-  const inputs = catalogEntry?.inputs ?? [];
-  const outputs = catalogEntry?.outputs ?? [];
-  const summary = summarizeNodeParams(effectNode);
+  const Icon = iconOfNode(effectNode);
+  const art =
+    effectNode.type === "status.apply" ? statusArt(effectNode.params.statusId) : undefined;
 
-  const renderPort = (port: (typeof inputs)[number], index: number, side: "in" | "out") => (
-    <div
-      key={port.name}
-      className={`flex items-center px-3 ${side === "out" ? "justify-end" : ""}`}
-      style={{ height: PORT_ROW }}
-    >
-      <Handle
-        type={side === "in" ? "target" : "source"}
-        position={side === "in" ? Position.Left : Position.Right}
-        id={port.name}
-        style={{
-          top: 6 + PORT_ROW * index + PORT_ROW / 2,
-          width: 11,
-          height: 11,
-          background: PORT_TYPE_META[port.type].color,
-          border: "2px solid var(--color-paper)",
-        }}
-      />
-      {portLabel(port.name)}
-    </div>
-  );
+  const renderPorts = (side: "in" | "out") => {
+    const ports = (side === "in" ? catalogEntry?.inputs : catalogEntry?.outputs) ?? [];
+    return ports.map((port, nth) => {
+      const at = `${((nth + 0.5) / ports.length) * 100}%`;
+      return (
+        <Handle
+          key={port.name}
+          id={port.name}
+          type={side === "in" ? "target" : "source"}
+          position={
+            side === "in"
+              ? vertical
+                ? Position.Top
+                : Position.Left
+              : vertical
+                ? Position.Bottom
+                : Position.Right
+          }
+          title={portLabel(port.name)}
+          className={PORT_CLASS}
+          style={{
+            background: PORT_TYPE_META[port.type].color,
+            ...(vertical ? { left: at } : { top: at }),
+          }}
+        >
+          {/* 名前は、分かれ道の行き先と、いま開いている部品にだけ出す */}
+          {port.name === "flow" || !(selected || (side === "out" && ports.length > 1)) ? null : (
+            <span
+              className={`pointer-events-none absolute bg-paper/85 px-1 text-[10px] leading-tight whitespace-nowrap text-ink-soft ${
+                vertical
+                  ? side === "in"
+                    ? "bottom-full mb-0.5"
+                    : "top-full mt-0.5"
+                  : side === "in"
+                    ? "right-full mr-0.5"
+                    : "left-full ml-0.5"
+              }`}
+            >
+              {portLabel(port.name)}
+            </span>
+          )}
+        </Handle>
+      );
+    });
+  };
 
   return (
     <div
-      className={`max-w-60 min-w-44 border bg-field text-ink ${
-        selected ? "border-gold ring-2 ring-gold" : "border-ink/35"
+      className={`flex h-16 w-44 items-center gap-2.5 border bg-field px-2.5 text-ink transition-colors ${
+        selected ? "border-gold outline-2 outline-gold" : "border-ink/40"
       }`}
     >
-      <div className="px-3 pt-2 pb-1.5">
-        <div className="text-[13px]" style={{ color: visual.color }}>
+      {renderPorts("in")}
+      <span
+        className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border"
+        style={{ color: visual.color, borderColor: visual.color }}
+      >
+        {art ? <ArtImage art={art} width={40} /> : <Icon className="h-5 w-5" strokeWidth={1.6} />}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-[11px]" style={{ color: visual.color }}>
           {effectNode.label ?? catalogEntry?.label ?? effectNode.type}
-        </div>
-        {summary ? <div className="truncate font-serif text-[15px]">{summary}</div> : null}
-      </div>
-      <div className="relative grid grid-cols-2 border-t border-rule py-1.5 text-[11px] text-ink-soft">
-        <div>{inputs.map((port, i) => renderPort(port, i, "in"))}</div>
-        <div>{outputs.map((port, i) => renderPort(port, i, "out"))}</div>
-      </div>
+        </span>
+        <span className="block truncate font-serif text-[15px] leading-snug">
+          {summarizeNodeParams(effectNode) || "―"}
+        </span>
+      </span>
+      {renderPorts("out")}
     </div>
   );
 }

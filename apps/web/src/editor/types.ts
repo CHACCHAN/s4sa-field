@@ -86,17 +86,6 @@ export const NODE_CATEGORY_META: Record<NodeCatalogCategory, NodeCategoryVisual>
   vfx: { label: "演出", color: "var(--color-elem-light)" },
 };
 
-export const NODE_CATEGORY_ORDER: readonly NodeCatalogCategory[] = [
-  "trigger",
-  "target",
-  "action",
-  "status",
-  "condition",
-  "logic",
-  "math",
-  "vfx",
-];
-
 export const PORT_TYPE_META: Record<PortType, { label: string; color: string }> = {
   flow: { label: "流れ", color: "var(--color-ink)" },
   number: { label: "数", color: "var(--color-elem-water)" },
@@ -148,25 +137,21 @@ export function createStarterDraft(): EditorCardDraft {
         {
           id: "t1",
           type: "trigger.on_event",
-          position: { x: 40, y: 120 },
           params: { event: "action.declared" },
         },
         {
           id: "sel1",
           type: "target.select",
-          position: { x: 40, y: 260 },
           params: { mode: "selected" },
         },
         {
           id: "dmg1",
           type: "action.deal_damage",
-          position: { x: 340, y: 160 },
           params: { amount: 8, element: "fire", kind: "flat" },
         },
         {
           id: "vfx1",
           type: "vfx.emit",
-          position: { x: 640, y: 160 },
           params: { presetRef: "self" },
         },
       ],

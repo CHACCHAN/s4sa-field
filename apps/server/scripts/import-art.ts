@@ -52,7 +52,10 @@ const ORIGINALS = join(ROOT, "apps/web/art");
 const OUTPUT = join(ROOT, "apps/web/src/assets/art");
 const SOURCE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".avif"]);
 
-/** 届いた画像の名前と、アプリの中での置き場所の名前が違うもの。1 枚を 2 か所で使うこともある */
+/**
+ * 届いた画像の名前と、アプリの中での置き場所の名前が違うもの。1 枚を 2 か所で使うこともある。
+ * 種類が違うだけで名前が同じ絵は、`armor-…` のように種類を付けて書く。
+ */
 const ALIASES: Record<string, string[]> = {
   afterglow: ["doom"],
   "solar-eclipse": ["eclipse-nova"],
@@ -118,6 +121,8 @@ const ALIASES: Record<string, string[]> = {
   "binding-cord": ["soul-link"],
   "light-seraph-bow": ["ascension-bow"],
   "divine-thunder": ["divine-verdict"],
+  "armor-sanctuary-wall": ["sanctuary-stone"],
+  "miracle-sanctuary-wall": ["miracle-wall"],
 };
 
 const SLOTS = new Map<string, ArtSlot>(
@@ -248,7 +253,9 @@ for (const file of (await readdir(INBOX)).sort()) {
       .toLowerCase()
       .match(/^(?:([a-z]+)_\d+_)?(.+)$/) ?? [];
   const name = delivered.replaceAll("_", "-");
-  const slots = (ALIASES[name] ?? [name]).flatMap((target) => SLOTS.get(target) ?? []);
+  const slots = (ALIASES[`${kind}-${name}`] ?? ALIASES[name] ?? [name]).flatMap(
+    (target) => SLOTS.get(target) ?? [],
+  );
   // 種類の付いた名前なら、まだ使う場面が無くても軽くして控えに置く
   if (slots.length === 0 && kind) slots.push({ path: `waiting/${kind}-${name}`, label: "控え" });
   if (slots.length === 0) {

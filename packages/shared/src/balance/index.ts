@@ -93,7 +93,7 @@ const STATUS_WEIGHT: Record<string, number> = {
 
 const DEFAULT_STATUS_WEIGHT = 3;
 
-/** 属性ごとの攻撃の値打ち。光は守で防げず、闇は通れば相手が倒れる */
+/** 属性ごとの、1 ダメージの値打ち。光は守で防げない */
 const ATTACK_WEIGHT: Record<Element, number> = {
   none: 1,
   fire: 1.2,
@@ -101,8 +101,14 @@ const ATTACK_WEIGHT: Record<Element, number> = {
   wood: 1.2,
   earth: 1.2,
   light: 1.7,
-  dark: 4,
+  dark: 2,
 };
+
+/** 闇は、わずかでも通れば相手が倒れる。大きさによらない値打ち */
+const DARK_THREAT = 6;
+
+/** 決まった属性の攻撃しか防げない札の、値打ちの割合 */
+const FILTERED_GUARD_RATE = 0.5;
 
 /** 属性ごとの守の値打ち。防げる攻撃が多いほど高い */
 const GUARD_WEIGHT: Record<Element, number> = {
@@ -285,10 +291,9 @@ export function evaluateCardBalance(
           break;
         }
 
-        const scopeMult =
-          getScopeMultiplier(targetMode) *
-          (node.params.hitRate ?? 1) *
-          ATTACK_WEIGHT[node.params.element];
+        const reachMult = getScopeMultiplier(targetMode) * (node.params.hitRate ?? 1);
+        const scopeMult = reachMult * ATTACK_WEIGHT[node.params.element];
+        if (node.params.element === "dark") positivePower += DARK_THREAT * reachMult * prob;
         if (node.params.kind === "percent") {
           if (node.params.amount > config.standardHpRatioCap) {
             exceedsHpCap = true;
@@ -400,14 +405,16 @@ export function evaluateCardBalance(
 
       case "action.reflect": {
         actionProcRates.push(prob);
-        positivePower += (node.params.to === "random" ? 11 : 13) * prob;
+        const filterMult = node.params.elements?.length ? FILTERED_GUARD_RATE : 1;
+        positivePower += (node.params.to === "random" ? 11 : 13) * filterMult * prob;
         break;
       }
 
       case "action.negate": {
         actionProcRates.push(prob);
         const chance = node.params.chance ?? 1;
-        positivePower += chance * 12 * prob;
+        const filterMult = node.params.elements?.length ? FILTERED_GUARD_RATE : 1;
+        positivePower += chance * 12 * filterMult * prob;
         break;
       }
 
@@ -432,8 +439,11 @@ export function evaluateCardBalance(
         const weight = STATUS_WEIGHT[statusId] ?? DEFAULT_STATUS_WEIGHT;
         const isBlessed = isBlessing(statusId);
         const value = weight * (isBlessed ? (node.params.turns ?? DEFAULT_BLESSING_TURNS) : 1);
-        // 災いを自分に、加護を相手につけるのは、損になる
-        if ((targetMode === "self") !== isBlessed) rawDrawbackDiscount += value * 0.5 * prob;
+        // 災いを自分に、加護を敵みんなにつけるのは、損になる
+        const isGood = isBlessed
+          ? targetMode === "self" || targetMode === "selected"
+          : targetMode !== "self";
+        if (!isGood) rawDrawbackDiscount += value * 0.5 * prob;
         else positivePower += value * getScopeMultiplier(targetMode) * prob;
         break;
       }

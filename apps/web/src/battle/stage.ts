@@ -7,7 +7,7 @@ import {
   type MaskedMatchView,
   OFFICIAL_REGISTRY,
 } from "@s4sa-field/shared";
-import { damageAfter, stackEventsFrom } from "./hand";
+import { damageAfter, describeGuards, stackEventsFrom } from "./hand";
 import { headlineOf, isReadable } from "./headline";
 import { ELEMENT_META } from "./labels";
 import { type Mood, moodOfCards } from "./mood";
@@ -27,6 +27,8 @@ export interface Stage {
   /** 防いだ結果の見込み */
   outcome?: { text: string; safe: boolean };
   detail?: string;
+  /** 使う防具の効き目や、いまは使えない理由。本文とは分けて添える */
+  aside?: { title?: string; text: string };
   /** だれの一手か。相手のある一手では、だれへかも示す */
   route?: { from: string; to?: string };
 }
@@ -44,6 +46,8 @@ export interface StagePicks {
   canAddMore: boolean;
   /** 使える札が 1 枚でもあるか */
   anyUsable: boolean;
+  /** 使えないけれど、読むために押した札 */
+  peek?: { card: CardDefinition; why?: string };
 }
 
 /** その攻撃を、何で防げるか */
@@ -189,10 +193,22 @@ function arrangeStage(
     };
   }
 
+  if (picks.peek) {
+    const { card, why } = picks.peek;
+    return {
+      key: `peek-${card.id}`,
+      cards: [card],
+      title: card.name,
+      detail: card.description,
+      aside: why ? { text: why } : undefined,
+    };
+  }
+
   const [lead] = picks.cards;
 
   if (moment === "defense" && view.pendingAttack) {
     const attack = view.pendingAttack;
+    // 最後に選んだ防具の説明を読ませる
     return {
       key: `incoming-${view.version}`,
       cards: cardsOf([attack.sourceCardId, ...attack.extraCardIds]),
@@ -205,6 +221,13 @@ function arrangeStage(
       detail: `${guardHint(attack)}${
         self?.statuses.some((s) => s.statusId === "flash") ? "閃光で、1枚しか使えません。" : ""
       }`,
+      aside:
+        picks.cards.length > 0
+          ? {
+              title: picks.cards.map((card) => card.name).join("＋"),
+              text: describeGuards(picks.cards),
+            }
+          : undefined,
       route: { from: callName(attack.sourcePlayerId), to: "あなた" },
     };
   }
@@ -225,14 +248,20 @@ function arrangeStage(
       // 1 対 1 では狙いが決まっているので、わざわざ示さない
       route:
         picks.choosesTarget && picks.targetId
-          ? { from: `狙い: ${callName(picks.targetId)}（相手を押して変更）` }
+          ? {
+              from: `${lead.targetScope === "any" ? "だれに" : "狙い"}: ${callName(picks.targetId)}（名札を押して変更）`,
+            }
           : undefined,
     };
     if (lead.category === "armor") {
       return {
         ...base,
-        title: "捨てて引き直す",
-        detail: "防具は攻撃されたときに使います。いらなければ捨てて、同じ枚数を授かれます。",
+        title: picks.cards.length > 1 ? `防具を${picks.cards.length}枚捨てる` : lead.name,
+        detail: picks.cards.length > 1 ? "同じ枚数を授かれます。" : lead.description,
+        aside:
+          picks.cards.length > 1
+            ? undefined
+            : { text: "攻撃されたときに使います。いらなければ、捨てて引き直せます。" },
       };
     }
     if (lead.trade === "sell") {

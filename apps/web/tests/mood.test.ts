@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { OFFICIAL_CARDS } from "@s4sa-field/shared";
-import { FIELDS, moodOfCards } from "../src/battle/mood";
+import { OFFICIAL_CARDS, OFFICIAL_STATUSES } from "@s4sa-field/shared";
+import { AURAS, FIELDS, moodOfCards } from "../src/battle/mood";
 
 const cards = (...names: string[]) =>
   names.map((name) => {
@@ -12,7 +12,7 @@ const cards = (...names: string[]) =>
 describe("効果で変わる背景", () => {
   test("札の属性に合わせる。混ざって無属性になったら斬撃にする", () => {
     expect(moodOfCards(cards("紅蓮の刃"))).toBe("fire");
-    expect(moodOfCards(cards("紅蓮の刃", "発火のワンド"))).toBe("fire");
+    expect(moodOfCards(cards("紅蓮の刃", "火種の杖"))).toBe("fire");
     expect(moodOfCards(cards("紅蓮の刃", "蒼氷の弓"))).toBe("strike");
     expect(moodOfCards(cards("鉄の剣"))).toBe("strike");
   });
@@ -31,6 +31,24 @@ describe("効果で変わる背景", () => {
       expect(density.every(Number.isFinite), mood).toBe(true);
       expect(Math.max(...density), mood).toBeGreaterThan(0.3);
       expect(Math.min(...density), mood).toBeLessThan(0.1);
+    }
+  });
+
+  test("どの効果にも、名札の上で動く模様がある", () => {
+    for (const { id } of OFFICIAL_STATUSES) {
+      const field = AURAS[id];
+      if (!field) throw new Error(`${id} の模様がありません`);
+      const points = Array.from({ length: 40 * 40 * 6 }, (_, i) =>
+        field(
+          ((i % 40) / 40) * 2.4,
+          (Math.floor(i / 40) % 40) / 40,
+          Math.floor(i / 1600) * 0.7,
+          2.4,
+        ),
+      );
+      expect(points.every(Number.isFinite), id).toBe(true);
+      expect(Math.max(...points), id).toBeGreaterThan(0.3);
+      expect(Math.min(...points), id).toBeLessThan(0.1);
     }
   });
 });

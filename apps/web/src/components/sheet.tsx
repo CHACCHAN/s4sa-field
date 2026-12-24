@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
-import { useApp } from "../context/AppContext";
 import { sceneArt } from "../lib/art";
-import type { AppRoute } from "../lib/router";
 import { Caduceus, SceneArt } from "./emblems";
 
 const SCENE_CROP = {
@@ -75,45 +73,5 @@ export function Hero({
         <div className="pb-2 sm:pb-8 lg:col-span-1" />
       )}
     </section>
-  );
-}
-
-/** 行き先を並べた格子。罫線を分け合って 1 枚につながる。 */
-export function DoorGrid({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <nav aria-label={label} className="frame grid grid-cols-2 gap-px bg-rule p-px lg:grid-cols-4">
-      {children}
-    </nav>
-  );
-}
-
-/** 行き先 1 つ。面全体を押せて、触れると明るい版に裏返る。 */
-export function DoorTile({
-  to,
-  title,
-  text,
-  children,
-}: {
-  to: AppRoute;
-  title: string;
-  text: string;
-  children: ReactNode;
-}) {
-  const { navigate } = useApp();
-  return (
-    <a
-      href={to}
-      onClick={(event) => {
-        event.preventDefault();
-        navigate(to);
-      }}
-      className="group flex h-56 flex-col overflow-hidden bg-paper pt-4 transition-colors duration-200 hover:bg-ink hover:text-paper sm:h-72 sm:pt-6 lg:h-96"
-    >
-      <span className="px-4 font-serif text-2xl sm:px-6 sm:text-3xl">{title}</span>
-      <span className="mt-1.5 hidden px-6 text-[15px] leading-relaxed text-ink-soft group-hover:text-paper sm:block">
-        {text}
-      </span>
-      <span className="mt-4 flex min-h-0 flex-1 justify-center sm:mt-6">{children}</span>
-    </a>
   );
 }

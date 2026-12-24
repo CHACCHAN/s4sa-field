@@ -1,8 +1,10 @@
 import type { BattleEvent, MaskedMatchView, WsSignal } from "@s4sa-field/shared";
 import { useCallback, useEffect, useState } from "react";
+import { useApp } from "../context/AppContext";
 import { ApiRequestError, api, type MatchActionCommandInput, type MatchResponse } from "../lib/api";
 import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
+import type { Clock } from "./gauges";
 import { usePlayback } from "./usePlayback";
 
 export type MatchMode = "practice" | "online" | "tournament";
@@ -44,6 +46,7 @@ export function useMatch({
   fast: boolean;
   onMatchFinished?: (finalView: MaskedMatchView) => void;
 }) {
+  const { publicConfig } = useApp();
   const [turnDeadlineAt, setTurnDeadlineAt] = useState(initialTurnDeadlineAt);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +55,7 @@ export function useMatch({
     initialView,
     initialEvents,
     fast,
+    timed: mode !== "practice",
     onMatchFinished,
   });
   const { view, playing } = playback;
@@ -109,9 +113,19 @@ export function useMatch({
   const defend = (cardIndexes: readonly number[]) =>
     void send(() => api.submitMatchDefense(matchId, versionRef.current, cardIndexes));
 
+  const totalSec =
+    view.phase === "defense_prompt"
+      ? publicConfig?.game.defenseTimeoutSec
+      : publicConfig?.game.turnTimeoutSec;
+  const endsAt = turnDeadlineAt ? Date.parse(turnDeadlineAt) : Number.NaN;
+  /** いま選んでいる人の持ち時間。無制限の対戦や、見せている途中では無い */
+  const clock: Clock | null =
+    !playing && !isFinished && totalSec && Number.isFinite(endsAt) ? { endsAt, totalSec } : null;
+
   return {
     ...playback,
     isFinished,
+    clock,
     remainingSec: useRemainingSec(view.phase === "finished" ? null : turnDeadlineAt),
     connectionLost: wsEnabled && wsStatus === "reconnecting",
     busy,

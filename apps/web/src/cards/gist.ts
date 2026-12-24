@@ -6,11 +6,15 @@ export interface CardGist {
   label: string;
   /** 目安の数字。無ければひとことだけで伝わるカード */
   value?: string;
+  /** 攻めにも守りにも使うカードの、守るときのひとこと */
+  also?: { label: string; value?: string };
 }
 
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 
 const SPECIAL_GUARDS = { reflect: "はね返す", deflect: "弾く", stop: "無効" } as const;
+/** 攻と並べるときの、ひと文字の形 */
+const SHORT_GUARDS = { reflect: "返", deflect: "弾", stop: "無効" } as const;
 
 type GistCard = Pick<
   CardDefinition,
@@ -42,7 +46,12 @@ export function cardGist(card: GistCard): CardGist {
   if (card.attack > 0) {
     // 当たり外れで大きさが変わる攻撃は、いちばん大きいときの確率も添えられないので最大だけを出す
     const label = card.isPlus ? "＋攻" : card.targetScope === "aoe" ? "全員" : "攻";
-    return { label, value: `${card.attack}` };
+    const also = !card.guardStyle
+      ? undefined
+      : card.guardStyle === "block"
+        ? { label: "守", value: `${card.guard}` }
+        : { label: SHORT_GUARDS[card.guardStyle] };
+    return { label, value: `${card.attack}`, also };
   }
 
   if (card.guardStyle && card.guardStyle !== "block") {

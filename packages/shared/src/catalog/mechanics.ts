@@ -1,9 +1,39 @@
+import { isBlessing } from "../engine/statuses";
 import type { CardMechanics, TargetScope } from "../engine/types";
-import type { EffectGraphV1 } from "../ir";
+import type { EffectGraphV1, EffectNode } from "../ir";
 import type { CardCategory } from "../types";
 
 /** 1 枚に複数の対象ノードがあるとき、どれをカード全体の対象とみなすか（大きいほど優先）。 */
-const SCOPE_PRIORITY: Record<TargetScope, number> = { none: 0, self: 1, single: 2, aoe: 3 };
+const SCOPE_PRIORITY: Record<TargetScope, number> = { none: 0, self: 1, any: 2, single: 2, aoe: 3 };
+
+/** もらって嬉しい効果か */
+function isGift(node: EffectNode | undefined): boolean {
+  switch (node?.type) {
+    case "action.heal":
+    case "action.draw":
+    case "status.remove":
+      return true;
+    case "action.resource":
+      return node.params.amount >= 0;
+    case "status.apply":
+      return isBlessing(node.params.statusId);
+    default:
+      return false;
+  }
+}
+
+/** 選んだ人に届くのが、もらって嬉しい効果だけか。そういうカードは、自分にも使える */
+function givesOnlyGifts({ nodes, edges }: EffectGraphV1): boolean {
+  const chosen = new Set(
+    nodes.flatMap((node) =>
+      node.type === "target.select" && node.params.mode === "selected" ? [node.id] : [],
+    ),
+  );
+  const reached = edges.filter((edge) => chosen.has(edge.from));
+  return (
+    reached.length > 0 && reached.every((edge) => isGift(nodes.find((node) => node.id === edge.to)))
+  );
+}
 
 /**
  * 効果グラフから、カードの使い方（対象・攻撃の大きさ・防ぎ方など）を読み取る。
@@ -85,5 +115,8 @@ export function inferCardMechanics(
     return { ...mechanics, targetScope: "self", isAttack: false, isPlus: false, isDefense: true };
   }
   if (mechanics.targetScope === "none" && mechanics.isAttack) mechanics.targetScope = "single";
+  if (mechanics.targetScope === "single" && !mechanics.isAttack && givesOnlyGifts(effectGraph)) {
+    mechanics.targetScope = "any";
+  }
   return mechanics;
 }

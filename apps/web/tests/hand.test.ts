@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type Element, OFFICIAL_CARDS } from "@s4sa-field/shared";
 import {
   damageAfter,
+  describeGuards,
   type HandPick,
   type HandScene,
   suggestGuards,
@@ -75,10 +76,25 @@ describe("自分の番の選び方", () => {
     if (!sword || !helm || !spark || !sell) throw new Error("手札が足りません");
     expect(usabilityOf(sword, action(hand), []).use).toBe("main");
     expect(usabilityOf(helm, action(hand), []).use).toBe("spare");
-    expect(usabilityOf(spark, action(hand, 2), [])).toEqual({ use: null, reason: "MP不足" });
+    expect(usabilityOf(spark, action(hand, 2), [])).toMatchObject({ use: null, reason: "MP不足" });
     expect(usabilityOf(spark, action(hand, 2), [sell]).use).toBe("main");
     expect(usabilityOf({ ...spark, kept: true }, action(hand), [sell]).use).toBeNull();
   });
+});
+
+test("使えない札も、押せば理由が読める", () => {
+  const [sword, helm, fort] = handOf("鉄の剣", "革の頭巾", "鉄壁の聖砦") as Required<HandPick[]>;
+  if (!sword || !helm || !fort) throw new Error("手札が足りません");
+  const struck: HandScene = {
+    phase: "defense",
+    mp: 10,
+    attack: attackOf("fire", 5),
+    onlyOne: false,
+  };
+  expect(usabilityOf(sword, struck, []).why).toContain("自分の番に");
+  expect(usabilityOf(helm, struck, []).why).toContain("防げません");
+  expect(usabilityOf(fort, action([fort]), []).why).toContain("攻撃されたときに");
+  expect(usabilityOf(fort, { ...struck, attack: attackOf("wood", 5) }, []).use).toBe("main");
 });
 
 describe("防ぎ方のおすすめ", () => {
@@ -91,6 +107,11 @@ describe("防ぎ方のおすすめ", () => {
       "海流のブーツ",
     ]);
     expect(suggest(["革の頭巾", "鉄の鎖帷子"], "none", 8, true)).toEqual(["鉄の鎖帷子"]);
+  });
+
+  test("攻めにも使える武器は、防具だけでは足りないときに足す", () => {
+    expect(suggest(["剣と盾", "鋼の板金鎧"], "none", 6)).toEqual(["鋼の板金鎧"]);
+    expect(suggest(["剣と盾", "革の頭巾"], "none", 9)).toEqual(["剣と盾", "革の頭巾"]);
   });
 
   test("守で助からないときだけ、特別な防具をすすめる", () => {
@@ -114,6 +135,13 @@ describe("防ぎ方のおすすめ", () => {
     expect(damageAfter(cards, 11)).toBe(3);
     expect(damageAfter(cards, 5)).toBe(0);
     expect(damageAfter([], 5)).toBe(5);
+  });
+
+  test("重ねた守は、合わせていくつ減らせるかを伝える", () => {
+    const cards = handOf("革の頭巾", "鋼の板金鎧").map(({ card }) => card);
+    const total = 50 - (damageAfter(cards, 50) ?? 0);
+    expect(describeGuards(cards)).toBe(`合わせてダメージを${total}減らす。`);
+    expect(describeGuards(cards.slice(0, 1))).toBe(cards[0]?.description as string);
   });
 });
 

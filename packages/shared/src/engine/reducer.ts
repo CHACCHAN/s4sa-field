@@ -24,6 +24,7 @@ import {
   canCombineGuards,
   canCombineWeapons,
   canGuardWith,
+  canUseOnTurn,
   combineElements,
   type IncomingAttack,
 } from "./rules";
@@ -105,18 +106,25 @@ function checkWinner(state: MatchState, events: BattleEvent[]): boolean {
   return true;
 }
 
-/** そのカードで狙える相手。1 人を狙うカードは、隠れている人を狙えない。 */
+/**
+ * そのカードを使える相手。1 人を狙うカードは、隠れている人を狙えない。
+ * だれにでも使えるカードでは、自分がいつも先頭に来る。
+ */
 export function getValidTargets(
   state: MatchState,
   actorId: string,
   card: CardDefinition,
 ): string[] {
   const actor = state.players.find((p) => p.id === actorId);
-  if (!actor?.alive) return [];
+  if (!actor?.alive || !canUseOnTurn(card)) return [];
   if (card.targetScope === "self" || card.targetScope === "none") return [actorId];
   const enemies = getEnemyPlayers(state, actor);
   const reachable =
     card.targetScope === "aoe" ? enemies : enemies.filter((p) => !hasStatus(p, "stealth"));
+  if (card.targetScope === "any") {
+    const allies = state.players.filter((p) => p.alive && p.id !== actorId && isAlly(actor, p));
+    return [actor, ...allies, ...reachable].map((p) => p.id);
+  }
   return reachable.map((p) => p.id);
 }
 
@@ -216,8 +224,8 @@ function proceed(state: MatchState, events: BattleEvent[], registry: EffectRegis
       attack.currentDefenseIndex += 1;
       continue;
     }
-    // 防げるカードが 1 枚も無ければ、選ばせずにそのまま当てる
-    if (attack.bypassDefense || !hasUsableGuard(target, attack, registry)) {
+    // 防げるカードが 1 枚も無くても、人には受け止める間を置く。何が来たのかを見てから進める
+    if (attack.bypassDefense || (target.isCpu && !hasUsableGuard(target, attack, registry))) {
       strike(state, events, registry, attack, target, null);
       attack.currentDefenseIndex += 1;
       continue;
@@ -446,8 +454,8 @@ function takeTurn(
     trade(state, events, registry, actor, first, second, command);
     return;
   }
-  if (first.seen.category === "armor") {
-    throw new Error("Armor cards can only be used during defense_prompt");
+  if (!canUseOnTurn(first.seen)) {
+    throw new Error("Guard cards can only be used during defense_prompt");
   }
   if (!canCombineWeapons(picked.map(({ seen }) => seen))) {
     throw new Error("These cards cannot be stacked together");
@@ -539,10 +547,11 @@ function aim(
   wantedId: string | undefined,
 ): string[] {
   const valid = getValidTargets(state, actor.id, card);
-  if (card.targetScope !== "single") return valid;
+  if (card.targetScope !== "single" && card.targetScope !== "any") return valid;
   const wanted = valid.find((id) => id === wantedId) ?? valid[0];
   if (!wanted) throw new Error("No valid target available for this card");
-  if (!hasStatus(actor, "fog")) return [wanted];
+  // 霧で見失うのは敵だけ。自分や味方に使うものは、まちがえない
+  if (card.targetScope === "any" || !hasStatus(actor, "fog")) return [wanted];
 
   const hit = pickRandom(state, valid) ?? wanted;
   if (hit !== wanted) {

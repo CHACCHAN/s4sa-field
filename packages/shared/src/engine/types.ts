@@ -5,7 +5,8 @@ import type { MatchPhase } from "../ws";
 
 export type CpuProfile = "balanced" | "aggressive" | "tactical";
 
-export type TargetScope = "single" | "aoe" | "self" | "none";
+/** 使う相手。`any` は、自分も入れただれか 1 人（回復や加護のように、もらって嬉しいもの） */
+export type TargetScope = "single" | "any" | "aoe" | "self" | "none";
 
 export type TradeKind = "sell" | "buy" | "exchange";
 

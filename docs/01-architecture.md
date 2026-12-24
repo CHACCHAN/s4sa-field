@@ -63,6 +63,16 @@ apps/web/src/
 | `split.ts` | 両替のつまみの計算 |
 | `BattleArena.tsx` ほか | 表示だけ |
 
+工房（`apps/web/src/editor/`）の分担:
+
+| ファイル | 受け持ち |
+|---|---|
+| `partOps.ts` | 部品を足す、消す、写す、直すときの配線と説明文の計算 |
+| `layout.ts` | 流れに沿った並べ方 |
+| `parts.ts` | 輪に並べる部品の一覧 |
+| `EditorCanvas.tsx`、`RadialMenu.tsx` | 台と、長押しで開く輪 |
+| `CardDetails.tsx`、`NodeParamEditor.tsx`、`StrengthPane.tsx`、`VfxPane.tsx`、`TrialPane.tsx`、`CardPicker.tsx`、`AiAssistantPane.tsx` | 引き出しの中身 |
+
 ## 3. 通信
 
 - **知らせは WebSocket、中身は REST。** WebSocket で送るのは「変わった」ことと版の番号だけで、手札や盤面は送らない。

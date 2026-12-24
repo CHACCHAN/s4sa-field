@@ -3,26 +3,31 @@ import { ArrowLeftRight } from "lucide-react";
 import { ArtImage } from "../components/ArtImage";
 import { ElementGlyph } from "../components/emblems";
 import { Dialog } from "../components/ui";
-import { artAt } from "../lib/art";
+import { statusArt } from "../lib/art";
 import { ELEMENT_META } from "./labels";
 
 const RULES: Array<[string, string]> = [
   ["勝ち方", "ほかの人のHPを0にして、最後まで残れば勝ちです。"],
   [
     "自分の番",
-    "手札から1つ使います。使った分だけ、番の終わりに新しいカードを授かります。武器が1枚も無いときは、祈ると1枚授かります。",
+    "カードを押すと、効果が読めます。よければ、まん中のボタンで決めます。使った分だけ、番の終わりに新しいカードを授かります。武器が1枚も無いときは、祈ると1枚授かります。",
   ],
+  ["だれに使うか", "上に並ぶ名札を押して選びます。回復や加護は、自分にも、ほかの人にも使えます。"],
   ["重ねる", "「＋攻」のカードは、武器に何枚でも重ねられます。"],
   [
     "攻撃されたら",
-    "防具の「守」の数だけ、ダメージが減ります。守は何枚でも足せます。いらない防具は、自分の番に捨てて引き直せます。",
+    "防具を押して「防ぐ」か、そのまま「受け入れる」かを決めます。「守」の数だけダメージが減り、守は何枚でも足せます。いらない防具は、自分の番に捨てて引き直せます。",
+  ],
+  [
+    "名札",
+    "帯は残りのHPです。病・災い・加護にかかると、名前の下に絵が並び、札の上でも動きます。絵のまわりの輪は、あとどれだけ続くかです。",
   ],
   ["奇跡", "MPを払って起こします。使っても無くならず、何度でも起こせます。"],
   [
     "取引",
     "「売る」はカードを売りつけ、「買う」は相手の手札を買い、「両替」はHP・MP・¥を分けなおします。売りつけられた人は、¥が足りなければMPとHPで払います。",
   ],
-  ["終末", "長引くと終末が訪れます。授かるのは武器だけになり、悪魔がHPを奪います。"],
+  ["終末", "左上の輪が満ちると、終末が訪れます。授かるのは武器だけになり、悪魔がHPを奪います。"],
 ];
 
 const GUARDS: Array<{ elements: [Element, Element?]; text: string }> = [
@@ -45,9 +50,9 @@ function ElementChip({ element }: { element: Element }) {
   );
 }
 
-/** 状態の絵。まだ無いものは空けておく */
+/** 効果の絵。まだ無いものは空けておく */
 function StatusPicture({ statusId }: { statusId: string }) {
-  const art = artAt(`statuses/${statusId}`);
+  const art = statusArt(statusId);
   return art ? <ArtImage art={art} width={40} /> : null;
 }
 

@@ -1,6 +1,7 @@
 import {
   createInitialMatchState,
   DEFAULT_MATCH_CONFIG,
+  getWaitingPlayer,
   type HandCard,
   type MatchConfig,
   type MatchState,
@@ -37,7 +38,7 @@ export function setUp(setups: Setup[], config: Partial<MatchConfig> = {}, seed =
     registry: OFFICIAL_REGISTRY,
     players: setups.map((setup, i) => {
       const id = String.fromCharCode(97 + i);
-      return { id, name: id.toUpperCase(), teamId: setup.teamId };
+      return { id, name: id.toUpperCase(), teamId: setup.teamId, isCpu: setup.isCpu };
     }),
   });
   for (const [i, setup] of setups.entries()) {
@@ -80,6 +81,17 @@ export function defend(state: MatchState, playerId: string, names: string[] = []
     { type: "defend", playerId, cardIndexes: indexesOf(state, playerId, names) },
     OFFICIAL_REGISTRY,
   );
+}
+
+/** 飛んできた攻撃を、だれも防がずに受け止めたあとの局面 */
+export function acceptAll(state: MatchState): MatchState {
+  let current = state;
+  while (current.phase === "defense_prompt") {
+    const waiting = getWaitingPlayer(current);
+    if (!waiting) break;
+    current = defend(current, waiting.id).nextState;
+  }
+  return current;
 }
 
 function indexesOf(state: MatchState, playerId: string, names: string[]): number[] {
