@@ -106,7 +106,7 @@ describe("practice match & catalog endpoints", () => {
     const start1v1 = await app.request("/api/matches/practice", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: cookieA },
-      body: JSON.stringify({ playerCount: 2, cpuProfile: "balanced", seed: 42 }),
+      body: JSON.stringify({ playerCount: 2, seed: 42 }),
     });
     expect(start1v1.status).toBe(201);
     const m1 = (await start1v1.json()) as MatchResponse;
@@ -141,7 +141,7 @@ describe("practice match & catalog endpoints", () => {
       headers: { "Content-Type": "application/json", Cookie: cookieA },
       body: JSON.stringify({
         playerCount: 4,
-        cpuProfile: "tactical",
+
         seed: 777,
       }),
     });
@@ -163,7 +163,7 @@ describe("practice match & catalog endpoints", () => {
     const startRes = await app.request("/api/matches/practice", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: cookie },
-      body: JSON.stringify({ playerCount: 2, cpuProfile: "aggressive", seed: 101 }),
+      body: JSON.stringify({ playerCount: 2, seed: 101 }),
     });
     expect(startRes.status).toBe(201);
     let currentView: MaskedMatchView = ((await startRes.json()) as MatchResponse).view;
@@ -256,7 +256,7 @@ describe("practice match & catalog endpoints", () => {
       const startRes = await app.request("/api/matches/practice", {
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: cookie },
-        body: JSON.stringify({ playerCount: 2, cpuProfile: "aggressive", seed }),
+        body: JSON.stringify({ playerCount: 2, seed }),
       });
       let view = ((await startRes.json()) as MatchResponse).view;
       for (let stepIdx = 0; stepIdx < 6 && view.phase !== "finished"; stepIdx++) {

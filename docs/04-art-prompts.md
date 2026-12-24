@@ -1,8 +1,8 @@
-# 画像の入れ方と、まだ要る絵
+# 画像の入れ方
 
 カードの絵は、512×512の色刷りで1枚ずつ用意する。属性ごとの地の色、光る輪、うすい格子、中央に主題を1つ、という形でそろえる。
 
-まだ無い画像は線画か古い銅版画で表示されるため、**1枚ずつ足しても画面は崩れない**。
+標準カードと出来事の絵は、すべてそろっている。新しいカードを足したときは、絵が届くまで線画で表示される。
 
 ## 入れ方
 
@@ -19,7 +19,7 @@ bun run art:import
 |---|---|
 | `art-inbox/` | 受け取ったままの画像。Gitには含めない |
 | `apps/web/art/` | 元絵（WebP）。書き出しをやり直すときに使う |
-| `apps/web/src/assets/art/` | 画面に配る絵。カードと出来事は色刷りのAVIF（512と256の2つ）、肖像と情景は点描のWebP |
+| `apps/web/src/assets/art/` | 画面に配る絵。カードと出来事は色刷りのAVIF（512と256の2つ）、情景は点描のWebP |
 | `…/waiting/` | まだ使う場面の無い絵。画面には配られない |
 
 書き出しの設定を変えたときは、元絵からすべて作り直せる。
@@ -36,62 +36,9 @@ bun run art:import --all
 - **地の色は属性に合わせる。** 火＝赤、水＝青、木＝緑、土＝茶、光＝金、闇＝紫、無＝灰か生成り。
 - **文字が入ったら作り直す。** カード名はアプリ側で表示する。
 
-## まだ色刷りの無いカード
-
-「線画」は絵が1枚も無いもの、「銅版画」は古い絵を点描で出しているもの。
-
-| カード | ファイル名 | 属性 | いまの絵 |
-|---|---|---|---|
-| 狩人の短刀 | `hunting-knife.png` | 無 | 線画 |
-| 鉄の剣 | `iron-sword.png` | 無 | 銅版画 |
-| 青銅の戦棍 | `bronze-mace.png` | 無 | 線画 |
-| 騎士の大槍 | `knight-lance.png` | 無 | 線画 |
-| 呪いの戦斧 | `cursed-axe.png` | 無 | 銅版画 |
-| 紅蓮の刃 | `fire-blade.png` | 火 | 銅版画 |
-| 蒼水の槍 | `aqua-lance.png` | 水 | 銅版画 |
-| 翠風の鞭 | `gale-whip.png` | 木 | 銅版画 |
-| 眠りの鎌 | `dream-sickle.png` | 木 | 線画 |
-| 大地の槌 | `terra-hammer.png` | 土 | 銅版画 |
-| 聖光のレイピア | `holy-rapier.png` | 光 | 銅版画 |
-| 黎明のハルバード | `dawn-halberd.png` | 光 | 銅版画 |
-| 闇影の短剣 | `shadow-dagger.png` | 闇 | 銅版画 |
-| 磨き砥石 | `whetstone.png` | 無 | 線画 |
-| 戦の太鼓 | `war-drum.png` | 無 | 線画 |
-| 炎熱の槍 | `blaze-spear.png` | 火 | 銅版画 |
-| 氷結の弓 | `frost-bow.png` | 水 | 銅版画 |
-| 樹精の杖 | `wood-staff.png` | 木 | 銅版画 |
-| 矢の雨 | `arrow-rain.png` | 無 | 線画 |
-| 古びた投石機 | `catapult.png` | 土 | 線画 |
-| 偵察の巻物 | `scout-scroll.png` | 木 | 銅版画 |
-| 挑発の旗印 | `taunt-banner.png` | 土 | 銅版画 |
-| 隠密の煙幕 | `stealth-mist.png` | 闇 | 銅版画 |
-| 生命の共有 | `soul-link.png` | 光 | 銅版画 |
-| 昇天弓 | `ascension-bow.png` | 光 | 銅版画 |
-| 神罰の宣告 | `divine-verdict.png` | 光 | 銅版画 |
-
-## 対戦相手（3:5、推奨1024×1700以上）
-
-顔が上から3分の1あたりに来ると、きれいに収まる。取り込むと点描になるので、線のはっきりした白黒に近い絵が向く。
-
-### 天秤の賢者 — `balanced.png`
-
-```text
-Half-length portrait, facing the viewer. A calm elderly sage in long layered robes holding a small pair of scales at chest height, eyes closed, an astrolabe halo behind the head. Antique alchemical manuscript illustration, fine copperplate engraving linework in dark sepia ink, layered with flat matte gouache washes, visible cream paper grain, restrained palette, one clear focal subject, symmetrical emblem-like composition, faint celestial chart lines and small stars in the background, solemn and mysterious, generous empty space. Colour palette: deep slate blue (#386a8c) and pale foam white on cream paper. No text, no letters, no numbers, no watermark, no border, no frame, no user interface, not photorealistic, not 3D render, not anime. Aspect ratio 3:5.
-```
-
-### 焔の騎士 — `aggressive.png`
-
-```text
-Half-length portrait, facing the viewer. A knight in scorched armour without a helmet, short windswept hair, greatsword over one shoulder, a mantle of flame, fierce direct gaze. Antique alchemical manuscript illustration, fine copperplate engraving linework in dark sepia ink, layered with flat matte gouache washes, visible cream paper grain, restrained palette, one clear focal subject, symmetrical emblem-like composition, faint celestial chart lines and small stars in the background, solemn and mysterious, generous empty space. Colour palette: terracotta red (#b8492b) and soot black on cream paper. No text, no letters, no numbers, no watermark, no border, no frame, no user interface, not photorealistic, not 3D render, not anime. Aspect ratio 3:5.
-```
-
-### 霧の道化 — `tactical.png`
-
-```text
-Half-length portrait, facing the viewer. A slender jester in a diamond-patterned costume, holding a smiling theatre mask in front of the face, body fading into mist from the waist down. Antique alchemical manuscript illustration, fine copperplate engraving linework in dark sepia ink, layered with flat matte gouache washes, visible cream paper grain, restrained palette, one clear focal subject, symmetrical emblem-like composition, faint celestial chart lines and small stars in the background, solemn and mysterious, generous empty space. Colour palette: dusky violet (#5d4a78) and ink black on cream paper. No text, no letters, no numbers, no watermark, no border, no frame, no user interface, not photorealistic, not 3D render, not anime. Aspect ratio 3:5.
-```
-
 ## 場面
+
+取り込むと点描になるので、線のはっきりした白黒に近い絵が向く。
 
 ### 工房（ログイン前の案内） — `workshop.png`
 

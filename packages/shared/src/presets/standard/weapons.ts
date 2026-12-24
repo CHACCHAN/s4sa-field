@@ -6,7 +6,7 @@ import { attackGraph, inCategory } from "./graphs";
 export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   {
     id: "card_hunting_knife",
-    name: "狩人の短刀",
+    name: "ハチェット",
     description: "5ダメージを与える。",
     element: "none",
     effectGraph: attackGraph("none", 5),
@@ -22,7 +22,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_bronze_mace",
-    name: "青銅の戦棍",
+    name: "銅のこん棒",
     description: "11ダメージを与える。",
     element: "none",
     effectGraph: attackGraph("none", 11),
@@ -38,7 +38,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_cursed_axe",
-    name: "呪いの戦斧",
+    name: "邪神の大剣",
     description: "18ダメージを与える。自分も4ダメージを受ける。",
     element: "none",
     effectGraph: attackGraph("none", 18, { recoil: 4 }),
@@ -62,7 +62,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_gale_whip",
-    name: "翠風の鞭",
+    name: "新緑の聖剣",
     description: "木の6ダメージを与え、霧で包む。",
     element: "wood",
     effectGraph: attackGraph("wood", 6, { status: "fog" }),
@@ -70,7 +70,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_dream_sickle",
-    name: "眠りの鎌",
+    name: "夢の木づち",
     description: "木の5ダメージを与え、夢を見せる。",
     element: "wood",
     effectGraph: attackGraph("wood", 5, { status: "dream" }),
@@ -86,7 +86,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_holy_rapier",
-    name: "聖光のレイピア",
+    name: "スタースタッフ",
     description: "光の4ダメージを与える。守では防げない。",
     element: "light",
     effectGraph: attackGraph("light", 4),
@@ -94,7 +94,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_dawn_halberd",
-    name: "黎明のハルバード",
+    name: "聖光の十字戟",
     description: "光の7ダメージを与える。守では防げない。",
     element: "light",
     effectGraph: attackGraph("light", 7),
@@ -110,7 +110,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_whetstone",
-    name: "磨き砥石",
+    name: "吹き矢",
     description: "武器に重ねると、3ダメージ増える。",
     element: "none",
     effectGraph: attackGraph("none", 3, { plus: true }),
@@ -118,7 +118,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_war_drum",
-    name: "戦の太鼓",
+    name: "クロスボウ",
     description: "武器に重ねると、5ダメージ増える。",
     element: "none",
     effectGraph: attackGraph("none", 5, { plus: true }),
@@ -126,7 +126,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_blaze_spear",
-    name: "炎熱の槍",
+    name: "発火のワンド",
     description: "武器に重ねると、火の6ダメージが増える。",
     element: "fire",
     effectGraph: attackGraph("fire", 6, { plus: true }),
@@ -134,7 +134,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_frost_bow",
-    name: "氷結の弓",
+    name: "蒼氷の弓",
     description: "武器に重ねると、水の4ダメージが増える。",
     element: "water",
     effectGraph: attackGraph("water", 4, { plus: true }),
@@ -158,7 +158,7 @@ export const WEAPONS: readonly StandardCardSource[] = inCategory("weapon", [
   },
   {
     id: "card_catapult",
-    name: "古びた投石機",
+    name: "金剛の円盤",
     description: "全員に土の11ダメージ。50%で当たる。",
     element: "earth",
     effectGraph: attackGraph("earth", 11, { everyone: 0.5 }),

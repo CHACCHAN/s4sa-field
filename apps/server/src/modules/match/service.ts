@@ -2,9 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type BattleEvent,
   type CardDefinition,
-  CPU_CHARACTERS,
-  type CpuProfile,
-  cpuLineup,
+  cpuSeats,
   createInitialMatchState,
   createOfficialRegistry,
   decideCpuCommand,
@@ -75,8 +73,8 @@ export type ActionCommandInput =
   | { type: "surrender" };
 
 export interface StartPracticeInput {
-  playerCount?: 2 | 4;
-  cpuProfile?: CpuProfile;
+  /** 自分も入れた人数。上限は GAME_MAX_PLAYERS */
+  playerCount?: number;
   seed?: number;
 }
 
@@ -357,8 +355,7 @@ export class MatchService {
     ownerUser: SessionUser,
     input: StartPracticeInput,
   ): Promise<MatchResponse> {
-    const playerCount = input.playerCount ?? 2;
-    const cpuProfile: CpuProfile = input.cpuProfile ?? "balanced";
+    const playerCount = Math.min(input.playerCount ?? 2, this.deps.env.GAME_MAX_PLAYERS);
     const seed =
       typeof input.seed === "number" && Number.isFinite(input.seed)
         ? Math.floor(input.seed) >>> 0
@@ -374,11 +371,8 @@ export class MatchService {
         name: ownerUser.displayName,
         isCpu: false,
       },
+      ...cpuSeats(playerCount - 1, seed),
     ];
-    for (const [i, profile] of cpuLineup(cpuProfile, playerCount - 1).entries()) {
-      const { name } = CPU_CHARACTERS[profile];
-      players.push({ id: `cpu-${i + 1}`, name, isCpu: true, cpuProfile: profile });
-    }
 
     const initialState = createInitialMatchState({
       matchId,

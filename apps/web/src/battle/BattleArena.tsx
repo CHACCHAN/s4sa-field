@@ -28,6 +28,7 @@ import { isReadable } from "./headline";
 import { ELEMENT_META } from "./labels";
 import { OpponentSeat, SelfPlate } from "./PlayerHud";
 import { ResultScreen } from "./ResultScreen";
+import { Scenery } from "./Scenery";
 import { describeStage, type Moment, type Stage } from "./stage";
 import { type MatchMode, useMatch } from "./useMatch";
 import { readFastSetting, writeFastSetting } from "./usePlayback";
@@ -45,11 +46,6 @@ interface MainAction {
   disabled?: boolean;
   run: () => void;
 }
-
-const SEAT_ROWS: Record<number, string> = {
-  2: "max-w-3xl grid-cols-2",
-  3: "max-w-5xl grid-cols-3",
-};
 
 export function BattleArena({
   mode,
@@ -169,6 +165,8 @@ export function BattleArena({
 
   const log = useMemo(() => events.filter(isReadable), [events]);
   const duel = opponents.length === 1;
+  /** 狭い画面で、相手を横に何人まで並べるか。5 人からは 2 段にする */
+  const seatsPerRow = opponents.length > 4 ? Math.ceil(opponents.length / 2) : opponents.length;
   const canLoseByLeaving = mode !== "practice" && !isFinished && Boolean(self?.alive);
 
   const handleLeave = () => {
@@ -232,9 +230,8 @@ export function BattleArena({
 
   return (
     <div className="relative isolate flex min-h-dvh flex-col overflow-x-clip bg-paper short:h-dvh short:min-h-0 short:flex-row">
-      <TableBackdrop opacityClass="opacity-30" drift>
-        <div className="absolute inset-0 bg-linear-to-t from-paper via-paper/40 to-paper/20" />
-      </TableBackdrop>
+      <Scenery mood={isFinished ? undefined : stage.mood} />
+      <TableBackdrop className="mask-b-from-30% mask-b-to-90% opacity-25" drift />
 
       <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center justify-between px-2 pt-1 sm:px-4 sm:pt-3">
         <span>
@@ -279,28 +276,28 @@ export function BattleArena({
         </div>
       ) : null}
 
-      {/* 盤面。1 対 1 の広い画面では、相手をまん中に据え、札とことばを左右に置く */}
+      {/* 盤面。相手はいちばん上に小さく並べ、起きていることをまん中に大きく見せる */}
       <section
         aria-label="盤面"
-        className={`relative flex flex-1 flex-col px-3 pt-11 sm:px-6 short:w-[46%] short:flex-none short:pt-2 ${
-          duel
-            ? "lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-14 lg:pt-8"
-            : "sm:pt-9 lg:pt-6 squat:pt-4"
-        }`}
+        className="relative flex flex-1 flex-col px-3 pt-11 sm:px-6 sm:pt-12 lg:pt-4 short:w-[46%] short:flex-none short:pt-2"
       >
         <ul
           aria-label="対戦相手"
-          className={`mx-auto grid w-full gap-3 sm:gap-8 ${duel ? "lg:col-start-2 lg:row-start-1 lg:w-auto" : (SEAT_ROWS[opponents.length] ?? "max-w-6xl grid-cols-4")}`}
+          style={{ "--per-row": seatsPerRow, "--seats": opponents.length } as CSSProperties}
+          className="mx-auto flex w-full max-w-[calc(var(--seats)*17rem+4rem)] flex-wrap justify-center gap-1.5 sm:gap-3 lg:flex-nowrap lg:max-w-[min(calc(var(--seats)*17rem+4rem),calc(100%-14rem))] short:flex-wrap short:gap-1.5"
         >
           {opponents.map((opponent) => {
             const canAim = choosesTarget && targets.includes(opponent.id);
             return (
-              <li key={opponent.id} className="min-w-0">
+              <li
+                key={opponent.id}
+                className="w-[calc((100%-(var(--per-row)-1)*0.375rem)/var(--per-row))] min-w-0 sm:w-[calc((100%-(var(--per-row)-1)*0.75rem)/var(--per-row))] lg:w-auto lg:flex-1 short:w-[calc((100%-(var(--per-row)-1)*0.375rem)/var(--per-row))] short:flex-none"
+              >
                 <OpponentSeat
                   player={opponent}
                   fullHp={view.config.defaultHp}
                   purse={Boolean(lead?.card.trade)}
-                  duel={duel}
+                  large={duel}
                   ally={Boolean(self?.teamId && opponent.teamId === self.teamId)}
                   impact={impacts[opponent.id]}
                   active={view.activePlayerId === opponent.id && !isFinished}
@@ -313,7 +310,7 @@ export function BattleArena({
         </ul>
         <StageArea
           stage={stage}
-          duel={duel}
+          crowded={opponents.length > 4}
           spend={moment === "action" || moment === "defense" ? picks.map((pick) => pick.card) : []}
         />
       </section>
@@ -350,7 +347,7 @@ export function BattleArena({
           <ul
             aria-label="手札"
             style={{ "--per-row": slots.length > 10 ? 6 : 5 } as CSSProperties}
-            className="flex flex-wrap justify-center gap-1.5 pt-2 pb-2 lg:col-span-3 lg:flex-nowrap lg:gap-2.5 lg:pt-3 short:col-span-1 short:flex-wrap short:gap-1.5 short:pb-0"
+            className="flex flex-wrap justify-center gap-1.5 pt-2 pb-2 low:pt-1 lg:col-span-3 lg:flex-nowrap lg:gap-2.5 lg:pt-3 short:col-span-1 short:flex-wrap short:gap-1.5 short:pb-0"
           >
             {slots.map(({ key, card, index, kept, use, reason }) => (
               <li
@@ -400,7 +397,7 @@ export function BattleArena({
       {isFinished ? (
         <ResultScreen
           view={view}
-          backLabel={mode === "practice" ? "相手を選び直す" : "戻る"}
+          backLabel={mode === "practice" ? "人数を選び直す" : "戻る"}
           onRestart={onRestart}
           onBack={onBackToSetup}
         />
@@ -412,27 +409,29 @@ export function BattleArena({
 /** 盤面に出たカードと、大きな 1 行。 */
 function StageArea({
   stage,
-  duel,
+  crowded,
   spend,
 }: {
   stage: Stage;
-  duel: boolean;
+  /** 相手が 2 段に並ぶか。縦長の画面で、札をひとまわり小さくする */
+  crowded: boolean;
   /** 払う費用を出すカード */
   spend: readonly CardDefinition[];
 }) {
   const costMp = spend.reduce((sum, card) => sum + card.costMp, 0);
   const picture = stage.picture ? artAt(stage.picture) : undefined;
   const shown = picture ? 1 : stage.cards.length;
-  const itemClass = `card-reveal w-[clamp(5.5rem,13dvh,8rem)] low:w-[3.75rem] low:[&+&]:-ml-10 sm:w-[clamp(6rem,13dvh,11rem)] [&+&]:-ml-[4.5rem] sm:[&+&]:-ml-14 short:w-20 short:[&+&]:-ml-14 ${duel ? "lg:w-[clamp(11rem,29dvh,18rem)] lg:[&+&]:-ml-[9rem]" : ""}`;
+  // 何枚重ねても、札 2 枚分の幅に収める
+  const step = shown > 1 ? Math.min(0.5, 0.95 / (shown - 1)) : 1;
+  const itemClass = "card-reveal w-(--card) [&+&]:-ml-[calc(var(--card)*(1-var(--step)))]";
 
   return (
-    <div
-      className={`flex flex-1 items-center justify-center gap-5 py-3 low:gap-3.5 low:py-2 sm:gap-10 squat:py-2 short:gap-3 short:py-1 ${duel ? "lg:contents" : ""}`}
-    >
+    <div className="flex flex-1 items-center justify-center gap-5 py-3 low:gap-3.5 low:py-1 sm:gap-10 lg:gap-14 short:gap-3 short:py-1">
       {shown > 0 ? (
         <ul
           key={stage.key}
-          className={`flex shrink-0 ${duel ? "lg:col-start-1 lg:row-start-1 lg:justify-self-end" : ""}`}
+          style={{ "--step": step } as CSSProperties}
+          className={`flex shrink-0 low:[--card:4.5rem] ${shown > 1 ? "[--card:6rem]" : "[--card:clamp(5.5rem,17dvh,9rem)]"} ${crowded ? "sm:[--card:8rem]" : "sm:[--card:clamp(9rem,22dvh,15rem)]"} lg:[--card:clamp(8rem,60dvh-15rem,18rem)] short:[--card:4.5rem]`}
         >
           {picture ? (
             <li className={`${itemClass} aspect-square border border-ink`}>
@@ -452,7 +451,7 @@ function StageArea({
         </ul>
       ) : null}
       <div
-        className={`max-w-xs min-w-0 ${shown > 0 ? "" : "text-center"} ${duel ? "lg:col-start-3 lg:row-start-1 lg:max-w-sm lg:text-left" : "sm:max-w-md"}`}
+        className={`max-w-xs min-w-0 sm:max-w-md ${shown > 0 ? "" : "text-center"}`}
         aria-live="polite"
       >
         {stage.route ? (
@@ -466,9 +465,7 @@ function StageArea({
             ) : null}
           </p>
         ) : null}
-        <p
-          className={`font-serif text-2xl leading-snug text-balance low:text-xl sm:text-3xl short:text-lg ${duel ? "lg:text-5xl" : "lg:text-4xl squat:text-3xl"}`}
-        >
+        <p className="font-serif text-2xl leading-snug text-balance low:text-xl sm:text-4xl lg:text-5xl squat:text-4xl short:text-lg">
           {stage.element && stage.element !== "none" ? (
             <ElementGlyph
               element={stage.element}

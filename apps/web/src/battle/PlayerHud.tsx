@@ -1,5 +1,4 @@
 import type { MaskedPlayerView } from "@s4sa-field/shared";
-import { Portrait } from "../components/Portrait";
 import { getStatusMeta } from "./labels";
 
 /** いま起きたばかりの HP の増減 */
@@ -35,6 +34,7 @@ function Vitals({
   fullHp,
   ally = false,
   large = false,
+  terse = false,
 }: {
   player: MaskedPlayerView;
   name: string;
@@ -42,22 +42,24 @@ function Vitals({
   fullHp: number;
   ally?: boolean;
   large?: boolean;
+  /** 狭い画面では、かかっている状態を省く */
+  terse?: boolean;
 }) {
   const pct = Math.max(0, Math.min(100, (player.hp / fullHp) * 100));
   return (
     <span className="block w-full min-w-0 text-left">
       <span
-        className={`flex items-baseline justify-between gap-x-2 ${large ? "" : "max-sm:gap-x-1 short:gap-x-1"}`}
+        className={`flex items-baseline justify-between gap-x-2 ${large ? "" : "max-sm:gap-x-1 short:gap-x-0.5"}`}
       >
         <span
-          className={`flex min-w-0 items-center gap-1.5 font-serif ${large ? "text-lg sm:text-xl" : "text-[13px] sm:text-lg short:text-[13px]"}`}
+          className={`flex min-w-0 items-center gap-1.5 font-serif ${large ? "text-lg sm:text-xl" : "text-[13px] sm:text-lg short:text-[10px]"}`}
         >
-          <span className="truncate">{name}</span>
+          <span className={`truncate ${player.isCpu ? "font-dot" : ""}`}>{name}</span>
           {ally ? <span className="shrink-0 font-sans text-xs text-moss">味方</span> : null}
         </span>
         {player.alive ? (
           <span
-            className={`numerals leading-none ${large ? "text-4xl" : "text-2xl sm:text-3xl short:text-2xl"}`}
+            className={`numerals leading-none ${large ? "text-4xl" : "text-2xl sm:text-3xl short:text-lg"}`}
           >
             <span
               className={`mr-1 font-sans text-xs font-normal text-ink-soft ${large ? "" : "max-sm:sr-only short:sr-only"}`}
@@ -67,7 +69,7 @@ function Vitals({
             {player.hidden ? "？" : player.hp}
           </span>
         ) : (
-          <span className="text-sm text-ink-faint">脱落</span>
+          <span className="text-sm whitespace-nowrap text-ink-faint short:text-xs">脱落</span>
         )}
       </span>
       <span className="dither relative mt-2 block h-2 low:mt-1.5 low:h-1.5 overflow-hidden text-ink/40">
@@ -77,7 +79,9 @@ function Vitals({
         />
       </span>
       {player.statuses.length > 0 ? (
-        <span className="mt-2 flex flex-wrap gap-1 low:mt-1">
+        <span
+          className={`mt-2 flex flex-wrap gap-1 low:mt-1 ${terse ? "max-sm:hidden short:hidden" : ""}`}
+        >
           {player.statuses.map((status) => {
             const meta = getStatusMeta(status.statusId);
             return (
@@ -98,12 +102,12 @@ function Vitals({
   );
 }
 
-/** 向かいに座る相手。大きな肖像と、名前・HP・かかっている状態だけを見せる。 */
+/** 向かいに座る相手。名前・HP・かかっている状態だけを見せる。 */
 export function OpponentSeat({
   player,
   fullHp,
   purse,
-  duel,
+  large,
   impact,
   active,
   aimed,
@@ -114,8 +118,8 @@ export function OpponentSeat({
   fullHp: number;
   /** 取引のときだけ、相手の MP と¥も見せる */
   purse: boolean;
-  /** 1 対 1 か。肖像を大きく見せる */
-  duel: boolean;
+  /** 相手が 1 人だけなら、大きく見せる */
+  large: boolean;
   impact?: HpImpact;
   /** いま動いている人か */
   active: boolean;
@@ -126,44 +130,48 @@ export function OpponentSeat({
   /** 渡すと、狙う相手として選べるようになる */
   onAim?: () => void;
 }) {
-  const ring = aimed ? "outline-gold" : active ? "outline-ink/70" : "outline-transparent";
-  const className = `relative flex w-full flex-col items-center gap-3 ${duel ? "low:flex-row low:gap-4 short:flex-row" : "low:gap-2 short:gap-1.5"} ${
-    player.alive ? "" : "opacity-45 grayscale"
-  }`;
+  const edge = aimed
+    ? "border-gold outline-2 outline-gold"
+    : active
+      ? "border-ink"
+      : onAim
+        ? "border-ink-faint"
+        : "border-rule";
+  const className = `relative block h-full w-full border bg-paper/85 transition-[border-color,outline-color] ${edge} ${
+    large
+      ? "px-4 pt-2 pb-3"
+      : "px-1.5 pt-1 pb-2 low:pb-1.5 sm:px-3 sm:pt-1.5 sm:pb-2.5 short:px-1 short:pt-0.5 short:pb-1.5"
+  } ${hitClass(impact)} ${player.alive ? "" : "opacity-50"}`;
   const content = (
     <>
-      <Portrait
-        name={player.name}
-        cpuProfile={player.cpuProfile}
-        className={`aspect-[3/4] shrink-0 outline-2 outline-offset-4 transition-[outline-color] short:h-16 ${ring} ${hitClass(impact)} ${
-          duel
-            ? `${purse ? "h-[12dvh]" : "h-[clamp(5rem,16dvh,14rem)]"} lg:h-[clamp(14rem,44dvh,28rem)] low:h-16`
-            : `h-[clamp(5rem,15dvh,12rem)] lg:h-[clamp(5rem,18dvh,16rem)] ${purse ? "sm:h-[11dvh] squat:h-[clamp(3.5rem,46dvh-15rem,7rem)] low:h-9" : "sm:h-[13dvh] squat:h-[clamp(4.5rem,46dvh-13.75rem,8rem)] low:h-14"}`
-        }`}
-      />
       <ImpactNumber
         impact={impact}
-        className={`left-1/2 ${duel ? "top-[16%] text-8xl lg:text-9xl short:text-5xl" : "top-[14%] text-6xl short:text-4xl"}`}
+        className={`left-1/2 ${large ? "top-full text-7xl sm:text-8xl short:text-5xl" : "top-0 text-5xl sm:text-6xl short:text-4xl"}`}
       />
-      <span className={`block w-full short:max-w-none ${duel ? "max-w-72" : "max-w-52"}`}>
-        <Vitals player={player} name={player.name} fullHp={fullHp} ally={ally} large={duel} />
-        {purse && player.alive && !player.hidden ? (
-          <span className="mt-1.5 flex justify-end gap-3 text-xs text-ink-soft">
-            <span>
-              MP
-              <span className="numerals ml-1 text-lg leading-none text-elem-water">
-                {player.mp}
-              </span>
-            </span>
-            <span>
-              ¥
-              <span className="numerals ml-0.5 text-lg leading-none text-elem-light">
-                {player.gold}
-              </span>
+      <Vitals
+        player={player}
+        name={player.name}
+        fullHp={fullHp}
+        ally={ally}
+        large={large}
+        terse={purse}
+      />
+      {purse && player.alive && !player.hidden ? (
+        <span className="mt-1.5 flex justify-end gap-x-2 text-xs text-ink-soft low:mt-0.5 sm:gap-x-3 short:mt-0.5 short:justify-between short:gap-x-0">
+          <span>
+            <span className={large ? "" : "max-sm:sr-only short:sr-only"}>MP</span>
+            <span className="numerals ml-1 text-lg leading-none text-elem-water short:ml-0 short:text-base">
+              {player.mp}
             </span>
           </span>
-        ) : null}
-      </span>
+          <span>
+            ¥
+            <span className="numerals ml-0.5 text-lg leading-none text-elem-light short:ml-0 short:text-base">
+              {player.gold}
+            </span>
+          </span>
+        </span>
+      ) : null}
     </>
   );
 
@@ -196,7 +204,10 @@ export function SelfPlate({
 }) {
   return (
     <div data-seat={player.id} className={`relative flex items-start gap-5 ${hitClass(impact)}`}>
-      <ImpactNumber impact={impact} className="-top-10 left-1/3 text-7xl short:text-5xl" />
+      <ImpactNumber
+        impact={impact}
+        className="-top-10 left-1/3 text-7xl short:top-0 short:text-5xl"
+      />
       <Vitals player={player} name="あなた" fullHp={fullHp} large />
       <span className="flex shrink-0 gap-4 text-xs text-ink-soft">
         <span>

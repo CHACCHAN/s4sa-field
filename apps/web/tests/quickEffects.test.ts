@@ -22,7 +22,7 @@ describe("かんたん編集", () => {
   });
 
   test("同じ数字が並んでも、変えたほうだけが動く", () => {
-    let draft = draftOf("呪いの戦斧");
+    let draft = draftOf("邪神の大剣");
     draft = turn(draft, "攻撃", 4);
     draft = turn(draft, "攻撃", 3);
     expect(draft.description).toBe("3ダメージを与える。自分も4ダメージを受ける。");
@@ -40,7 +40,7 @@ describe("かんたん編集", () => {
       }
     }
     // 「次の自分の番まで」と書いたカードだけは、文に直す数字がない
-    expect(stuck).toEqual(["隠密の煙幕: 隠密の長さ"]);
+    expect(stuck).toEqual(["蜃気楼の幻影: 隠密の長さ"]);
   });
 
   test("属性を変えるとダメージと説明文と演出もそろう", () => {

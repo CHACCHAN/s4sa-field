@@ -1,4 +1,4 @@
-import type { CardCategory, CpuProfile, Element } from "@s4sa-field/shared";
+import type { CardCategory, Element } from "@s4sa-field/shared";
 import type { ReactNode } from "react";
 import type { Art } from "../lib/art";
 import { ArtImage } from "./ArtImage";
@@ -212,49 +212,6 @@ export function CelestialChart({
       <circle cx="435" cy="406" r="9" fill="currentColor" stroke="none" />
       <circle cx="300" cy="300" r="38" />
       <path d={SUN_RAYS} />
-    </svg>
-  );
-}
-
-const OPPONENT_SHAPES: Record<CpuProfile, ReactNode> = {
-  balanced: (
-    <path d="M50 12V84M36 88H64M50 22 18 30M50 22 82 14M18 30 7 56H29ZM82 14 71 40H93ZM7 56a11 8 0 0 0 22 0M71 40a11 8 0 0 0 22 0" />
-  ),
-  aggressive: (
-    <path d="M50 8C54 26 78 38 78 62A28 28 0 0 1 22 62C22 48 32 42 34 28 42 34 46 40 46 48 52 38 53 22 50 8ZM50 88C40 84 38 74 44 66 47 72 50 70 51 60 60 68 62 82 50 88Z" />
-  ),
-  tactical: (
-    <>
-      <path d="M18 22Q50 34 82 22V50Q80 78 50 92 20 78 18 50Z" />
-      <path d="M28 46Q36 38 44 46 36 52 28 46ZM56 46Q64 38 72 46 64 52 56 46ZM34 66Q50 78 66 66 50 72 34 66Z" />
-      <path d="M36 54V64M34 59h4" />
-    </>
-  ),
-};
-
-/** 対戦相手の肖像がまだ無いときの図版。 */
-export function OpponentPlate({ profile }: { profile: CpuProfile }) {
-  return (
-    <svg
-      viewBox="0 0 150 200"
-      preserveAspectRatio="xMidYMid slice"
-      fill="none"
-      stroke="currentColor"
-      strokeLinejoin="round"
-      strokeLinecap="round"
-      className="h-full w-full"
-      aria-hidden="true"
-    >
-      <path
-        d={rayPath(75, 100, 72, (i) => [52, i % 3 === 0 ? 150 : i % 3 === 1 ? 62 : 84])}
-        strokeWidth="0.7"
-        opacity="0.6"
-      />
-      <circle cx="75" cy="100" r="48" strokeWidth="1" />
-      <circle cx="75" cy="100" r="45" strokeWidth="0.5" />
-      <g transform="translate(45 70) scale(0.6)" strokeWidth="2.6">
-        {OPPONENT_SHAPES[profile]}
-      </g>
     </svg>
   );
 }

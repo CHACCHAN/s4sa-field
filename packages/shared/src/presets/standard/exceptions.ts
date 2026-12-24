@@ -6,7 +6,7 @@ import { gambleGraph, inCategory } from "./graphs";
 export const EXCEPTIONS: readonly StandardCardSource[] = inCategory("miracle", [
   {
     id: "card_ascension_bow",
-    name: "昇天弓",
+    name: "熾天使の弓",
     description: "15%で相手を倒す。外れると光の4ダメージ。",
     element: "light",
     effectGraph: gambleGraph(0.15, { defeat: true }, 4, "light"),
@@ -22,7 +22,7 @@ export const EXCEPTIONS: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_divine_verdict",
-    name: "神罰の宣告",
+    name: "天罰の雷霆",
     description: "20%で相手を倒す。外れると光の3ダメージ。",
     element: "light",
     effectGraph: gambleGraph(0.2, { defeat: true }, 3, "light"),

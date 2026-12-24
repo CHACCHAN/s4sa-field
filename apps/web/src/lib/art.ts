@@ -1,12 +1,12 @@
-import { type CardDefinition, type CpuProfile, cardArtSlug } from "@s4sa-field/shared";
+import { type CardDefinition, cardArtSlug } from "@s4sa-field/shared";
 
 /*
  * 同梱する絵の置き場所。`bun run art:import` が決まった名前で書き出す。
  * まだ無い絵は undefined を返し、呼び出し側が線画で補う。
- * 必要な画像とプロンプトの一覧は docs/04-art-prompts.md。
+ * 入れ方は docs/04-art-prompts.md。
  */
 const FILES = import.meta.glob<string>(
-  "../assets/art/{cards,events,opponents,scenes,statuses}/*.{avif,webp}",
+  "../assets/art/{cards,events,scenes,statuses}/*.{avif,webp}",
   { eager: true, query: "?url", import: "default" },
 );
 
@@ -32,10 +32,6 @@ export function artAt(path: string): Art | undefined {
 /** つくられたカードは保存された画像、標準カードは同梱の絵を使う。 */
 export function cardArt(card: Pick<CardDefinition, "id" | "imageUrl">): Art | undefined {
   return card.imageUrl ? { src: card.imageUrl } : artAt(`cards/${cardArtSlug(card.id)}`);
-}
-
-export function opponentArt(profile: CpuProfile): Art | undefined {
-  return artAt(`opponents/${profile}`);
 }
 
 export function sceneArt(name: SceneName): Art | undefined {

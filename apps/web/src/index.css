@@ -3,10 +3,10 @@
 /* 横向きのスマホ。対戦画面を左右に分けて 1 画面に収める */
 @custom-variant short (@media (orientation: landscape) and (max-height: 500px));
 
-/* 背の低い縦向きのスマホ。対戦画面で、相手の肖像を小さくして 1 画面に収める */
+/* 背の低い縦向きのスマホ。対戦画面で、札と文字を小さくして 1 画面に収める */
 @custom-variant low (@media (max-width: 640px) and (max-height: 740px));
 
-/* 背の低いノートパソコンの窓。相手が何人もいるとき、絵と文字をひとまわり小さくする */
+/* 背の低いノートパソコンの窓。文字をひとまわり小さくする */
 @custom-variant squat (@media (min-width: 1024px) and (max-height: 780px));
 
 /*
@@ -49,6 +49,49 @@
 }
 
 /* 図面のような枠。細い罫線の四隅だけを、鉤の形に明るく刷る */
+/*
+ * 効果に合わせて変わる、対戦の背景。地の色と、その上に打つ点の色。
+ * どちらの上でも生成りの文字が読める暗さにする。模様は battle/mood.ts で決める。
+ */
+:root {
+  --scene-strike: #1a2322;
+  --scene-strike-dot: #3f4a46;
+  --scene-fire: #2b0a06;
+  --scene-fire-dot: #7a2311;
+  --scene-water: #061a38;
+  --scene-water-dot: #1a4c80;
+  --scene-wood: #0d2410;
+  --scene-wood-dot: #2c5827;
+  --scene-earth: #24170a;
+  --scene-earth-dot: #644216;
+  --scene-light: #352808;
+  --scene-light-dot: #66500f;
+  --scene-dark: #0d0618;
+  --scene-dark-dot: #432770;
+  --scene-heal: #06281f;
+  --scene-heal-dot: #195743;
+  --scene-trade: #2a1f06;
+  --scene-trade-dot: #6b4e12;
+  --scene-cold: #0b2233;
+  --scene-cold-dot: #2c566f;
+  --scene-fever: #2d0d12;
+  --scene-fever-dot: #74262f;
+  --scene-hell: #200406;
+  --scene-hell-dot: #701212;
+  --scene-heaven: #2c2a18;
+  --scene-heaven-dot: #5c562c;
+  --scene-fog: #1a2427;
+  --scene-fog-dot: #43514f;
+  --scene-flash: #35301a;
+  --scene-flash-dot: #645b2e;
+  --scene-dream: #1c1236;
+  --scene-dream-dot: #4a3784;
+  --scene-gloom: #12101f;
+  --scene-gloom-dot: #3a3357;
+  --scene-doom: #1c0508;
+  --scene-doom-dot: #5e151a;
+}
+
 @utility frame {
   position: relative;
 

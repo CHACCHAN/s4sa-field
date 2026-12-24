@@ -1,10 +1,6 @@
 import {
   type BattleEvent,
   type CardDefinition,
-  CPU_CHARACTERS,
-  CPU_PROFILES,
-  type CpuProfile,
-  cpuLineup,
   type MaskedMatchView,
   OFFICIAL_CARDS,
 } from "@s4sa-field/shared";
@@ -13,10 +9,9 @@ import { HowToPlay } from "../battle/HowToPlay";
 import { BattleArena } from "../battle/LazyBattleArena";
 import { HandCard } from "../cards/HandCard";
 import { Caduceus } from "../components/emblems";
-import { Portrait } from "../components/Portrait";
 import { DoorGrid, DoorTile, ScenePlate } from "../components/sheet";
 import { TableBackdrop } from "../components/TableBackdrop";
-import { Button, Notice, Segmented } from "../components/ui";
+import { Button, Notice } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
 import { describeError } from "../lib/errors";
@@ -27,10 +22,11 @@ const SHOWCASE = ["card_healing_rain", "card_spark", "card_eclipse_nova"].flatMa
 );
 
 export function HomePage() {
-  const { isAuthenticated, authBusy, loginAsGuest } = useApp();
+  const { isAuthenticated, authBusy, loginAsGuest, publicConfig } = useApp();
 
-  const [cpuProfile, setCpuProfile] = useState<CpuProfile>("balanced");
-  const [playerCount, setPlayerCount] = useState<2 | 4>(2);
+  /** 相手にするコンピューターの数 */
+  const [cpuCount, setCpuCount] = useState(1);
+  const maxCpus = Math.min(8, publicConfig?.game.maxPlayers ?? 4) - 1;
   const [helpOpen, setHelpOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,14 +42,14 @@ export function HomePage() {
     setError(null);
     try {
       if (!isAuthenticated && !(await loginAsGuest())) return;
-      const res = await api.startPracticeMatch({ playerCount, cpuProfile });
+      const res = await api.startPracticeMatch({ playerCount: cpuCount + 1 });
       setActiveMatch({ sessionKey: Date.now(), view: res.view, events: res.events });
     } catch (err) {
       setError(describeError(err, "対戦を始められませんでした。もう一度お試しください。"));
     } finally {
       setStarting(false);
     }
-  }, [authBusy, cpuProfile, isAuthenticated, loginAsGuest, playerCount, starting]);
+  }, [authBusy, cpuCount, isAuthenticated, loginAsGuest, starting]);
 
   if (activeMatch) {
     return (
@@ -68,90 +64,60 @@ export function HomePage() {
     );
   }
 
-  const joining = cpuLineup(cpuProfile, playerCount - 1);
-
   return (
     <div className="space-y-3 sm:space-y-5">
-      <section className="frame isolate grid gap-x-12 gap-y-6 overflow-hidden px-5 pt-7 pb-6 sm:px-12 sm:py-12 lg:grid-cols-[1fr_1.15fr] lg:grid-rows-[1fr_auto] lg:py-14">
-        <TableBackdrop opacityClass="opacity-25" />
-        <Caduceus className="absolute top-6 right-4 -z-10 w-36 sm:top-10 sm:right-10 sm:w-56 lg:hidden" />
+      <section className="frame isolate relative overflow-hidden px-5 pt-8 pb-6 sm:px-12 sm:py-14 lg:py-20">
+        <TableBackdrop className="opacity-25" />
+        <Caduceus className="absolute top-7 right-4 -z-10 w-36 sm:top-12 sm:right-10 sm:w-60 lg:top-1/2 lg:right-[6%] lg:w-[34rem] lg:-translate-y-1/2" />
 
-        <header className="lg:self-end">
-          <Caduceus className="mb-10 hidden w-72 lg:block" />
-          <h1 className="font-serif text-[2.25rem] leading-[1.2] sm:text-6xl lg:text-7xl">
-            札を引き、
-            <br />
-            相手を討つ。
-          </h1>
-          <p className="mt-6 hidden max-w-md text-lg leading-relaxed text-ink-soft sm:block">
-            カードを出し合い、先に相手のHPを0にすれば勝ちです。
-          </p>
-        </header>
+        <h1 className="font-serif text-[2.25rem] leading-[1.2] sm:text-6xl lg:text-7xl">
+          札を引き、
+          <br />
+          相手を討つ。
+        </h1>
+        <p className="mt-6 text-ink-soft sm:text-lg">カードを出し合い、最後に残れば勝ちです。</p>
 
-        <fieldset
-          aria-label="対戦相手"
-          className="grid grid-cols-3 items-end gap-3 sm:gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1"
-        >
-          {CPU_PROFILES.map((profile) => {
-            const { name, description } = CPU_CHARACTERS[profile];
-            const selected = cpuProfile === profile;
-            const joins = joining.includes(profile);
-            return (
+        <fieldset className="mt-8 sm:mt-12">
+          <legend className="font-dot text-ink-soft">相手の数</legend>
+          <div className="mt-3 flex max-w-md gap-1.5 sm:gap-2">
+            {Array.from({ length: maxCpus }, (_, i) => i + 1).map((n) => (
               <button
-                key={profile}
+                key={n}
                 type="button"
-                aria-pressed={selected}
-                aria-label={`${name}。${description}`}
-                onClick={() => setCpuProfile(profile)}
-                className="group text-center"
+                aria-label={`CPU${n}人`}
+                aria-pressed={n === cpuCount}
+                onClick={() => setCpuCount(n)}
+                className={`min-w-0 flex-1 border py-2 font-dot leading-none transition-colors ${
+                  n <= cpuCount
+                    ? "border-ink bg-ink text-paper"
+                    : "border-rule bg-paper/70 text-ink-soft hover:border-ink"
+                }`}
               >
-                <Portrait
-                  name={name}
-                  cpuProfile={profile}
-                  className={`aspect-[3/5] outline-2 outline-offset-4 transition-[outline-color,filter] duration-300 ${
-                    selected ? "outline-gold" : "outline-transparent"
-                  } ${joins ? "" : "brightness-[0.45] group-hover:brightness-75"}`}
-                />
-                <span
-                  className={`mt-3.5 block font-serif text-base sm:text-2xl ${joins ? "" : "text-ink-faint"}`}
-                >
-                  {name}
-                </span>
+                <span className="block text-[11px]">CPU</span>
+                <span className="mt-1 block text-xl">{String(n).padStart(2, "0")}</span>
               </button>
-            );
-          })}
+            ))}
+          </div>
         </fieldset>
 
-        <div className="space-y-4 sm:space-y-6 lg:col-start-1">
-          <p className="max-w-md text-[15px] text-ink-soft max-sm:text-center">
-            {playerCount === 2
-              ? CPU_CHARACTERS[cpuProfile].description
-              : "三人とあなたの、四つどもえ。最後の一人が勝ちです。"}
-          </p>
-          {error ? <Notice tone="error">{error}</Notice> : null}
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="primary"
-              size="lg"
-              className="flex-1 sm:flex-none"
-              disabled={starting || authBusy}
-              onClick={() => void handleStart()}
-            >
-              {starting ? "準備しています…" : "対戦をはじめる"}
-            </Button>
-            <Segmented
-              label="対戦人数"
-              value={playerCount}
-              options={[
-                { value: 2, label: "1対1" },
-                { value: 4, label: "4人" },
-              ]}
-              onChange={setPlayerCount}
-            />
-            <Button variant="quiet" className="max-sm:w-full" onClick={() => setHelpOpen(true)}>
-              遊び方
-            </Button>
-          </div>
+        {error ? (
+          <Notice tone="error" className="mt-5 max-w-md">
+            {error}
+          </Notice>
+        ) : null}
+        <div className="mt-5 flex max-w-md flex-wrap items-center gap-3 sm:mt-7">
+          <Button
+            variant="primary"
+            size="lg"
+            className="flex-1"
+            disabled={starting || authBusy}
+            onClick={() => void handleStart()}
+          >
+            {starting ? "準備しています…" : "対戦をはじめる"}
+          </Button>
+          <Button variant="quiet" onClick={() => setHelpOpen(true)}>
+            遊び方
+          </Button>
         </div>
       </section>
 

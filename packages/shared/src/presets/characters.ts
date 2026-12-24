@@ -1,33 +1,13 @@
 import type { CpuProfile } from "../engine/types";
 
-export interface CpuCharacter {
-  name: string;
-  description: string;
-}
+const PROFILES: readonly CpuProfile[] = ["balanced", "aggressive", "tactical"];
 
-/** コンピュータの対戦相手。戦い方・名前・肖像を 1 人ずつ決めておく。 */
-export const CPU_CHARACTERS: Readonly<Record<CpuProfile, CpuCharacter>> = {
-  balanced: {
-    name: "天秤の賢者",
-    description: "攻めと守りを等しく量る。はじめての相手に。",
-  },
-  aggressive: {
-    name: "焔の騎士",
-    description: "守りを捨て、武器と炎でひたすら攻める。",
-  },
-  tactical: {
-    name: "霧の道化",
-    description: "病と災い、売り買いでこちらを惑わせる。",
-  },
-};
-
-export const CPU_PROFILES = Object.keys(CPU_CHARACTERS) as readonly CpuProfile[];
-
-/** 選んだ相手を先頭に、残りの相手を順に並べる。 */
-export function cpuLineup(first: CpuProfile, count: number): CpuProfile[] {
-  const start = CPU_PROFILES.indexOf(first);
-  return Array.from(
-    { length: count },
-    (_, i) => CPU_PROFILES[(start + i) % CPU_PROFILES.length] ?? first,
-  );
+/** コンピューターの相手を CPU01 から順に並べる。戦い方は、対戦ごとに違う順で割り当てる。 */
+export function cpuSeats(count: number, seed: number) {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `cpu-${i + 1}`,
+    name: `CPU${String(i + 1).padStart(2, "0")}`,
+    isCpu: true as const,
+    cpuProfile: PROFILES[(seed + i) % PROFILES.length],
+  }));
 }

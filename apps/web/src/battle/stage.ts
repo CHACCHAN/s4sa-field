@@ -10,6 +10,7 @@ import {
 import { damageAfter, stackEventsFrom } from "./hand";
 import { headlineOf, isReadable } from "./headline";
 import { ELEMENT_META } from "./labels";
+import { type Mood, moodOfCards } from "./mood";
 
 /** 盤面の中央に出すもの。カードと大きな 1 行だけで、いま何が起きているかを伝える。 */
 export interface Stage {
@@ -18,6 +19,8 @@ export interface Stage {
   cards: CardDefinition[];
   /** 病にかかった、悪魔が現れた、といった出来事の絵の置き場所。あれば札の代わりに出す */
   picture?: string;
+  /** 効果に合わせて変わる背景。無ければ静かなまま */
+  mood?: Mood;
   title: string;
   /** 攻撃の属性。大きな 1 行の横に印を出す */
   element?: Element;
@@ -85,10 +88,48 @@ function pictureOf(event: BattleEvent, doom: boolean): string | undefined {
   }
 }
 
+/** 起きたことに合わせた背景。病や回復は、出した札の属性より優先する */
+function moodOf(event: BattleEvent | undefined, cards: readonly CardDefinition[]) {
+  switch (event?.type) {
+    case "heal.applied":
+      return "heal";
+    case "doom.started":
+    case "doom.struck":
+      return "doom";
+    case "status.applied":
+    case "status.worsened":
+      return MOOD_OF_STATUS[event.statusId ?? ""] ?? moodOfCards(cards);
+    default:
+      return moodOfCards(cards);
+  }
+}
+
+const MOOD_OF_STATUS: Readonly<Record<string, Mood>> = {
+  cold: "cold",
+  fever: "fever",
+  hell: "hell",
+  heaven: "heaven",
+  fog: "fog",
+  flash: "flash",
+  dream: "dream",
+  gloom: "gloom",
+};
+
 const elementName = (element: Element) =>
   element === "none" ? "" : `${ELEMENT_META[element].label}の`;
 
 export function describeStage(
+  view: MaskedMatchView,
+  events: readonly BattleEvent[],
+  moment: Moment,
+  picks: StagePicks,
+): Stage {
+  const stage = arrangeStage(view, events, moment, picks);
+  // 終末が来たら、何も起きていないあいだも赤く陰ったままにする
+  return { ...stage, mood: stage.mood ?? (view.doom ? "doom" : undefined) };
+}
+
+function arrangeStage(
   view: MaskedMatchView,
   events: readonly BattleEvent[],
   moment: Moment,
@@ -125,6 +166,7 @@ export function describeStage(
       key: picture ? `event-${last.seq}` : `play-${lead?.seq}`,
       cards,
       picture,
+      mood: moodOf(last, cards),
       // 札を出した直後は、だれの一手かが上に出ているので、札の名前だけでよい
       title: isDeclared
         ? (cardsOf([last.cardId])[0]?.name ?? "")
@@ -132,7 +174,9 @@ export function describeStage(
           ? headlineOf(last, view.players, selfId)
           : "",
       route:
-        lead?.actorId && !picture
+        lead?.actorId &&
+        !picture &&
+        (isDeclared || (showsTarget && last?.targetId === lead.targetId))
           ? {
               from: callName(lead.actorId),
               to: !showsTarget
@@ -152,6 +196,7 @@ export function describeStage(
     return {
       key: `incoming-${view.version}`,
       cards: cardsOf([attack.sourceCardId, ...attack.extraCardIds]),
+      mood: attack.element === "none" ? "strike" : attack.element,
       title: attack.instantDefeat
         ? "一撃必殺！"
         : `${elementName(attack.element)}攻撃 ${attack.baseDamage}`,
@@ -176,10 +221,11 @@ export function describeStage(
     const base = {
       key: `select-${lead.id}`,
       cards: [...picks.cards],
+      mood: moodOfCards(picks.cards),
       // 1 対 1 では狙いが決まっているので、わざわざ示さない
       route:
         picks.choosesTarget && picks.targetId
-          ? { from: `狙い: ${callName(picks.targetId)}（絵を押して変更）` }
+          ? { from: `狙い: ${callName(picks.targetId)}（相手を押して変更）` }
           : undefined,
     };
     if (lead.category === "armor") {

@@ -26,10 +26,10 @@ describe("番の流れ", () => {
 
   test("使った枚数だけ、番の終わりに授かる", () => {
     const start = setUp([
-      { hand: ["鉄の剣", "磨き砥石", "革の頭巾"] },
+      { hand: ["鉄の剣", "吹き矢", "革の頭巾"] },
       { hand: ["鋼の板金鎧", "革の頭巾"] },
     ]);
-    const attacked = play(start, "a", ["鉄の剣", "磨き砥石"], { targetPlayerId: "b" }).nextState;
+    const attacked = play(start, "a", ["鉄の剣", "吹き矢"], { targetPlayerId: "b" }).nextState;
     expect(attacked.phase).toBe("defense_prompt");
     expect(attacked.pendingAttack?.baseDamage).toBe(11);
     // 攻撃が片づくまでは、減ったまま
@@ -92,8 +92,8 @@ describe("攻撃と守り", () => {
     playerOf(strike(weapons, guards).state, "b").hp;
 
   test("攻撃から守を引いた分だけHPが減る", () => {
-    expect(hpAfter(["青銅の戦棍"], ["革の頭巾"])).toBe(32);
-    expect(hpAfter(["青銅の戦棍"], ["鋼の板金鎧", "鉄の鎖帷子"])).toBe(40);
+    expect(hpAfter(["銅のこん棒"], ["革の頭巾"])).toBe(32);
+    expect(hpAfter(["銅のこん棒"], ["鋼の板金鎧", "鉄の鎖帷子"])).toBe(40);
     expect(hpAfter(["大地の槌"], ["古樹の盾"])).toBe(34);
   });
 
@@ -114,8 +114,8 @@ describe("攻撃と守り", () => {
   });
 
   test("光は守で防げないが、特別な防具なら防げる", () => {
-    expect(strike(["聖光のレイピア"], [], ["聖光の鏡盾"]).asked).toBe(false);
-    const { state } = strike(["聖光のレイピア"], ["鏡面の反射盾"]);
+    expect(strike(["スタースタッフ"], [], ["聖光の鏡盾"]).asked).toBe(false);
+    const { state } = strike(["スタースタッフ"], ["鏡面の反射盾"]);
     expect(playerOf(state, "b").hp).toBe(40);
   });
 
@@ -132,15 +132,15 @@ describe("攻撃と守り", () => {
   });
 
   test("反動で自分のHPも減るが、反動では倒れない", () => {
-    const start = setUp([{ hp: 3, hand: ["呪いの戦斧"] }, { hp: 18 }]);
-    const { nextState } = play(start, "a", ["呪いの戦斧"]);
+    const start = setUp([{ hp: 3, hand: ["邪神の大剣"] }, { hp: 18 }]);
+    const { nextState } = play(start, "a", ["邪神の大剣"]);
     expect(playerOf(nextState, "a").hp).toBe(1);
     expect(nextState.winnerId).toBe("a");
   });
 
   test("はね返した攻撃は攻撃した人に届き、その人も防げる", () => {
-    const start = setUp([{ hand: ["青銅の戦棍", "革の頭巾"] }, { hand: ["鏡面の反射盾"] }]);
-    const attacked = play(start, "a", ["青銅の戦棍"]).nextState;
+    const start = setUp([{ hand: ["銅のこん棒", "革の頭巾"] }, { hand: ["鏡面の反射盾"] }]);
+    const attacked = play(start, "a", ["銅のこん棒"]).nextState;
     const returned = defend(attacked, "b", ["鏡面の反射盾"]).nextState;
     expect(getWaitingPlayer(returned)?.id).toBe("a");
     const done = defend(returned, "a", ["革の頭巾"]).nextState;
@@ -177,10 +177,10 @@ describe("攻撃と守り", () => {
 
   test("閃光をあびた人は、1枚でしか防げない", () => {
     const start = setUp([
-      { hand: ["青銅の戦棍"] },
+      { hand: ["銅のこん棒"] },
       { hand: ["革の頭巾", "鉄の鎖帷子"], statuses: ["flash"] },
     ]);
-    const attacked = play(start, "a", ["青銅の戦棍"]).nextState;
+    const attacked = play(start, "a", ["銅のこん棒"]).nextState;
     expect(() => defend(attacked, "b", ["革の頭巾", "鉄の鎖帷子"])).toThrow();
     expect(playerOf(defend(attacked, "b", ["鉄の鎖帷子"]).nextState, "b").hp).toBe(34);
   });
@@ -287,7 +287,7 @@ describe("病と災い", () => {
 
     const start = setUp([
       {
-        hand: ["浄化の聖石鹸", { id: cardId("鉄の剣"), seenAs: cardId("狩人の短刀") }],
+        hand: ["浄化の聖石鹸", { id: cardId("鉄の剣"), seenAs: cardId("ハチェット") }],
         statuses: ["dream"],
       },
       {},
@@ -321,17 +321,17 @@ describe("加護", () => {
 
   test("分散は残っている全員で、チーム戦では味方と分け合う", () => {
     const hps = (state: MatchState) => state.players.map((p) => p.hp);
-    const alone = setUp([{ hand: ["青銅の戦棍"] }, blessed("split"), {}]);
-    expect(hps(play(alone, "a", ["青銅の戦棍"], { targetPlayerId: "b" }).nextState)).toEqual([
+    const alone = setUp([{ hand: ["銅のこん棒"] }, blessed("split"), {}]);
+    expect(hps(play(alone, "a", ["銅のこん棒"], { targetPlayerId: "b" }).nextState)).toEqual([
       37, 35, 37,
     ]);
     const teams = setUp([
-      { hand: ["青銅の戦棍"], teamId: "x" },
+      { hand: ["銅のこん棒"], teamId: "x" },
       { ...blessed("split"), teamId: "y" },
       { teamId: "x" },
       { teamId: "y" },
     ]);
-    expect(hps(play(teams, "a", ["青銅の戦棍"], { targetPlayerId: "b" }).nextState)).toEqual([
+    expect(hps(play(teams, "a", ["銅のこん棒"], { targetPlayerId: "b" }).nextState)).toEqual([
       40, 34, 40, 35,
     ]);
   });
@@ -340,8 +340,8 @@ describe("加護", () => {
     const pray = (state: MatchState) =>
       step(state, { type: "pray", playerId: getWaitingPlayer(state)?.id ?? "" }, OFFICIAL_REGISTRY)
         .nextState;
-    let state = setUp([{ hand: ["隠密の煙幕"] }, {}]);
-    state = play(state, "a", ["隠密の煙幕"]).nextState;
+    let state = setUp([{ hand: ["蜃気楼の幻影"] }, {}]);
+    state = play(state, "a", ["蜃気楼の幻影"]).nextState;
     expect(playerOf(state, "a").statuses).toHaveLength(1);
     state = pray(state);
     expect(playerOf(state, "a").statuses).toHaveLength(0);
@@ -494,7 +494,7 @@ describe("コンピューター", () => {
 const FIRST_HAND = [
   "鉄の剣",
   "紅蓮の刃",
-  "磨き砥石",
+  "吹き矢",
   "革の頭巾",
   "氷河の大盾",
   "鏡面の反射盾",

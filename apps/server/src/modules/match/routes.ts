@@ -7,8 +7,7 @@ import { MatchError, type MatchService } from "./service";
 
 const startPracticeSchema = z
   .object({
-    playerCount: z.union([z.literal(2), z.literal(4)]).optional(),
-    cpuProfile: z.enum(["balanced", "aggressive", "tactical"]).optional(),
+    playerCount: z.number().int().min(2).optional(),
     seed: z.number().int().nonnegative().optional(),
   })
   .optional();

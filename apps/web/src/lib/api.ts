@@ -10,7 +10,6 @@ import type {
   CardDefinition,
   CardRevision,
   CardSummary,
-  CpuProfile,
   CreateCardInput,
   EffectGraphV1,
   Element,
@@ -122,8 +121,7 @@ export interface MatchResponse {
 }
 
 export interface StartPracticeMatchInput {
-  playerCount?: 2 | 4;
-  cpuProfile?: CpuProfile;
+  playerCount?: number;
   seed?: number;
 }
 

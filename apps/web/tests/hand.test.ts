@@ -45,8 +45,8 @@ describe("自分の番の選び方", () => {
   const hand = handOf(
     "鉄の剣",
     "大地の槌",
-    "磨き砥石",
-    "戦の太鼓",
+    "吹き矢",
+    "クロスボウ",
     "革の頭巾",
     "鋼の板金鎧",
     "売る",
@@ -55,10 +55,10 @@ describe("自分の番の選び方", () => {
 
   test("＋攻は重なり、ふつうの武器や別の種類を押すと選び直す", () => {
     const scene = action(hand);
-    expect(press(hand, scene, "鉄の剣", "磨き砥石", "戦の太鼓")).toHaveLength(3);
+    expect(press(hand, scene, "鉄の剣", "吹き矢", "クロスボウ")).toHaveLength(3);
     expect(press(hand, scene, "鉄の剣", "大地の槌")).toEqual(["大地の槌"]);
     expect(press(hand, scene, "鉄の剣", "紅蓮の火球")).toEqual(["紅蓮の火球"]);
-    expect(press(hand, scene, "鉄の剣", "磨き砥石", "鉄の剣")).toEqual(["磨き砥石"]);
+    expect(press(hand, scene, "鉄の剣", "吹き矢", "鉄の剣")).toEqual(["吹き矢"]);
     expect(press(hand, scene, "革の頭巾", "鋼の板金鎧")).toEqual(["革の頭巾", "鋼の板金鎧"]);
     expect(press(hand, scene, "革の頭巾", "鉄の剣")).toEqual(["鉄の剣"]);
   });

@@ -54,9 +54,9 @@ export const ITEMS: readonly StandardCardSource[] = inCategory("item", [
   },
   {
     id: "card_scout_scroll",
-    name: "偵察の巻物",
+    name: "占いの札",
     description: "カードを2枚授かる。",
-    element: "wood",
+    element: "none",
     effectGraph: selfGraph({ id: "draw", type: "action.draw", params: { count: 2 } }),
     vfxPreset: VFX_TEMPLATES.wood,
   },
@@ -75,9 +75,9 @@ export const ITEMS: readonly StandardCardSource[] = inCategory("item", [
   },
   {
     id: "card_taunt_banner",
-    name: "挑発の旗印",
+    name: "太陽のお守り",
     description: "自分の番が2回来るまで、攻撃を引き受け、ダメージは半分になる。",
-    element: "earth",
+    element: "light",
     drawWeight: 50,
     effectGraph: selfGraph({
       id: "status",
@@ -88,7 +88,7 @@ export const ITEMS: readonly StandardCardSource[] = inCategory("item", [
   },
   {
     id: "card_stealth_mist",
-    name: "隠密の煙幕",
+    name: "蜃気楼の幻影",
     description: "次の自分の番まで、ひとりを狙う攻撃を受けない。",
     element: "dark",
     drawWeight: 50,
@@ -101,9 +101,9 @@ export const ITEMS: readonly StandardCardSource[] = inCategory("item", [
   },
   {
     id: "card_soul_link",
-    name: "生命の共有",
+    name: "契約の組紐",
     description: "自分の番が2回来るまで、受けるダメージを全員で分ける。",
-    element: "light",
+    element: "none",
     drawWeight: 50,
     effectGraph: selfGraph({
       id: "status",
