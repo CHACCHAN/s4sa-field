@@ -10,7 +10,6 @@ import {
   EVENT_HOOKS,
   evaluateCardBalance,
   IR_VERSION,
-  type MatchConfig,
   NODE_CATALOG,
   OFFICIAL_STATUSES,
   type SimulateCardResponse,
@@ -23,6 +22,7 @@ import {
   vfxPresetV1Schema,
 } from "@s4sa-field/shared";
 import type { Env } from "../../config/env";
+import { buildMatchConfig } from "../../config/match-config";
 import { buildPublicConfig } from "../../config/public-config";
 import { buildBalanceConfigFromEnv } from "../card";
 
@@ -111,21 +111,6 @@ export class EditorService {
     );
   }
 
-  private buildMatchConfig(): MatchConfig {
-    const { env } = this.deps;
-    return {
-      defaultHp: env.GAME_DEFAULT_HP,
-      maxHpCap: env.GAME_MAX_HP_CAP,
-      defaultMp: env.GAME_DEFAULT_MP,
-      maxMpCap: env.GAME_MAX_MP_CAP,
-      defaultGold: env.GAME_DEFAULT_GOLD,
-      initialHandSize: env.GAME_INITIAL_HAND_SIZE,
-      maxHandSize: env.GAME_MAX_HAND_SIZE,
-      engineMaxSteps: env.GAME_ENGINE_MAX_STEPS,
-      engineMaxChainDepth: env.GAME_ENGINE_MAX_CHAIN_DEPTH,
-    };
-  }
-
   simulate(input: {
     candidateCard: {
       id?: string;
@@ -201,7 +186,7 @@ export class EditorService {
       vfxPreset,
     });
 
-    const config = this.buildMatchConfig();
+    const config = buildMatchConfig(this.deps.env);
     return simulateCardTrials({
       candidateCard,
       registry: this.registry,

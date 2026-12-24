@@ -112,7 +112,7 @@ describe("tournaments & rankings", () => {
   });
 
   test("single elimination with 3 players handles BYE, linked match finish, and rankings", async () => {
-    const { app, signalBus } = makeTournamentTestEnv();
+    const { app, signalBus, tournamentService } = makeTournamentTestEnv();
     const p1 = await createRegisteredUser(app, "u1", "Alpha");
     const p2 = await createRegisteredUser(app, "u2", "Beta");
     const p3 = await createRegisteredUser(app, "u3", "Gamma");
@@ -196,17 +196,30 @@ describe("tournaments & rankings", () => {
     expect(finals.status).toBe("ready");
     expect([finals.playerAId, finals.playerBId].sort()).toEqual([p1.userId, p2.userId].sort());
 
-    // Report finals result: p1 wins championship
-    const reportRes = await app.request(
-      `/api/tournaments/${created.id}/matches/${finals.id}/report`,
-      {
+    // 決勝は一度引き分ける。勝ち抜きでは、同じ組み合わせでもう一度戦える
+    const startFinals = async () => {
+      const res = await app.request(`/api/tournaments/${created.id}/matches/${finals.id}/start`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: p1.cookie },
-        body: JSON.stringify({ winnerUserId: p1.userId }),
-      },
+        headers: { Cookie: p1.cookie },
+      });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { matchId: string }).matchId;
+    };
+    const drawnMatchId = await startFinals();
+    await tournamentService.handleLinkedMatchFinished(created.id, finals.id, null);
+    const redo = (await tournamentService.getTournament(created.id)).matches.find(
+      (m) => m.id === finals.id,
     );
-    expect(reportRes.status).toBe(200);
-    const finished = (await reportRes.json()) as TournamentDetail;
+    expect(redo?.status).toBe("ready");
+    const finalMatchId = await startFinals();
+    expect(finalMatchId).not.toBe(drawnMatchId);
+
+    // p2 が降参し、p1 が優勝する
+    await app.request(`/api/matches/${finalMatchId}/leave`, {
+      method: "POST",
+      headers: { Cookie: p2.cookie },
+    });
+    const finished = await tournamentService.getTournament(created.id);
     expect(finished.status).toBe("finished");
     expect(finished.participants.find((p) => p.userId === p1.userId)?.finalRank).toBe(1);
     expect(finished.participants.find((p) => p.userId === p2.userId)?.finalRank).toBe(2);
@@ -233,7 +246,7 @@ describe("tournaments & rankings", () => {
   });
 
   test("round robin generates pairwise matches, allows draws, and crowns champion", async () => {
-    const { app } = makeTournamentTestEnv();
+    const { app, tournamentService } = makeTournamentTestEnv();
     const p1 = await createRegisteredUser(app, "rr1", "R1");
     const p2 = await createRegisteredUser(app, "rr2", "R2");
     const p3 = await createRegisteredUser(app, "rr3", "R3");
@@ -268,12 +281,7 @@ describe("tournaments & rankings", () => {
     for (const m of started.matches) {
       const hasP1 = m.playerAId === p1.userId || m.playerBId === p1.userId;
       const winnerUserId = hasP1 ? p1.userId : null; // p1 wins all, p2 vs p3 draws
-      const rep = await app.request(`/api/tournaments/${created.id}/matches/${m.id}/report`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: p1.cookie },
-        body: JSON.stringify({ winnerUserId }),
-      });
-      expect(rep.status).toBe(200);
+      await tournamentService.handleLinkedMatchFinished(created.id, m.id, winnerUserId);
     }
 
     const done = (await (

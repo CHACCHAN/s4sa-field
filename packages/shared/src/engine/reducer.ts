@@ -34,7 +34,6 @@ function cloneState(state: MatchState): MatchState {
       hand: [...p.hand],
       statuses: p.statuses.map((s) => ({ ...s })),
     })),
-    discardPile: [...state.discardPile],
     pendingAttack: state.pendingAttack
       ? {
           ...state.pendingAttack,
@@ -72,7 +71,7 @@ function checkWinner(state: MatchState, events: BattleEvent[]): boolean {
     state.winnerTeamId = null;
     pushEvent(state, events, {
       type: "match.finished",
-      message: "全員脱落により引き分けとなった",
+      message: "全員が倒れ、引き分けになった",
     });
     return true;
   }
@@ -102,6 +101,9 @@ function checkWinner(state: MatchState, events: BattleEvent[]): boolean {
   }
   return false;
 }
+
+/** 祈ったときに増える MP と¥ */
+const PRAY_INCOME = 2;
 
 /**
  * Returns valid target player IDs for a given card and actor.
@@ -167,7 +169,6 @@ export function createInitialMatchState(input: CreateInitialMatchStateInput): Ma
     phase: "action_select",
     prngState: normalizeSeed(seed),
     players,
-    discardPile: [],
     pendingAttack: null,
     winnerId: null,
     winnerTeamId: null,
@@ -215,14 +216,17 @@ function advanceToNextTurn(
   }
   state.turn += 1;
 
-  // turn.start phase for next active player
+  // 番のはじめ。MP と¥が少し増え、1 枚引いてから、かかっている状態が働く
   const nextActive = getActivePlayer(state);
   state.phase = "turn_start";
+  nextActive.mp = Math.min(nextActive.maxMp, nextActive.mp + state.config.turnIncome);
+  nextActive.gold += state.config.turnIncome;
   pushEvent(state, events, {
     type: "turn.started",
     actorId: nextActive.id,
-    message: `ターン ${state.turn}: ${nextActive.name}の手番`,
+    message: `ターン ${state.turn}: ${nextActive.name}の番`,
   });
+  drawCardsForPlayer(state, events, registry, nextActive.id, state.config.turnDraw, "turn");
   runStatusesHookForPlayer(state, events, registry, stepBudget, nextActive.id, "turn.start");
 
   if (checkWinner(state, events)) {
@@ -297,8 +301,8 @@ function applyDamageWithSplit(
         amount,
         statusId: "damage_split",
         message: target.teamId
-          ? `ダメージ分散により${amount}ダメージが味方${splitRecipients.length}人へ分配された！`
-          : `ダメージ分散により${amount}ダメージが生存者${splitRecipients.length}人へ分配された！`,
+          ? `${amount}ダメージを、味方${splitRecipients.length}人で分け合った！`
+          : `${amount}ダメージを、残っている${splitRecipients.length}人で分け合った！`,
       });
       for (const recipient of splitRecipients) {
         const share = perPlayer + (recipient.id === target.id ? remainder : 0);
@@ -394,7 +398,7 @@ function resolvePendingAttack(
           actorId: pending.sourcePlayerId,
           targetId: target.id,
           statusId: "fog",
-          message: `霧により${target.name}への攻撃は回避された！`,
+          message: `霧にまぎれ、${target.name}は攻撃をかわした！`,
         });
         continue;
       }
@@ -406,7 +410,7 @@ function resolvePendingAttack(
           targetId: pending.sourcePlayerId,
           cardId: defense.cardId,
           element: pending.element,
-          message: `${target.name}が攻撃を反射した！`,
+          message: `${target.name}は攻撃をはね返した！`,
         });
 
         const nextDepth = pending.chainDepth + 1;
@@ -416,7 +420,7 @@ function resolvePendingAttack(
             actorId: target.id,
             targetId: pending.sourcePlayerId,
             reason: "max_chain_depth",
-            message: "反射連鎖が上限深度に達したため反射を打ち切った",
+            message: "はね返しは、ここで止まった",
           });
         } else if (attacker?.alive) {
           // Reflect attack back at the attacker.
@@ -497,7 +501,7 @@ function resolvePendingAttack(
           targetId: target.id,
           cardId: pending.sourceCardId,
           element: pending.element,
-          message: `${target.name}に即死の一撃が命中した！`,
+          message: `${target.name}に一撃必殺が決まった！`,
         });
         markPlayerDefeated(state, events, target, pending.sourcePlayerId, "instant_defeat");
         continue;
@@ -541,7 +545,7 @@ function resolvePendingAttack(
           targetId: pending.sourcePlayerId,
           cardId: defense.cardId,
           amount: 0,
-          message: `${target.name}はダメージを完全に防いだ！`,
+          message: `${target.name}は攻撃を防ぎきった！`,
         });
       }
 
@@ -569,9 +573,8 @@ function resolvePendingAttack(
   advanceToNextTurn(state, events, registry);
 }
 
-/** 重ねて出す手札を確かめ、費用を払って捨札へ移す。1 枚目が主になる。 */
+/** 重ねて出す手札を確かめ、費用を払って手札から抜く。1 枚目が主になる。 */
 function takeStackFromHand(
-  state: MatchState,
   player: PlayerState,
   indexes: readonly number[],
   registry: EffectRegistry,
@@ -601,7 +604,6 @@ function takeStackFromHand(
   player.mp -= costMp;
   player.gold -= costGold;
   player.hand = player.hand.filter((_, index) => !indexes.includes(index));
-  state.discardPile.push(...cards.map((card) => card.id));
   return cards;
 }
 
@@ -632,12 +634,14 @@ export function step(
       message: `${player.name}は降参した`,
     });
     markPlayerDefeated(nextState, events, player, player.id, "surrender");
-    nextState.pendingAttack = null;
-    if (!checkWinner(nextState, events)) {
-      const current = getActivePlayer(nextState);
-      if (current.id === player.id) {
-        advanceToNextTurn(nextState, events, registry);
-      }
+    if (checkWinner(nextState, events)) {
+      nextState.pendingAttack = null;
+    } else if (getActivePlayer(nextState).id === player.id) {
+      nextState.pendingAttack = null;
+      advanceToNextTurn(nextState, events, registry);
+    } else if (nextState.phase === "defense_prompt") {
+      // 攻撃を受けている途中で抜けた人をとばし、残りの人の防御と結果へ進める
+      promptNextDefenderOrResolve(nextState, events, registry);
     }
     nextState.version += 1;
     return { nextState, events };
@@ -672,7 +676,6 @@ export function step(
         throw new Error(`Card "${lead.id}" cannot be used for defense`);
       }
       const cards = takeStackFromHand(
-        nextState,
         defender,
         [command.cardIndex, ...(command.extraCardIndexes ?? [])],
         registry,
@@ -712,7 +715,7 @@ export function step(
           message:
             nth > 0
               ? `${defender.name}は「${card.name}」を重ねた`
-              : `${defender.name}は「${card.name}」で防御した`,
+              : `${defender.name}は「${card.name}」で防いだ`,
         });
       }
     } else {
@@ -720,7 +723,7 @@ export function step(
         type: "defense.resolved",
         actorId: defender.id,
         targetId: pending.sourcePlayerId,
-        message: `${defender.name}は無防御で受けることにした`,
+        message: `${defender.name}はそのまま受けた`,
       });
     }
 
@@ -750,22 +753,29 @@ export function step(
   }
 
   if (command.type === "pray") {
-    const canDraw = actor.hand.length < nextState.config.maxHandSize;
-    const mpGain = canDraw ? 2 : 3;
-    const goldGain = canDraw ? 2 : 3;
-    actor.mp = Math.min(actor.maxMp, actor.mp + mpGain);
-    actor.gold += goldGain;
+    actor.mp = Math.min(actor.maxMp, actor.mp + PRAY_INCOME);
+    actor.gold += PRAY_INCOME;
     pushEvent(nextState, events, {
       type: "action.prayed",
       actorId: actor.id,
-      amount: mpGain,
-      message: canDraw
-        ? `${actor.name}は祈ってカードを1枚引き、MP+${mpGain}・¥+${goldGain}を得た`
-        : `${actor.name}は祈ってMP+${mpGain}・¥+${goldGain}を得た（手札上限）`,
+      amount: PRAY_INCOME,
+      message: `${actor.name}は祈った（MP+${PRAY_INCOME}・¥+${PRAY_INCOME}）`,
     });
-    if (canDraw) {
-      drawCardsForPlayer(nextState, events, registry, actor.id, 1, "pray");
+    // 防具だけで手札が埋まると、攻める札を引けず対戦が終わらない。古い札と取り替えて流れを保つ
+    if (actor.hand.length >= nextState.config.maxHandSize) {
+      const oldest = actor.hand.shift();
+      if (oldest) {
+        pushEvent(nextState, events, {
+          type: "card.discarded",
+          actorId: actor.id,
+          targetId: actor.id,
+          cardId: oldest,
+          reason: "pray",
+          message: `${actor.name}は手札を1枚捨てた`,
+        });
+      }
     }
+    drawCardsForPlayer(nextState, events, registry, actor.id, 1, "pray");
     advanceToNextTurn(nextState, events, registry);
     nextState.version += 1;
     return { nextState, events };
@@ -841,7 +851,6 @@ export function step(
 
     // Consume cost and cards from hand
     const cards = takeStackFromHand(
-      nextState,
       actor,
       [command.cardIndex, ...(command.extraCardIndexes ?? [])],
       registry,
@@ -857,7 +866,7 @@ export function step(
       targetId: initialTargets[0],
       cardId: cardDef.id,
       element: cardDef.element,
-      message: `${actor.name}は「${cardDef.name}」を使用した！`,
+      message: `${actor.name}は「${cardDef.name}」を使った！`,
     });
     for (const extra of cards.slice(1)) {
       pushEvent(nextState, events, {
@@ -918,7 +927,7 @@ export function step(
               targetId: chosen.id,
               statusId: "flash",
               reason: "flash",
-              message: `閃光により対象が${chosen.name}にランダム化された！`,
+              message: `閃光で目がくらみ、狙いが${chosen.name}にそれた！`,
             });
           }
         }

@@ -23,6 +23,8 @@ export function buildPublicConfig(env: Env): PublicConfig {
       defaultGold: env.GAME_DEFAULT_GOLD,
       initialHandSize: env.GAME_INITIAL_HAND_SIZE,
       maxHandSize: env.GAME_MAX_HAND_SIZE,
+      turnDraw: env.GAME_TURN_DRAW,
+      turnIncome: env.GAME_TURN_INCOME,
       maxPlayers: env.GAME_MAX_PLAYERS,
       turnTimeoutSec: env.GAME_TURN_TIMEOUT_SEC,
       defenseTimeoutSec: env.GAME_DEFENSE_TIMEOUT_SEC,

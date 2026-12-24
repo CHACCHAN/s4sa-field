@@ -12,10 +12,6 @@ const createTournamentSchema = z.object({
   rulesetId: z.string().min(1).optional(),
 });
 
-const reportResultSchema = z.object({
-  winnerUserId: z.string().min(1).nullable(),
-});
-
 function apiError(code: string, message: string, details?: unknown): ApiError {
   return {
     error: details === undefined ? { code, message } : { code, message, details },
@@ -139,46 +135,6 @@ export function createTournamentRoutes(tournamentService: TournamentService, log
       }
       logger.error("Failed to start tournament match", { id, tmId, error: serializeError(err) });
       return c.json(apiError("INTERNAL_ERROR", "Failed to start tournament match"), 500);
-    }
-  });
-
-  router.post("/:id/matches/:tmId/report", requireRegistered, async (c) => {
-    const user = c.get("user");
-    if (!user) {
-      return c.json(apiError("UNAUTHORIZED", "Authentication required"), 401);
-    }
-
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(apiError("INVALID_JSON", "Invalid JSON request body"), 400);
-    }
-
-    const parsed = reportResultSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        apiError("VALIDATION_ERROR", "Invalid match report request", parsed.error.flatten()),
-        400,
-      );
-    }
-
-    const id = c.req.param("id");
-    const tmId = c.req.param("tmId");
-    try {
-      const updated = await tournamentService.reportMatchResult(
-        user,
-        id,
-        tmId,
-        parsed.data.winnerUserId,
-      );
-      return c.json(updated, 200);
-    } catch (err) {
-      if (err instanceof TournamentError) {
-        return c.json(apiError(err.code, err.message), err.status);
-      }
-      logger.error("Failed to report tournament match", { id, tmId, error: serializeError(err) });
-      return c.json(apiError("INTERNAL_ERROR", "Failed to report tournament match"), 500);
     }
   });
 

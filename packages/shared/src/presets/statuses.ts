@@ -83,7 +83,7 @@ export const OFFICIAL_STATUSES: readonly StatusDefinition[] = [
   {
     id: "flash",
     name: "閃光",
-    description: "単体攻撃の対象がランダムに変化する。",
+    description: "1人を狙う攻撃が、だれに当たるか分からなくなる。",
     element: "light",
     maxStacks: 1,
     vfxPreset: VFX_TEMPLATES.light,

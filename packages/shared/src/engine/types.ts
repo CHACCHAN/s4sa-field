@@ -121,6 +121,10 @@ export interface MatchConfig {
   defaultGold: number;
   initialHandSize: number;
   maxHandSize: number;
+  /** 番のはじめに引く枚数 */
+  turnDraw: number;
+  /** 番のはじめに増える MP と¥ */
+  turnIncome: number;
   engineMaxSteps: number;
   engineMaxChainDepth: number;
 }
@@ -134,7 +138,6 @@ export interface MatchState {
   phase: MatchPhase;
   prngState: number;
   players: PlayerState[];
-  discardPile: string[];
   pendingAttack: PendingAttack | null;
   winnerId: string | null;
   winnerTeamId: string | null;

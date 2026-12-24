@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import {
   type BattleEvent,
   type CardDefinition,
+  CPU_CHARACTERS,
   type CpuProfile,
+  cpuLineup,
   createInitialMatchState,
   createOfficialRegistry,
   decideCpuCommand,
   type EffectRegistry,
   type InitialPlayerInput,
   type MaskedMatchView,
-  type MatchConfig,
   type MatchState,
   maskEventsForPlayer,
   maskMatchStateForPlayer,
@@ -19,6 +20,7 @@ import {
   type WsSignal,
 } from "@s4sa-field/shared";
 import type { Env } from "../../config/env";
+import { buildMatchConfig } from "../../config/match-config";
 import { type Logger, serializeError } from "../../infra/logger";
 import { matchSignalChannel, type SignalBus } from "../../infra/ws-hub";
 import type {
@@ -30,9 +32,6 @@ import type {
 } from "./store";
 
 const MAX_AUTO_CPU_STEPS = 80;
-
-const CPU_NAMES = ["ベアトリーチェ", "カスパル", "ヴィオラ"] as const;
-const CPU_ELEMENTS = ["fire", "water", "wood"] as const;
 
 export class MatchError extends Error {
   constructor(
@@ -126,8 +125,14 @@ function generateSeed(): number {
   return Math.floor(Math.random() * 0x7fffffff) + 1;
 }
 
-function computeDeadline(state: MatchState, env: Env, nowMs = Date.now()): string | null {
-  if (state.phase === "finished") {
+/** 練習では待たせる相手がいないので、持ち時間を設けない。 */
+function computeDeadline(
+  mode: StoredMatchRecord["mode"],
+  state: MatchState,
+  env: Env,
+  nowMs = Date.now(),
+): string | null {
+  if (mode === "practice" || state.phase === "finished") {
     return null;
   }
   const timeoutSec =
@@ -188,21 +193,6 @@ export class MatchService {
               statuses: this.baseRegistry.statuses,
             }
           : this.baseRegistry,
-    };
-  }
-
-  private buildMatchConfig(): MatchConfig {
-    const { env } = this.deps;
-    return {
-      defaultHp: env.GAME_DEFAULT_HP,
-      maxHpCap: env.GAME_MAX_HP_CAP,
-      defaultMp: env.GAME_DEFAULT_MP,
-      maxMpCap: env.GAME_MAX_MP_CAP,
-      defaultGold: env.GAME_DEFAULT_GOLD,
-      initialHandSize: env.GAME_INITIAL_HAND_SIZE,
-      maxHandSize: env.GAME_MAX_HAND_SIZE,
-      engineMaxSteps: env.GAME_ENGINE_MAX_STEPS,
-      engineMaxChainDepth: env.GAME_ENGINE_MAX_CHAIN_DEPTH,
     };
   }
 
@@ -323,11 +313,14 @@ export class MatchService {
     events: BattleEvent[],
   ): MatchResponse {
     const registry = this.registryForRecord(record);
-    return {
-      view: maskMatchStateForPlayer(record.state, viewerUserId, registry),
-      events: maskEventsForPlayer(events, viewerUserId),
-      turnDeadlineAt: record.turnDeadlineAt ?? null,
-    };
+    const view = maskMatchStateForPlayer(record.state, viewerUserId, registry);
+    const visibleEvents = maskEventsForPlayer(events, viewerUserId);
+    // 相手がもう使い終えたカードも、結果を見せる間は絵と名前が要る
+    for (const { cardId } of visibleEvents) {
+      const card = cardId ? registry.cards[cardId] : undefined;
+      if (card) view.knownCards[card.id] = card;
+    }
+    return { view, events: visibleEvents, turnDeadlineAt: record.turnDeadlineAt ?? null };
   }
 
   /**
@@ -358,7 +351,7 @@ export class MatchService {
         ? Math.floor(input.seed) >>> 0
         : generateSeed();
     const matchId = randomUUID();
-    const config = this.buildMatchConfig();
+    const config = buildMatchConfig(this.deps.env);
 
     const { registry, snapshot, createdCount } = await this.loadCardPool();
 
@@ -370,14 +363,9 @@ export class MatchService {
         element: "none",
       },
     ];
-    for (let i = 0; i < playerCount - 1; i++) {
-      players.push({
-        id: `cpu-${i + 1}`,
-        name: CPU_NAMES[i] ?? `CPU ${i + 1}`,
-        isCpu: true,
-        cpuProfile,
-        element: CPU_ELEMENTS[i % CPU_ELEMENTS.length] ?? "none",
-      });
+    for (const [i, profile] of cpuLineup(cpuProfile, playerCount - 1).entries()) {
+      const { name, element } = CPU_CHARACTERS[profile];
+      players.push({ id: `cpu-${i + 1}`, name, isCpu: true, cpuProfile: profile, element });
     }
 
     const initialState = createInitialMatchState({
@@ -392,7 +380,7 @@ export class MatchService {
       seq: initialState.lastEventSeq + 1,
       type: "match.started",
       turn: initialState.turn,
-      message: `${playerCount}人対戦を開始しました`,
+      message: `${playerCount}人の対戦が始まった`,
       meta: {
         mode: "practice",
         seed,
@@ -417,7 +405,7 @@ export class MatchService {
       seed,
       startedAt: new Date().toISOString(),
       finishedLogged: false,
-      turnDeadlineAt: computeDeadline(advanced.state, this.deps.env),
+      turnDeadlineAt: null,
     };
 
     await this.deps.store.saveMatch(record, events);
@@ -444,7 +432,7 @@ export class MatchService {
         ? Math.floor(input.seed) >>> 0
         : generateSeed();
     const matchId = randomUUID();
-    const config = this.buildMatchConfig();
+    const config = buildMatchConfig(this.deps.env);
     const { registry, snapshot, createdCount } = await this.loadCardPool();
 
     const initialState = createInitialMatchState({
@@ -459,7 +447,7 @@ export class MatchService {
       seq: initialState.lastEventSeq + 1,
       type: "match.started",
       turn: initialState.turn,
-      message: `${input.players.length}人${input.mode === "tournament" ? "トーナメント" : "オンライン"}対戦を開始しました`,
+      message: `${input.players.length}人の対戦が始まった`,
       meta: {
         mode: input.mode,
         seed,
@@ -484,7 +472,7 @@ export class MatchService {
       seed,
       startedAt: new Date().toISOString(),
       finishedLogged: false,
-      turnDeadlineAt: computeDeadline(stateWithStart, this.deps.env),
+      turnDeadlineAt: computeDeadline(input.mode, stateWithStart, this.deps.env),
       tournamentContext: input.tournamentContext,
     };
 
@@ -507,6 +495,38 @@ export class MatchService {
     const record = await this.loadOwnedMatch(viewerUserId, matchId);
     const events = await this.deps.store.getEventsSince(matchId, sinceEventSeq);
     return this.toResponse(record, viewerUserId, events);
+  }
+
+  /** 1 手を進め、続く CPU の手番まで済ませて保存し、見ている人へ知らせる。 */
+  private async applyCommand(
+    record: StoredMatchRecord,
+    command: PlayerCommand,
+    nowMs = Date.now(),
+  ): Promise<{ updated: StoredMatchRecord; newEvents: BattleEvent[] }> {
+    const registry = this.registryForRecord(record);
+    let stepped: { nextState: MatchState; events: BattleEvent[] };
+    try {
+      stepped = step(record.state, command, registry);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Invalid match command";
+      throw new MatchError(400, "INVALID_COMMAND", message);
+    }
+
+    const advanced = this.advanceCpuLoop(stepped.nextState, registry);
+    const newEvents = [...stepped.events, ...advanced.events];
+    const updated: StoredMatchRecord = {
+      ...record,
+      state: advanced.state,
+      turnDeadlineAt: computeDeadline(record.mode, advanced.state, this.deps.env, nowMs),
+    };
+
+    await this.deps.store.saveMatch(updated, newEvents);
+    updated.finishedLogged = await this.handleFinishedSideEffects(updated, newEvents);
+    if (updated.finishedLogged && !record.finishedLogged) {
+      await this.deps.store.saveMatch(updated, []);
+    }
+    await this.publishMatchUpdated(updated.state);
+    return { updated, newEvents };
   }
 
   private async executePlayerCommand(input: {
@@ -541,35 +561,8 @@ export class MatchService {
         throw new MatchError(400, "MATCH_ALREADY_FINISHED", "Match has already finished");
       }
 
-      const registry = this.registryForRecord(record);
-      let stepped: { nextState: MatchState; events: BattleEvent[] };
-      try {
-        stepped = step(record.state, input.command, registry);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Invalid match command";
-        throw new MatchError(400, "INVALID_COMMAND", message);
-      }
-
-      const advanced = this.advanceCpuLoop(stepped.nextState, registry);
-      const allNewEvents = [...stepped.events, ...advanced.events];
-
-      const updatedRecord: StoredMatchRecord = {
-        ...record,
-        state: advanced.state,
-        turnDeadlineAt: computeDeadline(advanced.state, this.deps.env),
-      };
-
-      await this.deps.store.saveMatch(updatedRecord, allNewEvents);
-      updatedRecord.finishedLogged = await this.handleFinishedSideEffects(
-        updatedRecord,
-        allNewEvents,
-      );
-      if (updatedRecord.finishedLogged && !record.finishedLogged) {
-        await this.deps.store.saveMatch(updatedRecord, []);
-      }
-      await this.publishMatchUpdated(updatedRecord.state);
-
-      const response = this.toResponse(updatedRecord, input.viewerUserId, allNewEvents);
+      const { updated, newEvents } = await this.applyCommand(record, input.command);
+      const response = this.toResponse(updated, input.viewerUserId, newEvents);
       if (input.idempotencyKey) {
         await this.deps.store.setIdempotencyResponse(input.matchId, input.idempotencyKey, response);
       }
@@ -649,34 +642,19 @@ export class MatchService {
         return this.toResponse(record, viewerUserId, []);
       }
 
-      const registry = this.registryForRecord(record);
-      const stepped = step(record.state, { type: "surrender", playerId: viewerUserId }, registry);
-      const advanced = this.advanceCpuLoop(stepped.nextState, registry);
-      const allNewEvents = [...stepped.events, ...advanced.events];
-
-      const updatedRecord: StoredMatchRecord = {
-        ...record,
-        state: advanced.state,
-        turnDeadlineAt: computeDeadline(advanced.state, this.deps.env),
-      };
-      await this.deps.store.saveMatch(updatedRecord, allNewEvents);
-      updatedRecord.finishedLogged = await this.handleFinishedSideEffects(
-        updatedRecord,
-        allNewEvents,
-      );
-      if (updatedRecord.finishedLogged && !record.finishedLogged) {
-        await this.deps.store.saveMatch(updatedRecord, []);
-      }
-      await this.publishMatchUpdated(updatedRecord.state);
-      return this.toResponse(updatedRecord, viewerUserId, allNewEvents);
+      const { updated, newEvents } = await this.applyCommand(record, {
+        type: "surrender",
+        playerId: viewerUserId,
+      });
+      return this.toResponse(updated, viewerUserId, newEvents);
     });
   }
 
   async tickExpiredMatches(nowMs = Date.now()): Promise<number> {
-    const activeIds = await this.deps.store.listActiveMatchIds();
+    const timedIds = await this.deps.store.listTimedMatchIds();
     let processed = 0;
 
-    for (const matchId of activeIds) {
+    for (const matchId of timedIds) {
       try {
         const didTick = await this.deps.store.withLock(matchId, async () => {
           const record = await this.deps.store.getMatch(matchId);
@@ -691,30 +669,13 @@ export class MatchService {
             return false;
           }
 
-          const registry = this.registryForRecord(record);
-          const autoCommand: PlayerCommand =
+          await this.applyCommand(
+            record,
             record.state.phase === "defense_prompt"
               ? { type: "defend", playerId: waiting.id }
-              : { type: "pray", playerId: waiting.id };
-
-          const stepped = step(record.state, autoCommand, registry);
-          const advanced = this.advanceCpuLoop(stepped.nextState, registry);
-          const allNewEvents = [...stepped.events, ...advanced.events];
-
-          const updatedRecord: StoredMatchRecord = {
-            ...record,
-            state: advanced.state,
-            turnDeadlineAt: computeDeadline(advanced.state, this.deps.env, nowMs),
-          };
-          await this.deps.store.saveMatch(updatedRecord, allNewEvents);
-          updatedRecord.finishedLogged = await this.handleFinishedSideEffects(
-            updatedRecord,
-            allNewEvents,
+              : { type: "pray", playerId: waiting.id },
+            nowMs,
           );
-          if (updatedRecord.finishedLogged && !record.finishedLogged) {
-            await this.deps.store.saveMatch(updatedRecord, []);
-          }
-          await this.publishMatchUpdated(updatedRecord.state);
           return true;
         });
 

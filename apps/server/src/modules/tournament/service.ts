@@ -328,8 +328,8 @@ export class TournamentService {
     return { matchId: started.matchId, tournament: updated };
   }
 
-  async reportMatchResult(
-    actor: SessionUser | null,
+  /** 終わった試合の結果を大会に記す。結果は対戦そのものからだけ受け取り、自己申告はさせない。 */
+  private async recordResult(
     tournamentId: string,
     tournamentMatchId: string,
     winnerUserId: string | null,
@@ -338,14 +338,6 @@ export class TournamentService {
     const match = detail.matches.find((m) => m.id === tournamentMatchId);
     if (!match) {
       throw new TournamentError(404, "MATCH_NOT_FOUND", "Tournament match not found");
-    }
-
-    if (actor) {
-      const isHostOrAdmin = detail.hostUserId === actor.id || actor.role === "admin";
-      const isParticipant = match.playerAId === actor.id || match.playerBId === actor.id;
-      if (!isHostOrAdmin && !isParticipant) {
-        throw new TournamentError(403, "FORBIDDEN", "Not allowed to report this match result");
-      }
     }
 
     if (match.status === "finished" || match.status === "bye") {
@@ -362,11 +354,14 @@ export class TournamentService {
       throw new TournamentError(400, "INVALID_WINNER", "Winner must be one of the match players");
     }
     if (detail.format === "single_elimination" && winnerUserId === null) {
-      throw new TournamentError(
-        400,
-        "DRAW_NOT_ALLOWED",
-        "Single elimination matches require a winner",
-      );
+      // 勝ち抜きでは、引き分けたらもう一度戦う
+      await this.deps.repository.updateMatch(tournamentMatchId, {
+        matchRefId: null,
+        status: "ready",
+      });
+      const rematch = await this.getTournament(tournamentId);
+      await this.publishUpdated(rematch);
+      return rematch;
     }
 
     await this.deps.repository.updateMatch(tournamentMatchId, {
@@ -477,9 +472,9 @@ export class TournamentService {
     winnerUserId: string | null,
   ): Promise<void> {
     try {
-      await this.reportMatchResult(null, tournamentId, tournamentMatchId, winnerUserId);
+      await this.recordResult(tournamentId, tournamentMatchId, winnerUserId);
     } catch (err) {
-      this.deps.logger.warn("Failed to auto-report linked tournament match", {
+      this.deps.logger.warn("Failed to record tournament match result", {
         tournamentId,
         tournamentMatchId,
         error: serializeError(err),

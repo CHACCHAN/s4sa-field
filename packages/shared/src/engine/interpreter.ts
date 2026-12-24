@@ -197,7 +197,7 @@ export function applyStatusToPlayer(
     amount: turns,
     element: statusDef?.element ?? "none",
     vfxPreset: statusDef?.vfxPreset,
-    message: `${target.name}に「${label}」（${turns}ターン）が付与された`,
+    message: `${target.name}に「${label}」がついた（${turns}ターン）`,
   });
 }
 
@@ -248,7 +248,7 @@ export function removeStatusFromPlayer(
       type: "status.removed",
       targetId: target.id,
       statusId: id,
-      message: `${target.name}の「${label}」が解除された`,
+      message: `${target.name}の「${label}」が消えた`,
     });
   }
 }
@@ -324,7 +324,7 @@ export function applyHealToPlayer(
       targetId: target.id,
       amount,
       reason: "hell_disease",
-      message: `地獄病により${target.name}への回復が${amount}ダメージに反転した！`,
+      message: `地獄病のせいで、${target.name}への回復が${amount}ダメージに変わった！`,
     });
     if (target.hp <= 0) {
       markPlayerDefeated(state, events, target, actorId, "hell_disease");
@@ -371,14 +371,13 @@ export function applyResourceChange(
   }
 
   const label = resource === "mp" ? "MP" : resource === "gold" ? "¥" : "最大HP";
-  const sign = rounded > 0 ? `+${rounded}` : `${rounded}`;
   pushEvent(state, events, {
     type: "resource.changed",
     actorId,
     targetId: target.id,
     amount: rounded,
     reason: resource,
-    message: `${target.name}の${label}が${sign}変化した`,
+    message: `${target.name}の${label}が${Math.abs(rounded)}${rounded < 0 ? "減った" : "増えた"}`,
     meta: { resource, mp: target.mp, gold: target.gold, maxHp: target.maxHp },
   });
 }
@@ -779,7 +778,7 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
                   targetId: newTarget.id,
                   statusId: "flash",
                   reason,
-                  message: `閃光により攻撃対象が${newTarget.name}へランダム変更された！`,
+                  message: `閃光で目がくらみ、狙いが${newTarget.name}にそれた！`,
                 });
               } else {
                 pushEvent(ctx.state, ctx.events, {
@@ -788,7 +787,7 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
                   targetId: newTarget.id,
                   statusId: reason,
                   reason,
-                  message: `挑発により攻撃対象が${newTarget.name}へ引き寄せられた！`,
+                  message: `挑発で、狙いが${newTarget.name}に引き寄せられた！`,
                   meta: { previousTargetId: oldTarget },
                 });
               }
@@ -813,7 +812,7 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
               targetId: excludeId,
               statusId: reason,
               reason,
-              message: `${excludedPlayer?.name ?? excludeId}は隠密により単体対象から除外された`,
+              message: `${excludedPlayer?.name ?? excludeId}は隠れていて、狙えなかった`,
             });
           }
         }
@@ -844,7 +843,7 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
             actorId: ctx.actorId,
             statusId: "cold",
             reason: "cold",
-            message: `${getPlayer(ctx.state, ctx.actorId)?.name ?? ctx.actorId}は風邪で行動が不発になった！`,
+            message: `${getPlayer(ctx.state, ctx.actorId)?.name ?? ctx.actorId}は風邪で動けなかった！`,
           });
         } else {
           for (const tid of targets) {
@@ -918,7 +917,6 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
             ctx.state.prngState = pick.prngState;
             const [discarded] = target.hand.splice(pick.value, 1);
             if (discarded) {
-              ctx.state.discardPile.push(discarded);
               pushEvent(ctx.state, ctx.events, {
                 type: "card.discarded",
                 actorId: ctx.ownerId,
@@ -994,7 +992,7 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
               actorId: ctx.ownerId,
               targetId: target.id,
               cardId: ctx.cardDef?.id,
-              message: `${target.name}は即死効果を受けた！`,
+              message: `${target.name}は一撃で倒された！`,
             });
             markPlayerDefeated(ctx.state, ctx.events, target, ctx.ownerId, "instant_defeat");
           }

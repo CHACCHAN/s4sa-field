@@ -7,7 +7,7 @@ import type { Database } from "../../infra/db";
 export const MATCH_STATE_TTL_SEC = 4 * 60 * 60; // 4 hours per docs/03 Sec 2
 export const MATCH_IDEMPOTENCY_TTL_SEC = 2 * 60; // 2 minutes per docs/03 Sec 2
 export const MATCH_LOCK_TTL_MS = 5_000; // 5 seconds per docs/03 Sec 2
-const ACTIVE_MATCHES_SET_KEY = "match:active";
+const TIMED_MATCHES_SET_KEY = "match:timed";
 
 const matchStateKey = (matchId: string) => `match:${matchId}:state`;
 const matchEventsKey = (matchId: string) => `match:${matchId}:events`;
@@ -50,7 +50,8 @@ export interface MatchStore {
   getIdempotencyResponse<T>(matchId: string, key: string): Promise<T | null>;
   setIdempotencyResponse<T>(matchId: string, key: string, value: T): Promise<void>;
   withLock<T>(matchId: string, fn: () => Promise<T>): Promise<T>;
-  listActiveMatchIds(): Promise<string[]>;
+  /** 持ち時間を見張る必要のある対戦 */
+  listTimedMatchIds(): Promise<string[]>;
 }
 
 export interface MatchLogRepository {
@@ -90,10 +91,10 @@ export class RedisPracticeMatchStore implements MatchStore {
       multi.rpush(eventsK, ...newEvents.map((ev) => JSON.stringify(ev)));
       multi.expire(eventsK, MATCH_STATE_TTL_SEC);
     }
-    if (record.state.phase === "finished") {
-      multi.srem(ACTIVE_MATCHES_SET_KEY, matchId);
+    if (record.turnDeadlineAt === null) {
+      multi.srem(TIMED_MATCHES_SET_KEY, matchId);
     } else {
-      multi.sadd(ACTIVE_MATCHES_SET_KEY, matchId);
+      multi.sadd(TIMED_MATCHES_SET_KEY, matchId);
     }
     await multi.exec();
   }
@@ -150,8 +151,8 @@ export class RedisPracticeMatchStore implements MatchStore {
     }
   }
 
-  async listActiveMatchIds(): Promise<string[]> {
-    return this.redis.smembers(ACTIVE_MATCHES_SET_KEY);
+  async listTimedMatchIds(): Promise<string[]> {
+    return this.redis.smembers(TIMED_MATCHES_SET_KEY);
   }
 }
 
@@ -159,7 +160,7 @@ export class InMemoryPracticeMatchStore implements MatchStore {
   private readonly matches = new Map<string, StoredMatchRecord>();
   private readonly events = new Map<string, BattleEvent[]>();
   private readonly idempotency = new Map<string, string>();
-  private readonly activeIds = new Set<string>();
+  private readonly timedIds = new Set<string>();
   private readonly lockChains = new Map<string, Promise<void>>();
 
   async getMatch(matchId: string): Promise<StoredMatchRecord | null> {
@@ -175,10 +176,10 @@ export class InMemoryPracticeMatchStore implements MatchStore {
       current.push(...(JSON.parse(JSON.stringify(newEvents)) as BattleEvent[]));
       this.events.set(id, current);
     }
-    if (record.state.phase === "finished") {
-      this.activeIds.delete(id);
+    if (record.turnDeadlineAt === null) {
+      this.timedIds.delete(id);
     } else {
-      this.activeIds.add(id);
+      this.timedIds.add(id);
     }
   }
 
@@ -216,8 +217,8 @@ export class InMemoryPracticeMatchStore implements MatchStore {
     }
   }
 
-  async listActiveMatchIds(): Promise<string[]> {
-    return Array.from(this.activeIds);
+  async listTimedMatchIds(): Promise<string[]> {
+    return Array.from(this.timedIds);
   }
 }
 

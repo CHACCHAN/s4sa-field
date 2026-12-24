@@ -5,13 +5,10 @@ import {
   aiSseEventSchema,
   type BalanceReport,
   type CardCategory,
-  type CardPatchProposal,
   cardPatchProposalSchema,
   type EffectGraphV1,
   type Element,
-  IR_VERSION,
   type SimulateCardResponse,
-  VFX_TEMPLATES,
   type VfxPresetV1,
   validateEffectGraph,
   vfxPresetV1Schema,
@@ -20,6 +17,7 @@ import type Redis from "ioredis";
 import type { Env } from "../../config/env";
 import { type Logger, serializeError } from "../../infra/logger";
 import type { EditorService } from "../editor";
+import { mockProposal } from "./mock";
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -224,12 +222,12 @@ const OPENAI_TOOLS = [
 ] as const;
 
 const SYSTEM_PROMPT = [
-  "You are the S4SA Field Card Design AI Assistant embedded in the visual node-graph editor.",
-  "Cards use EffectGraphV1 JSON (no arbitrary code/eval) and VfxPresetV1 JSON (max 3 layers).",
-  "Always use get_editor_catalog if you need valid node types or balance caps.",
-  "Always run evaluate_balance before proposing a card patch, and optionally simulate_card to verify performance.",
-  "Submit final card changes via propose_card_patch so the user can review the diff, balance report, and VFX preview before applying.",
-  "Respond concisely in Japanese.",
+  "You help players of S4SA Field design a card inside its card workshop. Reply in plain, short Japanese without technical terms.",
+  "The game: every player starts with 40 HP and wins by bringing the others to 0. Cards cost MP and gold (¥). Each turn a player draws one card, gains 1 MP and 1 ¥, then uses cards or prays (draw one more, +2 MP, +2 ¥).",
+  "A finished card goes into everyone's deck, so keep it fun for both sides: one clear idea per card, a short evocative Japanese name, and a one-sentence description that states exactly what happens.",
+  "Effects are EffectGraphV1 JSON and visuals are VfxPresetV1 JSON (at most 3 layers). Call get_editor_catalog when unsure which parts exist.",
+  "Call evaluate_balance before proposing. Use simulate_card when the card is unusual.",
+  "Always hand over the card with propose_card_patch. The player decides whether to use it.",
 ].join("\n");
 
 function resolveChatCompletionsUrl(baseUrl: string): string {
@@ -238,262 +236,6 @@ function resolveChatCompletionsUrl(baseUrl: string): string {
     return `${trimmed}/chat/completions`;
   }
   return `${trimmed}/v1/chat/completions`;
-}
-
-function buildMockProposalFromPrompt(prompt: string): {
-  proposal: CardPatchProposal;
-  reply: string;
-} {
-  const lower = prompt.toLowerCase();
-
-  if (
-    prompt.includes("即死") ||
-    prompt.includes("例外") ||
-    prompt.includes("ロマン") ||
-    prompt.includes("昇天") ||
-    lower.includes("instant")
-  ) {
-    const effectGraph: EffectGraphV1 = {
-      irVersion: IR_VERSION,
-      id: "ai_mock_ascension_lance",
-      nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "sel", type: "target.select", params: { mode: "selected" } },
-        { id: "ch", type: "cond.chance", params: { probability: 0.15 } },
-        { id: "kill", type: "action.instant_defeat", params: { bypassDefense: false } },
-        {
-          id: "dmg",
-          type: "action.deal_damage",
-          params: { amount: 6, element: "light", kind: "flat" },
-        },
-        { id: "vfx", type: "vfx.emit", params: { presetRef: "self" } },
-      ],
-      edges: [
-        { from: "t1", fromPort: "flow", to: "ch", toPort: "flow" },
-        { from: "ch", fromPort: "true", to: "kill", toPort: "flow" },
-        { from: "ch", fromPort: "false", to: "dmg", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "kill", toPort: "target" },
-        { from: "sel", fromPort: "target", to: "dmg", toPort: "target" },
-        { from: "kill", fromPort: "flow", to: "vfx", toPort: "flow" },
-        { from: "dmg", fromPort: "flow", to: "vfx", toPort: "flow" },
-      ],
-    };
-    return {
-      proposal: {
-        name: "昇天の審判槍",
-        description: "15%で即死を与える例外枠ロマン兵器。外れても光属性6ダメージ。",
-        category: "miracle",
-        element: "light",
-        costMp: 14,
-        costGold: 0,
-        effectGraph,
-        vfxPreset: VFX_TEMPLATES.exception,
-        summary: "例外枠（発動率15% / MP14 / 出現重み低）の即死ロマンカードを生成しました。",
-      },
-      reply:
-        "ご要望に合わせて例外枠（tier: exception）の即死ロマンカード「昇天の審判槍」を設計しました。発動率15%・消費MP14でバランス制約を満たし、外れ時にも最低限の光属性ダメージが入ります。差分と試運転結果を確認して「この案を使う」を押してください。",
-    };
-  }
-
-  if (
-    prompt.includes("回復") ||
-    prompt.includes("ヒール") ||
-    prompt.includes("治癒") ||
-    lower.includes("heal")
-  ) {
-    const effectGraph: EffectGraphV1 = {
-      irVersion: IR_VERSION,
-      id: "ai_mock_spring_blessing",
-      nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "sel", type: "target.select", params: { mode: "self" } },
-        { id: "heal", type: "action.heal", params: { amount: 14, kind: "flat" } },
-        { id: "vfx", type: "vfx.emit", params: { presetRef: "self" } },
-      ],
-      edges: [
-        { from: "t1", fromPort: "flow", to: "heal", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "heal", toPort: "target" },
-        { from: "heal", fromPort: "flow", to: "vfx", toPort: "flow" },
-      ],
-    };
-    return {
-      proposal: {
-        name: "清泉の祝福",
-        description: "自身のHPを14回復する奇跡カード。",
-        category: "miracle",
-        element: "water",
-        costMp: 5,
-        costGold: 0,
-        effectGraph,
-        vfxPreset: VFX_TEMPLATES.heal,
-        summary: "MP5でHP14回復する通常枠の回復カードを作成しました。",
-      },
-      reply:
-        "通常枠の回復カード「清泉の祝福」を作成しました。バランス評価とシミュレーションを確認したうえで、問題なければエディタに反映してください。",
-    };
-  }
-
-  if (prompt.includes("挑発") || prompt.includes("かばう") || lower.includes("taunt")) {
-    const effectGraph: EffectGraphV1 = {
-      irVersion: IR_VERSION,
-      id: "ai_mock_iron_vow",
-      nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "sel", type: "target.select", params: { mode: "self" } },
-        {
-          id: "st",
-          type: "status.apply",
-          params: { statusId: "taunt_redirect", turns: 2 },
-        },
-        { id: "vfx", type: "vfx.emit", params: { presetRef: "self" } },
-      ],
-      edges: [
-        { from: "t1", fromPort: "flow", to: "st", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "st", toPort: "target" },
-        { from: "st", fromPort: "flow", to: "vfx", toPort: "flow" },
-      ],
-    };
-    return {
-      proposal: {
-        name: "守護者の咆哮",
-        description: "2ターンの間、単体攻撃を自身へ引きつける（挑発/かばう）。",
-        category: "miracle",
-        element: "earth",
-        costMp: 3,
-        costGold: 0,
-        effectGraph,
-        vfxPreset: VFX_TEMPLATES.taunt,
-        summary: "集団戦・チーム戦向けの挑発（taunt_redirect）付与カードを作成しました。",
-      },
-      reply:
-        "集団戦・チーム戦で味方を守れる挑発カード「守護者の咆哮」を生成しました。taunt_redirectを2ターン付与し、専用VFXも設定しています。",
-    };
-  }
-
-  if (
-    prompt.includes("隠密") ||
-    prompt.includes("ステルス") ||
-    prompt.includes("隠れ") ||
-    lower.includes("stealth")
-  ) {
-    const effectGraph: EffectGraphV1 = {
-      irVersion: IR_VERSION,
-      id: "ai_mock_shadow_veil",
-      nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "sel", type: "target.select", params: { mode: "self" } },
-        {
-          id: "st",
-          type: "status.apply",
-          params: { statusId: "stealth_untargetable", turns: 2 },
-        },
-        { id: "vfx", type: "vfx.emit", params: { presetRef: "self" } },
-      ],
-      edges: [
-        { from: "t1", fromPort: "flow", to: "st", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "st", toPort: "target" },
-        { from: "st", fromPort: "flow", to: "vfx", toPort: "flow" },
-      ],
-    };
-    return {
-      proposal: {
-        name: "夜霧の帳",
-        description: "2ターンの間、単体攻撃の対象候補から外れる（隠密）。",
-        category: "miracle",
-        element: "dark",
-        costMp: 4,
-        costGold: 0,
-        effectGraph,
-        vfxPreset: VFX_TEMPLATES.stealth,
-        summary: "集団戦向けの隠密（stealth_untargetable）付与カードを作成しました。",
-      },
-      reply:
-        "単体攻撃から身を隠す隠密カード「夜霧の帳」を設計しました。バランス評価とVFXプレビューをご確認のうえ反映してください。",
-    };
-  }
-
-  if (prompt.includes("水") || lower.includes("water")) {
-    const effectGraph: EffectGraphV1 = {
-      irVersion: IR_VERSION,
-      id: "ai_mock_tidal_spear",
-      nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "sel", type: "target.select", params: { mode: "selected" } },
-        {
-          id: "dmg",
-          type: "action.deal_damage",
-          params: { amount: 10, element: "water", kind: "flat" },
-        },
-        { id: "ch", type: "cond.chance", params: { probability: 0.35 } },
-        { id: "st", type: "status.apply", params: { statusId: "cold", turns: 2 } },
-        { id: "vfx", type: "vfx.emit", params: { presetRef: "self" } },
-      ],
-      edges: [
-        { from: "t1", fromPort: "flow", to: "dmg", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "dmg", toPort: "target" },
-        { from: "dmg", fromPort: "flow", to: "vfx", toPort: "flow" },
-        { from: "vfx", fromPort: "flow", to: "ch", toPort: "flow" },
-        { from: "ch", fromPort: "true", to: "st", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "st", toPort: "target" },
-      ],
-    };
-    return {
-      proposal: {
-        name: "氷潮の槍",
-        description: "水属性10ダメージを与え、35%で風邪（2ターン）を付与する。",
-        category: "weapon",
-        element: "water",
-        costMp: 4,
-        costGold: 0,
-        effectGraph,
-        vfxPreset: VFX_TEMPLATES.water,
-        summary: "水属性10ダメージ＋35%で風邪付与の通常枠武器を作成しました。",
-      },
-      reply:
-        "水属性の攻撃カード「氷潮の槍」を設計しました。35%の確率で風邪を付与し、通常枠バランス上限内に収まっています。",
-    };
-  }
-
-  // Default / 火
-  const effectGraph: EffectGraphV1 = {
-    irVersion: IR_VERSION,
-    id: "ai_mock_ember_blade",
-    nodes: [
-      { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-      { id: "sel", type: "target.select", params: { mode: "selected" } },
-      {
-        id: "dmg",
-        type: "action.deal_damage",
-        params: { amount: 10, element: "fire", kind: "flat" },
-      },
-      { id: "vfx", type: "vfx.emit", params: { presetRef: "self" } },
-      { id: "ch", type: "cond.chance", params: { probability: 0.3 } },
-      { id: "st", type: "status.apply", params: { statusId: "poison", turns: 2 } },
-    ],
-    edges: [
-      { from: "t1", fromPort: "flow", to: "dmg", toPort: "flow" },
-      { from: "sel", fromPort: "target", to: "dmg", toPort: "target" },
-      { from: "dmg", fromPort: "flow", to: "vfx", toPort: "flow" },
-      { from: "vfx", fromPort: "flow", to: "ch", toPort: "flow" },
-      { from: "ch", fromPort: "true", to: "st", toPort: "flow" },
-      { from: "sel", fromPort: "target", to: "st", toPort: "target" },
-    ],
-  };
-  return {
-    proposal: {
-      name: "紅蓮の魔剣",
-      description: "火属性10ダメージを与え、30%で毒（2ターン）を付与する。",
-      category: "weapon",
-      element: "fire",
-      costMp: 4,
-      costGold: 0,
-      effectGraph,
-      vfxPreset: VFX_TEMPLATES.fire,
-      summary: "火属性10ダメージ＋30%毒付与の通常枠武器を作成しました。",
-    },
-    reply:
-      "火属性の武器カード「紅蓮の魔剣」を設計しました。バランス評価と仮想試運転を実行済みです。問題なければ「この案を使う」を押して適用してください。",
-  };
 }
 
 export class AiService {
@@ -693,7 +435,7 @@ export class AiService {
   ): Promise<void> {
     const lastUserMessage = [...request.messages].reverse().find((m) => m.role === "user");
     const prompt = lastUserMessage?.content ?? "";
-    const { proposal, reply } = buildMockProposalFromPrompt(prompt);
+    const { proposal, reply } = mockProposal(prompt);
 
     // Tool 1: get_editor_catalog
     const catalogCallId = `call_${randomUUID().slice(0, 8)}`;

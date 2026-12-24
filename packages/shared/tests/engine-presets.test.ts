@@ -17,7 +17,12 @@ import {
   step,
 } from "../src/engine";
 import { validateEffectGraph } from "../src/ir";
-import { createOfficialRegistry, OFFICIAL_CARDS, OFFICIAL_STATUSES } from "../src/presets";
+import {
+  createOfficialRegistry,
+  OFFICIAL_CARDS,
+  OFFICIAL_REGISTRY,
+  OFFICIAL_STATUSES,
+} from "../src/presets";
 import { vfxPresetV1Schema } from "../src/vfx";
 
 const DEFAULT_MATCH_CONFIG: MatchConfig = {
@@ -28,6 +33,8 @@ const DEFAULT_MATCH_CONFIG: MatchConfig = {
   defaultGold: 20,
   initialHandSize: 6,
   maxHandSize: 9,
+  turnDraw: 1,
+  turnIncome: 1,
   engineMaxSteps: 64,
   engineMaxChainDepth: 8,
 };
@@ -624,5 +631,57 @@ describe("Team battle rules & simulateCardTrials", () => {
     });
     expect(clamped.trials).toBe(200);
     expect(clamped.mode).toBe("4p");
+  });
+});
+
+describe("手札の流れ", () => {
+  const start = (players = 2) =>
+    createInitialMatchState({
+      matchId: "flow",
+      seed: 11,
+      config: DEFAULT_MATCH_CONFIG,
+      registry: OFFICIAL_REGISTRY,
+      players: Array.from({ length: players }, (_, i) => ({ id: `p${i}`, name: `P${i}` })),
+    });
+
+  test("番のはじめに1枚引き、MPと¥が1ずつ増える", () => {
+    const { nextState } = step(start(), { type: "pray", playerId: "p0" }, OFFICIAL_REGISTRY);
+    const next = nextState.players[1];
+    expect(nextState.activePlayerIndex).toBe(1);
+    expect(next?.hand).toHaveLength(7);
+    expect(next?.mp).toBe(11);
+    expect(next?.gold).toBe(21);
+  });
+
+  test("手札が上限のときに祈ると、いちばん古い札と取り替わる", () => {
+    const state = start();
+    const actor = state.players[0];
+    if (!actor) throw new Error("missing player");
+    actor.hand = ["card_iron_sword", ...Array(8).fill("card_iron_armor")];
+    const { nextState, events } = step(state, { type: "pray", playerId: "p0" }, OFFICIAL_REGISTRY);
+    expect(nextState.players[0]?.hand).toHaveLength(9);
+    expect(nextState.players[0]?.hand.slice(0, 8)).toEqual(Array(8).fill("card_iron_armor"));
+    expect(events.some((e) => e.type === "card.discarded" && e.cardId === "card_iron_sword")).toBe(
+      true,
+    );
+  });
+
+  test("攻撃を受けている途中で抜けても、残りの人で対戦が続く", () => {
+    const state = start(3);
+    const attacker = state.players[0];
+    if (!attacker) throw new Error("missing player");
+    attacker.hand = ["card_tidal_wave"];
+    const attacked = step(
+      state,
+      { type: "play_card", playerId: "p0", cardIndex: 0 },
+      OFFICIAL_REGISTRY,
+    ).nextState;
+    expect(attacked.phase).toBe("defense_prompt");
+    const left = step(attacked, { type: "surrender", playerId: "p1" }, OFFICIAL_REGISTRY).nextState;
+    expect(left.phase).toBe("defense_prompt");
+    expect(left.pendingAttack?.targetPlayerIds[left.pendingAttack.currentDefenseIndex]).toBe("p2");
+    const after = step(left, { type: "defend", playerId: "p2" }, OFFICIAL_REGISTRY).nextState;
+    expect(after.phase).toBe("action_select");
+    expect(after.players[after.activePlayerIndex]?.id).toBe("p2");
   });
 });

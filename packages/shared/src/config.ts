@@ -20,6 +20,8 @@ export const publicConfigSchema = z.object({
     defaultGold: z.number(),
     initialHandSize: z.number(),
     maxHandSize: z.number(),
+    turnDraw: z.number(),
+    turnIncome: z.number(),
     maxPlayers: z.number(),
     turnTimeoutSec: z.number(),
     defenseTimeoutSec: z.number(),

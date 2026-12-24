@@ -125,6 +125,14 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().positive().default(9),
     ),
+    GAME_TURN_DRAW: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().nonnegative().default(1),
+    ),
+    GAME_TURN_INCOME: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().nonnegative().default(1),
+    ),
     GAME_MAX_PLAYERS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(2).default(8)),
     GAME_TURN_TIMEOUT_SEC: z.preprocess(
       emptyToUndefined,

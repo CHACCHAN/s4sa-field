@@ -133,7 +133,7 @@ describe("ai module", () => {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: authCookie },
       body: JSON.stringify({
-        messages: [{ role: "user", content: "例外枠の即死ロマンカードを作って" }],
+        messages: [{ role: "user", content: "めったに当たらない即死のカードを作って" }],
       }),
     });
 
@@ -153,7 +153,7 @@ describe("ai module", () => {
     const proposalEvt = events.find((e) => e.type === "proposal");
     expect(proposalEvt).toBeDefined();
     if (proposalEvt && proposalEvt.type === "proposal") {
-      expect(proposalEvt.proposal.costMp).toBe(14);
+      expect(proposalEvt.proposal.costMp).toBe(8);
       const report = proposalEvt.balanceReport as { tier: string; valid: boolean };
       expect(report.tier).toBe("exception");
       expect(report.valid).toBe(true);

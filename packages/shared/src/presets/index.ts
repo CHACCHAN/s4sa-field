@@ -20,3 +20,4 @@ export function createOfficialRegistry(): EffectRegistry {
 }
 
 export const OFFICIAL_REGISTRY: EffectRegistry = createOfficialRegistry();
+export * from "./characters";
