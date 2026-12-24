@@ -276,7 +276,7 @@ export function NodeGraphEditor({
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-        <h2 className="font-serif text-xl font-medium">効果</h2>
+        <h2 className="font-serif text-xl">効果</h2>
         <div className="flex gap-1.5">
           {selectedEdgeId ? (
             <Button size="sm" variant="danger" onClick={handleDeleteSelectedEdge}>
@@ -293,7 +293,7 @@ export function NodeGraphEditor({
       </div>
 
       {paletteOpen ? (
-        <div className="mb-3 rounded-lg bg-paper-deep p-3">
+        <div className="mb-3 bg-paper-deep p-3">
           <div className="mb-3 flex flex-wrap gap-1">
             {NODE_CATEGORY_ORDER.map((cat) => (
               <button
@@ -301,7 +301,7 @@ export function NodeGraphEditor({
                 type="button"
                 aria-pressed={activeCategory === cat}
                 onClick={() => setActiveCategory(cat)}
-                className={`rounded-md px-2.5 py-1 text-[13px] ${
+                className={`px-2.5 py-1 text-[13px] ${
                   activeCategory === cat ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-edge"
                 }`}
               >
@@ -315,9 +315,9 @@ export function NodeGraphEditor({
                 key={entry.type}
                 type="button"
                 onClick={() => handleAddNode(entry)}
-                className="rounded-lg border border-rule bg-field px-3 py-2 text-left hover:border-ink"
+                className="border border-rule bg-field px-3 py-2 text-left hover:border-ink"
               >
-                <span className="block text-sm font-medium">{entry.label}</span>
+                <span className="block text-sm">{entry.label}</span>
                 <span className="block text-[12px] text-ink-soft">{entry.description}</span>
               </button>
             ))}
@@ -333,7 +333,7 @@ export function NodeGraphEditor({
         </Notice>
       ) : null}
 
-      <div className="relative min-h-[380px] flex-1 overflow-hidden rounded-t-lg border border-ink/30 bg-paper">
+      <div className="relative min-h-[380px] flex-1 overflow-hidden border border-ink/30 bg-paper">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -363,8 +363,11 @@ export function NodeGraphEditor({
           defaultEdgeOptions={{ type: "smoothstep" }}
           proOptions={{ hideAttribution: true }}
         >
-          <Background color="#cfcabb" gap={22} size={1.5} />
-          <Controls showInteractive={false} />
+          <Background color="var(--color-rule)" gap={22} size={1.5} />
+          <Controls
+            showInteractive={false}
+            className="[--xy-controls-button-background-color:var(--color-paper-deep)] [--xy-controls-button-background-color-hover:var(--color-paper-edge)] [--xy-controls-button-border-color:var(--color-rule)] [--xy-controls-button-color:var(--color-ink)] [--xy-controls-button-color-hover:var(--color-ink)]"
+          />
         </ReactFlow>
         <div className="pointer-events-none absolute top-2 right-3 flex gap-3 text-[11px] text-ink-soft">
           {Object.values(PORT_TYPE_META).map((port) => (
@@ -376,7 +379,7 @@ export function NodeGraphEditor({
         </div>
       </div>
 
-      <div className="max-h-64 min-h-20 overflow-y-auto rounded-b-lg border border-t-0 border-ink/30 bg-paper-deep p-4">
+      <div className="max-h-64 min-h-20 overflow-y-auto border border-t-0 border-ink/30 bg-paper-deep p-4">
         {selectedFlowNode ? (
           <NodeParamEditor
             node={selectedFlowNode.data.effectNode}

@@ -38,7 +38,7 @@ export function CreateTournamentDialog({
   return (
     <Dialog label="大会をひらく" className="w-[min(32rem,calc(100vw-2rem))]" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-6">
-        <h2 className="font-serif text-3xl font-medium">大会をひらく</h2>
+        <h2 className="font-serif text-3xl">大会をひらく</h2>
         {error ? <Notice tone="error">{error}</Notice> : null}
         <Field label="大会名" htmlFor="tournament-name">
           <input

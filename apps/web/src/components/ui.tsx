@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { type ButtonHTMLAttributes, type ReactNode, useEffect, useRef } from "react";
+import { Caduceus } from "./emblems";
 
 /* 画面全体で使う部品。ページ側では独自のボタンや入力欄のスタイルを書かない。 */
 
@@ -7,15 +8,15 @@ export type ButtonVariant = "primary" | "secondary" | "quiet" | "danger";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary: "bg-ink text-paper hover:bg-ink-soft",
-  secondary: "border border-ink/35 bg-paper text-ink hover:border-ink",
+  secondary: "border border-ink/45 bg-paper text-ink hover:border-ink hover:bg-paper-edge",
   quiet: "text-ink-soft hover:bg-paper-edge hover:text-ink",
   danger: "border border-blood/40 bg-paper text-blood hover:border-blood hover:bg-blood-wash",
 };
 
 const BUTTON_SIZES = {
-  sm: "gap-1.5 rounded-lg px-3 py-1.5 text-[13px]",
-  md: "gap-2 rounded-xl px-5 py-2.5 text-[15px]",
-  lg: "gap-2 rounded-2xl px-8 py-4 text-lg",
+  sm: "gap-1.5 px-3 py-1.5 text-sm",
+  md: "gap-2 px-5 py-2.5 text-base",
+  lg: "gap-2 px-8 py-4 text-xl",
 };
 
 export function Button({
@@ -31,14 +32,14 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center font-dot tracking-wide whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
       {...rest}
     />
   );
 }
 
 export const INPUT_CLASS =
-  "w-full rounded-xl border border-ink/25 bg-field px-4 py-3 text-base text-ink placeholder:text-ink-faint/80 transition-colors hover:border-ink/50 focus:border-ink focus:outline-none disabled:opacity-50";
+  "w-full border border-ink/25 bg-field px-4 py-3 text-base text-ink placeholder:text-ink-faint/80 transition-colors hover:border-ink/50 focus:border-ink focus:outline-none disabled:opacity-50";
 
 export function Field({
   label,
@@ -53,7 +54,7 @@ export function Field({
 }) {
   return (
     <div>
-      <label htmlFor={htmlFor} className="mb-1.5 block text-sm font-medium">
+      <label htmlFor={htmlFor} className="mb-1.5 block font-dot">
         {label}
       </label>
       {children}
@@ -79,10 +80,7 @@ export function Segmented<T extends string | number>({
   onChange: (value: T) => void;
 }) {
   return (
-    <fieldset
-      aria-label={label}
-      className="inline-flex rounded-xl border border-ink/20 bg-ink/5 p-1"
-    >
+    <fieldset aria-label={label} className="inline-flex border border-ink/45 p-1">
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -92,9 +90,9 @@ export function Segmented<T extends string | number>({
             aria-pressed={active}
             disabled={disabled}
             onClick={() => onChange(option.value)}
-            className={`flex-1 rounded-md whitespace-nowrap transition-colors disabled:opacity-50 ${
-              size === "sm" ? "px-2.5 py-1 text-[13px]" : "px-4 py-2 text-sm"
-            } ${active ? "bg-ink font-medium text-paper" : "text-ink-soft hover:text-ink"}`}
+            className={`flex-1 font-dot whitespace-nowrap transition-colors disabled:opacity-50 ${
+              size === "sm" ? "px-2.5 py-1 text-sm" : "px-4 py-2 text-base"
+            } ${active ? "bg-ink text-paper" : "text-ink-soft hover:text-ink"}`}
           >
             {option.label}
           </button>
@@ -126,7 +124,7 @@ export function Notice({
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
-      className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[15px] ${NOTICE_TONES[tone]} ${className}`}
+      className={`flex items-center justify-between gap-3 border px-4 py-3 text-[15px] ${NOTICE_TONES[tone]} ${className}`}
     >
       <div>{children}</div>
       {onDismiss ? (
@@ -134,7 +132,7 @@ export function Notice({
           type="button"
           onClick={onDismiss}
           aria-label="閉じる"
-          className="-mr-1 rounded p-1 text-ink-soft hover:text-ink"
+          className="-mr-1 p-1 text-ink-soft hover:text-ink"
         >
           <X className="h-4 w-4" />
         </button>
@@ -156,7 +154,7 @@ export function Section({
   return (
     <section className="pt-12">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-serif text-3xl font-medium">{title}</h2>
+        <h2 className="font-serif text-3xl">{title}</h2>
         {aside}
       </div>
       {children}
@@ -166,7 +164,10 @@ export function Section({
 
 export function EmptyState({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-3xl bg-paper-deep px-6 py-12 text-center text-ink-soft">{children}</p>
+    <div className="frame px-6 py-10 text-center text-ink-soft">
+      <Caduceus className="mx-auto mb-5 w-28 opacity-60" />
+      <p>{children}</p>
+    </div>
   );
 }
 
@@ -196,7 +197,7 @@ export function Dialog({
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
       aria-label={label}
-      className={`on-paper m-auto rounded-3xl bg-paper backdrop:bg-night/80 ${className}`}
+      className={`m-auto border border-ink bg-paper text-ink backdrop:bg-paper/80 ${className}`}
     >
       {/* 長い中身を送っても、閉じるボタンは右上に残す */}
       <div className="sticky top-3 z-10 h-0">
@@ -204,7 +205,7 @@ export function Dialog({
           type="button"
           onClick={() => ref.current?.close()}
           aria-label="閉じる"
-          className="absolute top-0 right-3 rounded-full bg-paper p-2.5 text-ink-soft hover:bg-paper-edge hover:text-ink"
+          className="absolute top-0 right-3 bg-paper p-2.5 text-ink-soft hover:bg-paper-edge hover:text-ink"
         >
           <X className="h-5 w-5" />
         </button>

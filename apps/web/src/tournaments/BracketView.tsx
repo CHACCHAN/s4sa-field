@@ -81,24 +81,22 @@ export function BracketView({
     ];
 
     return (
-      <li key={match.id} className="overflow-hidden rounded-2xl bg-paper-deep">
+      <li key={match.id} className="border border-rule">
         {sides.map((side, i) => {
           const won = side.id !== null && match.winnerUserId === side.id;
           return (
             <div
               key={side.id ?? `empty-${i === 0 ? "a" : "b"}`}
               className={`flex justify-between gap-3 px-4 py-3 font-serif text-lg ${i === 0 ? "border-b border-rule" : ""} ${
-                won ? "font-semibold" : match.winnerUserId ? "text-ink-faint" : ""
+                match.winnerUserId && !won ? "text-ink-faint" : ""
               }`}
             >
               <span className="truncate">{side.name}</span>
-              {won ? (
-                <span className="shrink-0 font-sans text-sm font-medium text-clay-deep">勝ち</span>
-              ) : null}
+              {won ? <span className="shrink-0 font-sans text-sm text-gold">勝ち</span> : null}
             </div>
           );
         })}
-        <div className="flex min-h-11 items-center justify-between gap-2 bg-paper-edge/60 px-4 py-2 text-sm text-ink-soft">
+        <div className="flex min-h-11 items-center justify-between gap-2 bg-paper-deep px-4 py-2 text-sm text-ink-soft">
           {STATUS_LABELS[match.status]}
           {canJoin || canStart ? (
             <Button
@@ -131,7 +129,7 @@ export function BracketView({
             {computeStandings(tournament).map((row, index) => (
               <tr key={row.userId} className="border-b border-rule">
                 <td className="numerals py-2 text-lg">{index + 1}</td>
-                <td className="py-2 font-medium">{row.name}</td>
+                <td className="py-2">{row.name}</td>
                 <td className="numerals py-2 text-right text-lg">{row.wins}</td>
                 <td className="numerals py-2 text-right text-lg">{row.losses}</td>
               </tr>
@@ -141,7 +139,7 @@ export function BracketView({
         <div className="space-y-6">
           {rounds.map(({ roundNo, matches }) => (
             <div key={roundNo}>
-              <h3 className="mb-2 font-serif text-lg font-medium">第{roundNo}節</h3>
+              <h3 className="mb-2 font-serif text-lg">第{roundNo}節</h3>
               <ul className="grid gap-3 sm:grid-cols-2">{matches.map(renderMatch)}</ul>
             </div>
           ))}
@@ -154,7 +152,7 @@ export function BracketView({
     <div className="flex gap-8 overflow-x-auto pb-2">
       {rounds.map(({ roundNo, matches }) => (
         <div key={roundNo} className="flex min-w-60 flex-1 flex-col">
-          <h3 className="mb-3 font-serif text-xl font-medium">
+          <h3 className="mb-3 font-serif text-xl">
             {roundNo === rounds.length && matches.length === 1 ? "決勝" : `第${roundNo}回戦`}
           </h3>
           <ul className="flex flex-1 flex-col justify-around gap-4">{matches.map(renderMatch)}</ul>

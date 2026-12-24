@@ -105,7 +105,7 @@ export function IrFlowNodeComponent({ data, selected }: NodeProps<IrFlowNode>) {
           width: 11,
           height: 11,
           background: PORT_TYPE_META[port.type].color,
-          border: "2px solid #ffffff",
+          border: "2px solid var(--color-paper)",
         }}
       />
       {portLabel(port.name)}
@@ -114,17 +114,15 @@ export function IrFlowNodeComponent({ data, selected }: NodeProps<IrFlowNode>) {
 
   return (
     <div
-      className={`max-w-60 min-w-44 rounded-lg border bg-field text-ink ${
-        selected ? "border-clay ring-2 ring-clay" : "border-ink/35"
+      className={`max-w-60 min-w-44 border bg-field text-ink ${
+        selected ? "border-gold ring-2 ring-gold" : "border-ink/35"
       }`}
     >
       <div className="px-3 pt-2 pb-1.5">
-        <div className="text-[13px] font-medium" style={{ color: visual.color }}>
+        <div className="text-[13px]" style={{ color: visual.color }}>
           {effectNode.label ?? catalogEntry?.label ?? effectNode.type}
         </div>
-        {summary ? (
-          <div className="truncate font-serif text-[15px] font-semibold">{summary}</div>
-        ) : null}
+        {summary ? <div className="truncate font-serif text-[15px]">{summary}</div> : null}
       </div>
       <div className="relative grid grid-cols-2 border-t border-rule py-1.5 text-[11px] text-ink-soft">
         <div>{inputs.map((port, i) => renderPort(port, i, "in"))}</div>

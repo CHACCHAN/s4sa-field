@@ -16,6 +16,8 @@ export interface Stage {
   /** 中身が変わったら、カードを出し直す合図 */
   key: string;
   cards: CardDefinition[];
+  /** 病にかかった、悪魔が現れた、といった出来事の絵の置き場所。あれば札の代わりに出す */
+  picture?: string;
   title: string;
   /** 攻撃の属性。大きな 1 行の横に印を出す */
   element?: Element;
@@ -63,6 +65,26 @@ const SPECIAL_GUARDS = {
   stop: "打ち消す",
 } as const;
 
+/** 札ではなく、起きたことそのものを見せる絵 */
+function pictureOf(event: BattleEvent, doom: boolean): string | undefined {
+  switch (event.type) {
+    case "status.applied":
+    case "status.worsened": {
+      const status = OFFICIAL_REGISTRY.statuses[event.statusId ?? ""];
+      // 加護は、かけた札がそのまま見えていればよい
+      return status && status.kind !== "blessing" ? `statuses/${status.id}` : undefined;
+    }
+    case "action.discarded":
+      return doom ? "events/sacrifice" : "events/discard";
+    case "doom.started":
+      return "events/doom";
+    case "doom.struck":
+      return `events/${event.reason}`;
+    default:
+      return undefined;
+  }
+}
+
 const elementName = (element: Element) =>
   element === "none" ? "" : `${ELEMENT_META[element].label}の`;
 
@@ -97,26 +119,29 @@ export function describeStage(
     const last = events.findLast(isReadable);
     const isDeclared = last?.type === "action.declared" && last.cardId;
     const toAll = view.players.length > 2 && cards[0]?.targetScope === "aoe";
+    const picture = last && pictureOf(last, view.doom);
     const showsTarget = lead?.type !== "defense.resolved" && lead?.targetId !== lead?.actorId;
     return {
-      key: `play-${lead?.seq}`,
+      key: picture ? `event-${last.seq}` : `play-${lead?.seq}`,
       cards,
+      picture,
       // 札を出した直後は、だれの一手かが上に出ているので、札の名前だけでよい
       title: isDeclared
         ? (cardsOf([last.cardId])[0]?.name ?? "")
         : last
           ? headlineOf(last, view.players, selfId)
           : "",
-      route: lead?.actorId
-        ? {
-            from: callName(lead.actorId),
-            to: !showsTarget
-              ? undefined
-              : toAll
-                ? "敵全員"
-                : lead.targetId && callName(lead.targetId),
-          }
-        : undefined,
+      route:
+        lead?.actorId && !picture
+          ? {
+              from: callName(lead.actorId),
+              to: !showsTarget
+                ? undefined
+                : toAll
+                  ? "敵全員"
+                  : lead.targetId && callName(lead.targetId),
+            }
+          : undefined,
     };
   }
 

@@ -19,11 +19,11 @@ export function TableBackdrop({
   return (
     <div aria-hidden="true" className="absolute inset-0 -z-10 overflow-hidden">
       {table ? (
-        <ArtImage first art={table} className={`candle ${opacityClass}`} />
+        <ArtImage art={table} className={opacityClass} />
       ) : (
         <CelestialChart
           drift={drift}
-          className="absolute top-1/2 left-1/2 w-[60rem] max-w-none -translate-x-1/2 -translate-y-1/2 text-vellum/20"
+          className="absolute top-1/2 left-1/2 w-[60rem] max-w-none -translate-x-1/2 -translate-y-1/2 opacity-20"
         />
       )}
       {children}

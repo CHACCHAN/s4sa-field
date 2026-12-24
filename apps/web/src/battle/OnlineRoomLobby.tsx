@@ -134,7 +134,7 @@ export function OnlineRoomLobby({
       : null;
 
   return (
-    <Hero tone="plum" title={passphrase} lead="この合言葉を友だちに伝えてください。">
+    <Hero title={passphrase} lead="この合言葉を友だちに伝えてください。">
       {wsStatus === "reconnecting" ? (
         <Notice className="mb-6">接続が切れました。つなぎ直しています…</Notice>
       ) : null}
@@ -151,7 +151,7 @@ export function OnlineRoomLobby({
               name={member.displayName}
               className={`aspect-[3/4] outline-2 outline-offset-4 ${member.ready || member.isHost ? "outline-moss" : "outline-transparent"}`}
             />
-            <span className="mt-3 block truncate font-serif text-base font-semibold sm:text-xl">
+            <span className="mt-3 block truncate font-serif text-base sm:text-xl">
               {member.displayName}
             </span>
             <span className="block text-[13px] text-ink-soft sm:text-sm">

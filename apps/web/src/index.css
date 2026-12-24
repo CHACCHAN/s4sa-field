@@ -12,63 +12,33 @@
 /*
  * 配色と書体の唯一の定義場所。
  *
- * 部品は「紙（paper）の上のインク（ink）」という役割の名前だけで色を指定する。
- * 夜の面や色紙の上に置くときは、下の on-* が役割の中身を入れ替えるので、部品側は書き分けない。
+ * 深い青緑の夜に、生成りのインク 1 色。部品は「紙（paper）の上のインク（ink）」という
+ * 役割の名前だけで色を指定する。金（gold）は、選んでいるものと大事な知らせだけに使う。
+ * ほかに色があるのは、属性と、体に起きたこと（moss = 良いこと、blood = 悪いこと）だけ。
  */
 @theme {
   --font-sans:
     "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
-  --font-serif: "EB Garamond", "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-serif: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  /* 押すもの、見出しの札、数字に使う、点を並べた書体 */
+  --font-dot: "DotGothic16", ui-monospace, Menlo, Consolas, monospace;
 
-  --color-paper: #faf9f5;
-  --color-paper-deep: #f0eee6;
-  --color-paper-edge: #e6e3d8;
-  --color-rule: #d9d5c7;
-  --color-ink: #141413;
-  --color-ink-soft: #4a4843;
-  --color-ink-faint: #706d65;
-  --color-field: #ffffff;
+  --color-paper: #041c1c;
+  --color-paper-deep: #112625;
+  --color-paper-edge: #223431;
+  --color-rule: #3b4842;
+  --color-ink: #ffe6cb;
+  --color-ink-soft: #cdbea8;
+  --color-ink-faint: #a09989;
+  --color-field: #021212;
 
-  --color-clay: #c6613f;
-  --color-clay-deep: #a34a2c;
-  --color-clay-wash: #f6e6dd;
-  --color-moss: #4f6b3e;
-  --color-moss-wash: #e7ecdd;
-  --color-blood: #a3312a;
-  --color-blood-wash: #f7e3df;
-  --color-gold: #94702a;
-  --color-gold-wash: #f3e9cf;
-
-  /* どの面の上でも変わらない、夜の色 */
-  --color-night: #1b1a18;
-  --color-vellum: #efe9d9;
-
-  --color-elem-none: #6b6860;
-  --color-elem-fire: #b8492b;
-  --color-elem-water: #386a8c;
-  --color-elem-wood: #55753f;
-  --color-elem-earth: #8a662f;
-  --color-elem-light: #a67c1c;
-  --color-elem-dark: #5d4a78;
-}
-
-/* 夜や濃い色の面。インクが羊皮紙色に変わる */
-@utility on-night {
-  --color-field: #282623;
-  --color-paper: #1b1a18;
-  --color-paper-deep: #282623;
-  --color-paper-edge: #383530;
-  --color-rule: #45413a;
-  --color-ink: #efe9d9;
-  --color-ink-soft: #c6bfae;
-  --color-ink-faint: #a39c8b;
-  --color-clay: #e58a66;
-  --color-clay-deep: #f0a184;
+  --color-gold: #ffbf2e;
+  --color-bronze: #b0691f;
   --color-moss: #b9d3a2;
-  --color-moss-wash: #33402b;
+  --color-moss-wash: #1f3b28;
   --color-blood: #ff9b7a;
-  --color-blood-wash: #4d2a21;
+  --color-blood-wash: #4a231c;
+
   --color-elem-none: #b9b2a1;
   --color-elem-fire: #ee9270;
   --color-elem-water: #93bfdc;
@@ -76,81 +46,67 @@
   --color-elem-earth: #d3b078;
   --color-elem-light: #e3bf62;
   --color-elem-dark: #bba7da;
-  color: var(--color-ink);
 }
 
-/* 夜の面に置くカードや小窓。色を紙の上のものに戻す */
-@utility on-paper {
-  --color-field: #ffffff;
-  --color-paper: #faf9f5;
-  --color-paper-deep: #f0eee6;
-  --color-paper-edge: #e6e3d8;
-  --color-rule: #d9d5c7;
-  --color-ink: #141413;
-  --color-ink-soft: #4a4843;
-  --color-ink-faint: #706d65;
-  --color-clay: #c6613f;
-  --color-clay-deep: #a34a2c;
-  --color-moss: #4f6b3e;
-  --color-moss-wash: #e7ecdd;
-  --color-blood: #a3312a;
-  --color-blood-wash: #f7e3df;
-  --color-elem-none: #6b6860;
-  --color-elem-fire: #b8492b;
-  --color-elem-water: #386a8c;
-  --color-elem-wood: #55753f;
-  --color-elem-earth: #8a662f;
-  --color-elem-light: #a67c1c;
-  --color-elem-dark: #5d4a78;
-  color: var(--color-ink);
+/* 図面のような枠。細い罫線の四隅だけを、鉤の形に明るく刷る */
+@utility frame {
+  position: relative;
+
+  &::after {
+    --tick: 14px;
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    border: 1px solid var(--color-ink);
+    pointer-events: none;
+    mask:
+      conic-gradient(at var(--tick) var(--tick), transparent 75%, #000 0) 0 0 /
+      calc(100% - var(--tick)) calc(100% - var(--tick)),
+      linear-gradient(rgb(0 0 0 / 0.22) 0 0);
+  }
+}
+
+/* 点の市松。帯の空いたところのように、「無い」ことを見せる面に敷く */
+@utility dither {
+  background: repeating-conic-gradient(currentColor 0 25%, transparent 0 50%) 0 0 / 4px 4px;
 }
 
 /*
- * 行き先ごとの色紙。大きな面にだけ使う。
- * 明るい面では、罫線と淡い文字だけを面の色に寄せる。
+ * 型紙。--art の画像を抜き型にして、いまの文字色で刷る。
+ * 点は、画像より大きく見せるときは角を立て、縮めるときは溶け合わせる。
  */
-@utility sheet-night {
-  @apply on-night;
-  background-color: #1b1a18;
+@utility stencil {
+  container-type: inline-size;
+
+  & > * {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background-color: currentColor;
+    mask: var(--art) var(--art-at, center) / cover no-repeat;
+  }
+
+  @media (min-resolution: 1.5dppx) {
+    @container (min-width: 8rem) {
+      & > * {
+        image-rendering: pixelated;
+      }
+    }
+  }
+
+  @container (min-width: 15rem) {
+    & > * {
+      image-rendering: pixelated;
+    }
+  }
 }
 
-@utility sheet-plum {
-  @apply on-night;
-  --color-field: #2c2540;
-  --color-paper: #3b3350;
-  --color-paper-deep: #4a4162;
-  --color-paper-edge: #584e72;
-  --color-rule: #6b6186;
-  --color-ink-soft: #d3cbdd;
-  --color-ink-faint: #b5abc4;
-  background-color: #3b3350;
-}
-
-@utility sheet-ochre {
-  --color-paper: #ecd9ab;
-  --color-paper-edge: #dfc88f;
-  --color-rule: #cdb377;
-  --color-ink-soft: #4d422a;
-  --color-ink-faint: #665836;
-  background-color: #ecd9ab;
-}
-
-@utility sheet-sage {
-  --color-paper: #d3dbc6;
-  --color-paper-edge: #c1ccb0;
-  --color-rule: #aab897;
-  --color-ink-soft: #3d4734;
-  --color-ink-faint: #54604a;
-  background-color: #d3dbc6;
-}
-
-@utility sheet-clay {
-  --color-paper: #ecbfa9;
-  --color-paper-edge: #e0aa90;
-  --color-rule: #cf9378;
-  --color-ink-soft: #55372b;
-  --color-ink-faint: #6e4a3b;
-  background-color: #ecbfa9;
+/* ヘルメスの杖。金から青銅へ沈む色で刷る */
+@utility caduceus {
+  aspect-ratio: 80 / 56;
+  background: linear-gradient(#ffd95e, var(--color-gold) 45%, var(--color-bronze));
+  mask: url("./assets/art/caduceus.svg") center / contain no-repeat;
 }
 
 /*
@@ -216,17 +172,6 @@
   color: var(--print-ink);
 }
 
-/* 絵の生成りの紙を、属性の色に染める */
-@utility card-print-ink {
-  mix-blend-mode: multiply;
-}
-
-/* 闇だけは、暗い紙に明るい線で刷ったように見せる */
-.face-dark .card-print-ink {
-  filter: invert(1) hue-rotate(180deg);
-  mix-blend-mode: screen;
-}
-
 @utility card-seal {
   background-color: var(--face);
   color: var(--face-ink);
@@ -239,10 +184,16 @@
     min-height: 100%;
   }
 
+  html {
+    color-scheme: dark;
+  }
+
   body {
     background-color: var(--color-paper);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    /* 持っていない太さを、機械で太らせて作らない */
+    font-synthesis: none;
     -webkit-font-smoothing: antialiased;
   }
 
@@ -265,24 +216,18 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-clay);
+    outline: 2px solid var(--color-gold);
     outline-offset: 2px;
   }
 
   ::selection {
-    background: var(--color-clay-wash);
+    background: var(--color-gold);
+    color: var(--color-paper);
   }
 }
 
-/* 数字は桁を揃え、本文と高さの合うライニング数字にする */
 @utility numerals {
-  font-family: var(--font-serif);
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-/* 礼拝堂の窓を模した、絵を収めるための枠 */
-@utility arch {
-  border-radius: 999px 999px 8px 8px;
+  font-family: var(--font-dot);
 }
 
 @utility pb-safe {

@@ -631,9 +631,7 @@ export function NodeParamEditor({
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="font-medium" style={{ color: visual.color }}>
-            {catalogEntry?.label ?? node.type}
-          </h3>
+          <h3 style={{ color: visual.color }}>{catalogEntry?.label ?? node.type}</h3>
           {catalogEntry?.description ? (
             <p className="mt-0.5 text-[13px] text-ink-soft">{catalogEntry.description}</p>
           ) : null}

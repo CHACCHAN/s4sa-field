@@ -54,13 +54,13 @@ describe("組み合わせ", () => {
     expect(canCombineWeapons(cards("磨き砥石", "戦の太鼓"))).toBe(true);
     expect(canCombineWeapons(cards("鉄の剣", "青銅の戦棍"))).toBe(false);
     expect(canCombineWeapons(cards("矢の雨", "磨き砥石"))).toBe(false);
-    expect(canCombineWeapons(cards("火花", "磨き砥石"))).toBe(false);
+    expect(canCombineWeapons(cards("紅蓮の火球", "磨き砥石"))).toBe(false);
   });
 
   test("守は何枚でも足せるが、特別な防具は1枚で使う", () => {
-    expect(canCombineGuards(cards("革の兜", "鉄の鎧", "木の盾"))).toBe(true);
-    expect(canCombineGuards(cards("鏡の羽衣"))).toBe(true);
-    expect(canCombineGuards(cards("鏡の羽衣", "革の兜"))).toBe(false);
+    expect(canCombineGuards(cards("革の頭巾", "鋼の板金鎧", "古樹の盾"))).toBe(true);
+    expect(canCombineGuards(cards("鏡面の反射盾"))).toBe(true);
+    expect(canCombineGuards(cards("鏡面の反射盾", "革の頭巾"))).toBe(false);
   });
 
   test("おすすめの守は、無駄なく防ぎきる組になる", () => {

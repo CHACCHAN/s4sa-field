@@ -12,40 +12,27 @@ export function CardCost({ costMp }: Pick<CardDefinition, "costMp">) {
   if (costMp === 0) return null;
   return (
     <span className="whitespace-nowrap">
-      MP <span className="numerals text-[1.2em] font-semibold">{costMp}</span>
+      MP <span className="numerals text-[1.2em]">{costMp}</span>
     </span>
   );
 }
 
-/** カードの絵。属性の色の地に刷る。画像がまだ無いカードは線画で補う。 */
+/** カードの絵。点だけの絵は属性の色で刷り、まだ無い絵は線画で補う。 */
 export function CardArt({
   card,
   windowClass = "aspect-[4/5]",
-  phoneWidth,
-  first,
+  width,
 }: {
   card: Pick<CardDefinition, "id" | "element" | "category" | "imageUrl">;
   /** 絵の窓の縦横比 */
   windowClass?: string;
-  /** スマートフォンで大きく見せるときの幅（px） */
-  phoneWidth?: number;
-  /** 開いてすぐ目に入るカード */
-  first?: boolean;
+  /** 見せる幅のめやす（px） */
+  width?: number;
 }) {
   const art = cardArt(card);
   return (
-    <span className={`card-print relative block ${windowClass} w-full overflow-hidden rounded-lg`}>
-      {art ? (
-        // 工房で入れた絵は、つくった人の色のまま見せる
-        <ArtImage
-          art={art}
-          phoneWidth={phoneWidth}
-          first={first}
-          className={card.imageUrl ? "" : "card-print-ink"}
-        />
-      ) : (
-        <CardPlate category={card.category} />
-      )}
+    <span className={`card-print relative block ${windowClass} w-full overflow-hidden`}>
+      {art ? <ArtImage art={art} width={width} /> : <CardPlate category={card.category} />}
     </span>
   );
 }
@@ -63,7 +50,7 @@ export function ElementSeal({
     <span
       role="img"
       aria-label={`${ELEMENT_META[card.element].label}属性`}
-      className={`card-seal absolute top-0 left-0 flex items-center justify-center rounded-tl-lg rounded-br-lg ${className}`}
+      className={`card-seal absolute top-0 left-0 flex items-center justify-center ${className}`}
     >
       <ElementGlyph element={card.element} className="h-[72%] w-[72%]" />
     </span>
@@ -80,11 +67,11 @@ export function CardGistLine({
 }) {
   const gist = cardGist(card);
   return (
-    <span className={`flex items-baseline gap-[0.25em] font-medium whitespace-nowrap ${className}`}>
+    <span className={`flex items-baseline gap-[0.25em] font-dot whitespace-nowrap ${className}`}>
       {gist.label}
       {gist.value ? (
         <span
-          className={`numerals leading-none font-semibold ${gist.value.length > 2 ? "text-[1.25em]" : "text-[1.7em]"}`}
+          className={`numerals leading-none ${gist.value.length > 2 ? "text-[1.25em]" : "text-[1.6em]"}`}
         >
           {gist.value}
         </span>
@@ -93,17 +80,17 @@ export function CardGistLine({
   );
 }
 
-/** カードの地と縁。地は属性の色で、例外枠だけは金で縁取る。 */
+/** カードの地と縁。地は属性の色で、例外枠だけは外側をもう 1 本、金の線で囲む。 */
 export function cardFrameClass(
   card: Pick<CardDefinition, "tier" | "element">,
   selected = false,
 ): string {
   const isException = card.tier === "exception";
-  return `${ELEMENT_META[card.element].faceClass} card-face block w-full rounded-2xl border text-left ${
+  return `${ELEMENT_META[card.element].faceClass} card-face block w-full rounded-sm border text-left ${
     selected
-      ? "border-clay ring-3 ring-clay"
+      ? "border-ink outline-3 outline-offset-2 outline-gold"
       : isException
-        ? "border-gold ring-2 ring-gold ring-inset"
+        ? "border-gold outline-1 outline-offset-2 outline-gold"
         : "border-ink/25"
   }`;
 }
@@ -112,28 +99,25 @@ export function cardFrameClass(
 export function GameCard({
   card,
   badge,
-  first,
   onClick,
 }: {
   card: CardDefinition;
   /** 絵の右上に重ねる短い印 */
   badge?: string;
-  /** 開いてすぐ目に入るカード。絵をほかより先に読み込む */
-  first?: boolean;
   onClick?: () => void;
 }) {
   const face = (
     <span className="flex h-full flex-col p-2 pb-3">
       <span className="relative block">
-        <CardArt card={card} phoneWidth={160} first={first} />
+        <CardArt card={card} width={240} />
         <ElementSeal card={card} className="h-9 w-9" />
         {badge ? (
-          <span className="absolute top-2 right-2 rounded-md bg-clay-deep px-2 py-0.5 text-xs font-medium text-paper">
+          <span className="absolute top-2 right-2 bg-gold px-2 py-0.5 font-dot text-sm text-paper">
             {badge}
           </span>
         ) : null}
       </span>
-      <span className="mt-3 block px-1 text-center font-serif text-lg leading-snug font-semibold">
+      <span className="mt-3 block px-1 text-center font-serif text-lg leading-snug">
         {card.name}
       </span>
       <span className="mt-1.5 line-clamp-5 flex-1 px-1.5 text-[13px] leading-relaxed">

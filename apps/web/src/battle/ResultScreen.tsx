@@ -32,18 +32,14 @@ export function ResultScreen({
       role="dialog"
       aria-modal="true"
       aria-labelledby="match-result"
-      className="on-night fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 overflow-y-auto bg-night p-6 text-center short:flex-row short:gap-10 short:text-left"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 overflow-y-auto bg-paper p-6 text-center short:flex-row short:gap-10 short:text-left"
     >
       <SceneArt
         art={sceneArt(won ? "victory" : "defeat")}
-        phoneWidth={270}
-        className="arch card-reveal aspect-[4/5] h-[min(40dvh,26rem)] shrink-0 short:h-[72dvh]"
+        className="card-reveal aspect-[4/5] h-[min(40dvh,26rem)] shrink-0 short:h-[72dvh]"
       />
       <div>
-        <h2
-          id="match-result"
-          className="font-serif text-6xl font-medium sm:text-8xl short:text-5xl"
-        >
+        <h2 id="match-result" className="font-serif text-6xl sm:text-8xl short:text-5xl">
           {won ? "勝利" : winnerName ? "敗北" : "引き分け"}
         </h2>
         <p className="mt-4 text-ink-soft sm:text-lg">

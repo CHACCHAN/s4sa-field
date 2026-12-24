@@ -44,12 +44,12 @@ export function HandCard({
         <ElementSeal card={card} />
       </span>
       <span
-        className={`mt-1.5 truncate text-center font-serif text-[13px] leading-tight font-semibold sm:text-[15px] ${nameShown}`}
+        className={`mt-1.5 truncate text-center font-serif text-[13px] leading-tight sm:text-[15px] ${nameShown}`}
       >
         {card.name}
       </span>
       {note ? (
-        <span className={`mt-1 block text-center font-medium ${text}`}>{note}</span>
+        <span className={`mt-1 block text-center ${text}`}>{note}</span>
       ) : (
         <CardGistLine
           card={card}

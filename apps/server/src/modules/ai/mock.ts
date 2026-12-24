@@ -6,7 +6,7 @@ import { type CardPatchProposal, OFFICIAL_CARDS } from "@s4sa-field/shared";
  */
 const SAMPLES: ReadonlyArray<{ words: RegExp; base: string; name: string }> = [
   { words: /即死|例外|一撃|instant/i, base: "昇天弓", name: "審判の槍" },
-  { words: /回復|癒|治|heal/i, base: "癒しの雨", name: "清泉の祝福" },
+  { words: /回復|癒|治|heal/i, base: "癒しの霊泉", name: "清泉の祝福" },
   { words: /挑発|かばう|守る|taunt/i, base: "挑発の旗印", name: "守護者の咆哮" },
   { words: /隠密|隠れ|stealth/i, base: "隠密の煙幕", name: "夜霧の帳" },
   { words: /水|氷|water/i, base: "蒼水の槍", name: "氷潮の槍" },

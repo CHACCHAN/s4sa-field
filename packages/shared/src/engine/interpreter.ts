@@ -155,12 +155,16 @@ export const CATEGORY_RATE: Record<Exclude<CardCategory, "status">, number> = {
   trade: 8,
 };
 
-/** 終末に、カードの代わりに影が現れる確率と、受けるダメージ（弱い順） */
-export const DOOM_SHADOW_RATE = 0.25;
-const DOOM_SHADOWS = [
-  { damage: 10, weight: 6 },
-  { damage: 20, weight: 3 },
-  { damage: 30, weight: 1 },
+/** 終末に、カードの代わりに悪魔が現れる確率 */
+export const DOOM_DEMON_RATE = 0.25;
+
+/** 終末の悪魔（弱い順）。id は、画面に出す絵の名前にもなる */
+const DOOM_DEMONS = [
+  { id: "crimson-imp", name: "紅蓮の小悪魔", damage: 10, weight: 2 },
+  { id: "azure-imp", name: "蒼氷の小悪魔", damage: 10, weight: 2 },
+  { id: "emerald-imp", name: "翡翠の小悪魔", damage: 10, weight: 2 },
+  { id: "gilded-seraph", name: "偽光の堕天使", damage: 20, weight: 3 },
+  { id: "eclipse-fiend", name: "黒翼の熾悪魔", damage: 30, weight: 1 },
 ] as const;
 
 export function isDoom(state: Pick<MatchState, "turn" | "doomTurn">): boolean {
@@ -228,7 +232,7 @@ function makeRoom(
   player: PlayerState,
 ): boolean {
   if (player.hand.length < state.config.maxHandSize) return true;
-  // 終末は必ず決着がつくように、いっぱいでも武器か影が届く
+  // 終末は必ず決着がつくように、いっぱいでも武器か悪魔が届く
   const oldest = player.hand.find((held) => held.kept) ?? (isDoom(state) ? player.hand[0] : null);
   if (!oldest) return false;
   player.hand = player.hand.filter((held) => held !== oldest);
@@ -255,20 +259,21 @@ export function drawCardsForPlayer(
 
   for (let i = 0; i < count && player.alive; i++) {
     if (!makeRoom(state, events, registry, player)) return;
-    if (isDoom(state) && rollChance(state, DOOM_SHADOW_RATE)) {
-      const size = nextWeightedIndex(
+    if (isDoom(state) && rollChance(state, DOOM_DEMON_RATE)) {
+      const roll = nextWeightedIndex(
         state,
-        DOOM_SHADOWS.map((shadow) => shadow.weight),
+        DOOM_DEMONS.map((demon) => demon.weight),
       );
-      state.prngState = size.prngState;
-      const damage = DOOM_SHADOWS[size.value]?.damage ?? 10;
+      state.prngState = roll.prngState;
+      const demon = DOOM_DEMONS[roll.value] ?? DOOM_DEMONS[0];
       pushEvent(state, events, {
         type: "doom.struck",
         targetId: player.id,
-        amount: damage,
-        message: `終末の影が、${player.name}に忍び寄る！`,
+        amount: demon.damage,
+        reason: demon.id,
+        message: `${demon.name}が、${player.name}に襲いかかる！`,
       });
-      applyDirectDamage(state, events, player.id, player.id, damage, "none", "doom");
+      applyDirectDamage(state, events, player.id, player.id, demon.damage, "none", "doom");
       continue;
     }
     const card = pickCard(state, registry);

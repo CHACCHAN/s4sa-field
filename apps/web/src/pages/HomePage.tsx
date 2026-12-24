@@ -12,8 +12,9 @@ import { useCallback, useState } from "react";
 import { HowToPlay } from "../battle/HowToPlay";
 import { BattleArena } from "../battle/LazyBattleArena";
 import { HandCard } from "../cards/HandCard";
+import { Caduceus } from "../components/emblems";
 import { Portrait } from "../components/Portrait";
-import { ArchScene, DoorTile, sheetClass } from "../components/sheet";
+import { DoorGrid, DoorTile, ScenePlate } from "../components/sheet";
 import { TableBackdrop } from "../components/TableBackdrop";
 import { Button, Notice, Segmented } from "../components/ui";
 import { useApp } from "../context/AppContext";
@@ -21,7 +22,7 @@ import { api } from "../lib/api";
 import { describeError } from "../lib/errors";
 
 /** 図鑑の入口に飾る 3 枚 */
-const SHOWCASE = ["card_healing_rain", "card_fire_blade", "card_eclipse_nova"].flatMap(
+const SHOWCASE = ["card_healing_rain", "card_spark", "card_eclipse_nova"].flatMap(
   (id): CardDefinition[] => OFFICIAL_CARDS.filter((card) => card.id === id),
 );
 
@@ -71,13 +72,13 @@ export function HomePage() {
 
   return (
     <div className="space-y-3 sm:space-y-5">
-      <section
-        className={`${sheetClass("night")} grid gap-x-12 gap-y-6 px-5 pt-7 pb-6 sm:px-12 sm:py-12 lg:grid-cols-[1fr_1.15fr] lg:grid-rows-[1fr_auto] lg:py-16`}
-      >
-        <TableBackdrop opacityClass="opacity-35" />
+      <section className="frame isolate grid gap-x-12 gap-y-6 overflow-hidden px-5 pt-7 pb-6 sm:px-12 sm:py-12 lg:grid-cols-[1fr_1.15fr] lg:grid-rows-[1fr_auto] lg:py-14">
+        <TableBackdrop opacityClass="opacity-25" />
+        <Caduceus className="absolute top-6 right-4 -z-10 w-36 sm:top-10 sm:right-10 sm:w-56 lg:hidden" />
 
         <header className="lg:self-end">
-          <h1 className="font-serif text-[2.25rem] leading-[1.2] font-medium sm:text-6xl lg:text-7xl">
+          <Caduceus className="mb-10 hidden w-72 lg:block" />
+          <h1 className="font-serif text-[2.25rem] leading-[1.2] sm:text-6xl lg:text-7xl">
             札を引き、
             <br />
             相手を討つ。
@@ -105,15 +106,14 @@ export function HomePage() {
                 className="group text-center"
               >
                 <Portrait
-                  first
                   name={name}
                   cpuProfile={profile}
                   className={`aspect-[3/5] outline-2 outline-offset-4 transition-[outline-color,filter] duration-300 ${
-                    selected ? "outline-clay" : "outline-transparent"
+                    selected ? "outline-gold" : "outline-transparent"
                   } ${joins ? "" : "brightness-[0.45] group-hover:brightness-75"}`}
                 />
                 <span
-                  className={`mt-3.5 block font-serif text-base font-semibold sm:text-2xl ${joins ? "" : "text-ink-faint"}`}
+                  className={`mt-3.5 block font-serif text-base sm:text-2xl ${joins ? "" : "text-ink-faint"}`}
                 >
                   {name}
                 </span>
@@ -122,7 +122,7 @@ export function HomePage() {
           })}
         </fieldset>
 
-        <div className="space-y-4 lg:col-start-1">
+        <div className="space-y-4 sm:space-y-6 lg:col-start-1">
           <p className="max-w-md text-[15px] text-ink-soft max-sm:text-center">
             {playerCount === 2
               ? CPU_CHARACTERS[cpuProfile].description
@@ -155,14 +155,14 @@ export function HomePage() {
         </div>
       </section>
 
-      <nav aria-label="行き先" className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
-        <DoorTile tone="plum" to="/online" title="友だちと" text="合言葉ひとつで集まって対戦">
-          <ArchScene name="online" className="h-full w-[78%]" />
+      <DoorGrid label="行き先">
+        <DoorTile to="/online" title="友だちと" text="合言葉ひとつで集まって対戦">
+          <ScenePlate name="online" className="h-full w-full" />
         </DoorTile>
-        <DoorTile tone="ochre" to="/tournaments" title="大会" text="順に戦い、いちばんを決める">
-          <ArchScene name="tournament" className="h-full w-[78%]" />
+        <DoorTile to="/tournaments" title="大会" text="順に戦い、いちばんを決める">
+          <ScenePlate name="tournament" className="h-full w-full" />
         </DoorTile>
-        <DoorTile tone="sage" to="/cards" title="図鑑" text="山札に入るカードをながめる">
+        <DoorTile to="/cards" title="図鑑" text="山札に入るカードをながめる">
           <span className="relative block h-full w-full">
             {SHOWCASE.map((card, i) => (
               <span
@@ -178,10 +178,10 @@ export function HomePage() {
             ))}
           </span>
         </DoorTile>
-        <DoorTile tone="clay" to="/editor" title="工房" text="自分のカードを公式カードに">
-          <ArchScene name="workshop" className="h-full w-[78%]" />
+        <DoorTile to="/editor" title="工房" text="自分のカードを公式カードに">
+          <ScenePlate name="workshop" className="h-full w-full" />
         </DoorTile>
-      </nav>
+      </DoorGrid>
 
       {helpOpen ? <HowToPlay onClose={() => setHelpOpen(false)} /> : null}
     </div>

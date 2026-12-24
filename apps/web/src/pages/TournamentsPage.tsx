@@ -2,7 +2,7 @@ import type { TournamentDetail, TournamentSummary, WsSignal } from "@s4sa-field/
 import { useCallback, useEffect, useState } from "react";
 import { BattleArena } from "../battle/LazyBattleArena";
 import { LoginActions } from "../components/LoginActions";
-import { ArchScene, Hero } from "../components/sheet";
+import { Hero, ScenePlate } from "../components/sheet";
 import { Button, EmptyState, Notice, Section } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api, type MatchResponse } from "../lib/api";
@@ -175,10 +175,9 @@ export function TournamentsPage() {
   return (
     <>
       <Hero
-        tone="ochre"
         title="大会"
         lead="みんなで順に対戦し、いちばん強い人を決めます。"
-        art={<ArchScene name="tournament" className="aspect-[3/4] lg:aspect-[4/5]" />}
+        art={<ScenePlate name="tournament" className="aspect-[3/4] lg:aspect-[4/5]" />}
       >
         {isRegistered ? (
           <Button variant="primary" size="lg" onClick={() => setCreateOpen(true)}>
@@ -214,17 +213,15 @@ export function TournamentsPage() {
                 <button
                   type="button"
                   onClick={() => open(t.id)}
-                  className="h-full w-full rounded-3xl bg-paper-deep p-6 text-left transition-colors hover:bg-paper-edge"
+                  className="h-full w-full bg-paper-deep p-6 text-left transition-colors hover:bg-paper-edge"
                 >
-                  <span className="block truncate font-serif text-2xl font-semibold">{t.name}</span>
+                  <span className="block truncate font-serif text-2xl">{t.name}</span>
                   <span className="mt-1 block text-[15px] text-ink-soft">
                     {TOURNAMENT_STATUS_LABELS[t.status]}・{FORMAT_LABELS[t.format]}
                   </span>
                   <span className="mt-6 flex items-baseline gap-1 text-ink-soft">
-                    <span className="numerals text-3xl font-semibold text-ink">
-                      {t.participantCount}
-                    </span>
-                    / {t.maxParticipants}人
+                    <span className="numerals text-3xl text-ink">{t.participantCount}</span>/{" "}
+                    {t.maxParticipants}人
                   </span>
                 </button>
               </li>
@@ -246,7 +243,7 @@ export function TournamentsPage() {
                   <button
                     type="button"
                     onClick={() => open(t.id)}
-                    className="w-full truncate py-3 text-left font-serif text-lg hover:text-clay-deep"
+                    className="w-full truncate py-3 text-left font-serif text-lg hover:text-gold"
                   >
                     {t.name}
                   </button>

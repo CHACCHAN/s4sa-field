@@ -4,6 +4,7 @@ import markUrl from "../assets/brand/mark.webp";
 import wordmarkUrl from "../assets/brand/wordmark.webp";
 import { useApp } from "../context/AppContext";
 import type { AppRoute } from "../lib/router";
+import { Stencil } from "./Stencil";
 import { Notice } from "./ui";
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -22,8 +23,10 @@ const NAV_ITEMS: ReadonlyArray<{
 function BrandMark() {
   return (
     <span className="flex items-center gap-2.5">
-      <img src={markUrl} alt="" className="h-13 w-13" />
-      <img src={wordmarkUrl} alt="S4SA Field" className="h-5 w-auto" />
+      {/* 明るい紙に描かれた肖像なので、同じ色の丸い台に載せる */}
+      <img src={markUrl} alt="" className="h-12 w-12 rounded-full bg-ink" />
+      <span className="sr-only">S4SA Field</span>
+      <Stencil src={wordmarkUrl} className="aspect-[563/94] h-5" />
     </span>
   );
 }
@@ -57,9 +60,9 @@ export function Layout({ children }: { children: ReactNode }) {
               <a
                 key={item.route}
                 {...linkProps(item.route)}
-                className={`border-b-2 py-1 text-base transition-colors ${
+                className={`border-b-2 py-1 font-dot text-lg tracking-widest transition-colors ${
                   isActive(item)
-                    ? "border-clay font-medium"
+                    ? "border-gold "
                     : "border-transparent text-ink-soft hover:text-ink"
                 }`}
               >
@@ -70,7 +73,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
           <a
             {...linkProps("/settings")}
-            className="max-w-44 truncate rounded-xl border border-ink/25 px-4 py-2 text-[15px] transition-colors hover:border-ink"
+            className="max-w-44 truncate border border-ink/45 px-4 py-2 font-dot transition-colors hover:border-ink"
           >
             {authLoading
               ? "…"
@@ -112,8 +115,8 @@ export function Layout({ children }: { children: ReactNode }) {
               <a
                 key={item.route}
                 {...linkProps(item.route)}
-                className={`flex flex-col items-center gap-1 pt-2 pb-1 text-[11px] ${
-                  active ? "font-medium text-clay-deep" : "text-ink-soft"
+                className={`flex flex-col items-center gap-1 pt-2 pb-1 font-dot text-xs ${
+                  active ? "text-gold" : "text-ink-soft"
                 }`}
               >
                 <Icon className="h-5 w-5" strokeWidth={1.6} />

@@ -52,13 +52,13 @@ export function BattleMenu({
           setAsking(false);
           setOpen((prev) => !prev);
         }}
-        className="flex h-11 items-center gap-1.5 rounded-xl px-3 text-[15px] transition-colors hover:bg-ink/10"
+        className="flex h-11 items-center gap-1.5 px-3 text-[15px] transition-colors hover:bg-ink/10"
       >
         {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         <span className="short:sr-only">{open ? "閉じる" : "メニュー"}</span>
       </button>
       {open ? (
-        <div className="on-paper absolute top-full right-0 w-72 space-y-3 rounded-2xl bg-paper p-4 shadow-2xl short:max-h-[calc(100dvh-3.5rem)] short:overflow-y-auto">
+        <div className="absolute top-full right-0 w-72 space-y-3 border border-ink bg-paper p-4 short:max-h-[calc(100dvh-3.5rem)] short:overflow-y-auto">
           <div className="grid grid-cols-2 gap-2">
             <Button
               className="col-span-2"
@@ -77,7 +77,7 @@ export function BattleMenu({
             </Button>
           </div>
           <div>
-            <h2 className="font-serif text-lg font-medium">これまでの流れ</h2>
+            <h2 className="font-serif text-lg">これまでの流れ</h2>
             <ol
               ref={logRef}
               className="mt-2 max-h-56 space-y-1.5 overflow-y-auto border-y border-rule py-2 text-sm leading-relaxed text-ink-soft"

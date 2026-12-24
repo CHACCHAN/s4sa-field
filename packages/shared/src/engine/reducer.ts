@@ -183,7 +183,7 @@ function finishTurn(state: MatchState, events: BattleEvent[], registry: EffectRe
   if (!wasDoom && isDoom(state)) {
     pushEvent(state, events, {
       type: "doom.started",
-      message: "終末が訪れた。授かるのは武器だけになり、影が忍び寄る…",
+      message: "終末が訪れた。授かるのは武器だけになり、悪魔が忍び寄る…",
     });
   }
   const next = getActivePlayer(state);

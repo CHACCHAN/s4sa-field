@@ -49,4 +49,4 @@ cards/{userId}/{assetId}.webp      カードの絵
 avatars/{userId}/{assetId}.webp    アカウントの絵
 ```
 
-標準カードや情景の絵は `apps/web/src/assets/art/` に同梱していて、ここには置かない。
+標準カードや情景の絵は `apps/web/src/assets/art/` に同梱していて、ここには置かない。元の絵は `apps/web/art/` にある。

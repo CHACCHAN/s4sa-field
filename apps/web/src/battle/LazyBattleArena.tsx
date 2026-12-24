@@ -8,7 +8,7 @@ const Arena = lazy(async () => ({ default: (await preloadBattleArena()).BattleAr
 
 export function BattleArena(props: ComponentProps<typeof Arena>) {
   return (
-    <Suspense fallback={<div className="min-h-dvh bg-night" />}>
+    <Suspense fallback={<div className="min-h-dvh bg-paper" />}>
       <Arena {...props} />
     </Suspense>
   );

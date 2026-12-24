@@ -2,7 +2,7 @@ import type { RoomView } from "@s4sa-field/shared";
 import { type FormEvent, useCallback, useState } from "react";
 import { BattleArena } from "../battle/LazyBattleArena";
 import { OnlineRoomLobby } from "../battle/OnlineRoomLobby";
-import { ArchScene, Hero } from "../components/sheet";
+import { Hero, ScenePlate } from "../components/sheet";
 import { Button, Field, INPUT_CLASS, Notice } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api, type MatchResponse } from "../lib/api";
@@ -107,10 +107,9 @@ export function OnlinePage() {
 
   return (
     <Hero
-      tone="plum"
       title="友だちと遊ぶ"
       lead="同じ合言葉を入れた人どうしが集まります。登録はいりません。"
-      art={<ArchScene name="online" className="aspect-[3/4] lg:aspect-[3/5]" />}
+      art={<ScenePlate name="online" className="aspect-[3/4] lg:aspect-[3/5]" />}
     >
       <form onSubmit={handleJoin} className="max-w-lg space-y-5">
         {error ? (

@@ -67,7 +67,7 @@ export function EditorTopBar({
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 pt-2 pb-5 sm:pt-4">
-      <h1 className="font-serif text-4xl font-medium">工房</h1>
+      <h1 className="font-serif text-4xl">工房</h1>
       <div className="ml-auto sm:order-last">
         <Segmented<EditorMode>
           label="編集のしかた"

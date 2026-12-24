@@ -6,7 +6,7 @@ import { blockGraph, inCategory, reflectGraph, stopGraph } from "./graphs";
 export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   {
     id: "card_leather_cap",
-    name: "革の兜",
+    name: "革の頭巾",
     description: "ダメージを3減らす。",
     element: "none",
     effectGraph: blockGraph(3),
@@ -14,7 +14,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_chain_mail",
-    name: "鎖かたびら",
+    name: "鉄の鎖帷子",
     description: "ダメージを5減らす。",
     element: "none",
     effectGraph: blockGraph(5),
@@ -22,7 +22,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_iron_armor",
-    name: "鉄の鎧",
+    name: "鋼の板金鎧",
     description: "ダメージを8減らす。",
     element: "none",
     effectGraph: blockGraph(8),
@@ -30,7 +30,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_ember_gauntlet",
-    name: "熾火の籠手",
+    name: "火竜の籠手",
     description: "ダメージを4減らす。水の攻撃も防げる。",
     element: "fire",
     effectGraph: blockGraph(4),
@@ -38,7 +38,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_flame_mantle",
-    name: "炎の外套",
+    name: "紅蓮の羽織",
     description: "ダメージを7減らす。水の攻撃も防げる。",
     element: "fire",
     effectGraph: blockGraph(7),
@@ -46,7 +46,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_tide_bracer",
-    name: "潮の腕輪",
+    name: "海流のブーツ",
     description: "ダメージを4減らす。火の攻撃も防げる。",
     element: "water",
     effectGraph: blockGraph(4),
@@ -54,7 +54,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_fire_ward",
-    name: "水紋の護り",
+    name: "氷河の大盾",
     description: "ダメージを7減らす。火の攻撃も防げる。",
     element: "water",
     effectGraph: blockGraph(7),
@@ -62,7 +62,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_root_boots",
-    name: "根の長靴",
+    name: "蔦の籠手",
     description: "ダメージを4減らす。土の攻撃も防げる。",
     element: "wood",
     effectGraph: blockGraph(4),
@@ -70,7 +70,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_wooden_shield",
-    name: "木の盾",
+    name: "古樹の盾",
     description: "ダメージを6減らす。土の攻撃も防げる。",
     element: "wood",
     effectGraph: blockGraph(6),
@@ -78,7 +78,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_clay_helm",
-    name: "土くれの兜",
+    name: "花崗岩の兜",
     description: "ダメージを4減らす。木の攻撃も防げる。",
     element: "earth",
     effectGraph: blockGraph(4),
@@ -86,7 +86,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_earth_aegis",
-    name: "岩盤の盾",
+    name: "巨石の大盾",
     description: "ダメージを7減らす。木の攻撃も防げる。",
     element: "earth",
     effectGraph: blockGraph(7),
@@ -94,7 +94,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_light_barrier",
-    name: "光の結界",
+    name: "聖光の鏡盾",
     description: "ダメージを4減らす。火・水・木・土のどれでも防げる。",
     element: "light",
     effectGraph: blockGraph(4),
@@ -102,7 +102,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_mirror_cloak",
-    name: "鏡の羽衣",
+    name: "鏡面の反射盾",
     description: "どんな攻撃も、攻撃した人へはね返す。",
     element: "none",
     effectGraph: reflectGraph("attacker"),
@@ -110,7 +110,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_deflect_buckler",
-    name: "弾きの円盾",
+    name: "万象の守護結界",
     description: "どんな攻撃も、ほかのだれかへ弾く。",
     element: "none",
     effectGraph: reflectGraph("random"),
@@ -118,7 +118,7 @@ export const ARMORS: readonly StandardCardSource[] = inCategory("armor", [
   },
   {
     id: "card_shadow_veil",
-    name: "闇の帳",
+    name: "常闇のマント",
     description: "どんな攻撃も、70%で打ち消す。",
     element: "dark",
     effectGraph: stopGraph(0.7),

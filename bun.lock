@@ -33,7 +33,7 @@
       "name": "@s4sa-field/web",
       "version": "0.1.0",
       "dependencies": {
-        "@fontsource/eb-garamond": "^5.3.1",
+        "@fontsource/dotgothic16": "^5.3.2",
         "@fontsource/shippori-mincho": "^5.3.1",
         "@fontsource/zen-kaku-gothic-new": "^5.3.2",
         "@s4sa-field/shared": "workspace:*",
@@ -217,7 +217,7 @@
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.25.12", "", { "os": "win32", "cpu": "x64" }, "sha512-alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA=="],
 
-    "@fontsource/eb-garamond": ["@fontsource/eb-garamond@5.3.1", "", {}, "sha512-rKimc2/mIGE1pYiEr9AlORAUh53rpw1xFcbE98BDNnFo8b8J6mofOwxO+fdtTxmCQEX2Kj6JI5vRCMAhLZjdog=="],
+    "@fontsource/dotgothic16": ["@fontsource/dotgothic16@5.3.2", "", {}, "sha512-/znrDde1YLdTGgNzNqil6l1sbMrUCPTBaNK5xCP9w+GBUDbbUvnWqviQi/Zh9iARNZvI2D3Fv+YgtzoEkGI/+g=="],
 
     "@fontsource/shippori-mincho": ["@fontsource/shippori-mincho@5.3.1", "", {}, "sha512-DaXHjE31B2TG8iuP7iW/RxwpzAa2pcPOQ6VHJDGkRIETO3gw5aLOHycL2Va1Kdft9t5TUyeBQqdrnjQK/57Ebw=="],
 

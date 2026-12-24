@@ -1,55 +1,43 @@
-import {
-  artFile,
-  artVariant,
-  type CardDefinition,
-  type CpuProfile,
-  cardArtSlug,
-} from "@s4sa-field/shared";
+import { type CardDefinition, type CpuProfile, cardArtSlug } from "@s4sa-field/shared";
 
 /*
- * 同梱画像の置き場所。`src/assets/art/` に決まった名前で置くだけで画面に反映される。
- * まだ無い画像は undefined を返し、呼び出し側が線画で補う。
+ * 同梱する絵の置き場所。`bun run art:import` が決まった名前で書き出す。
+ * まだ無い絵は undefined を返し、呼び出し側が線画で補う。
  * 必要な画像とプロンプトの一覧は docs/04-art-prompts.md。
  */
-const FILES = import.meta.glob<string>("../assets/art/**/*.webp", {
-  eager: true,
-  query: "?url",
-  import: "default",
-});
+const FILES = import.meta.glob<string>(
+  "../assets/art/{cards,events,opponents,scenes,statuses}/*.{avif,webp}",
+  { eager: true, query: "?url", import: "default" },
+);
+
+export interface Art {
+  src: string;
+  /** 半分の大きさの版。色刷りの絵だけにある */
+  small?: string;
+  /** 色を持たない点だけの絵か。置いた場所の文字色で刷る */
+  dots?: boolean;
+}
 
 export type SceneName = "workshop" | "tournament" | "online" | "victory" | "defeat" | "table";
 
-/** 絵 1 枚。もう 1 つの版があれば、画面に合うほうをブラウザが選ぶ。 */
-export interface Art {
-  src: string;
-  /** 縦長の絵の、大きさ違い */
-  srcSet?: string;
-  /** 横長の絵の、縦に持ったスマートフォンのための切り抜き */
-  tall?: string;
+/** 置き場所の名前から絵を探す。`statuses/cold` のように書く。 */
+export function artAt(path: string): Art | undefined {
+  const file = (extension: string) => FILES[`../assets/art/${path}${extension}`];
+  const color = file(".avif");
+  if (color) return { src: color, small: file(".small.avif") };
+  const dots = file(".webp");
+  return dots ? { src: dots, dots: true } : undefined;
 }
 
-function bundled(path: string): Art | undefined {
-  const urlOf = (file: string) => FILES[`../assets/art/${file}.webp`];
-  const src = urlOf(path);
-  if (!src) return undefined;
-  const file = artFile(path);
-  const variant = artVariant(file);
-  const other = urlOf(variant.path);
-  if (!other) return { src };
-  return variant.kind === "tall"
-    ? { src, tall: other }
-    : { src, srcSet: `${other} ${variant.width}w, ${src} ${file.width}w` };
-}
-
-/** つくられたカードは保存された画像、標準カードは同梱画像を使う。 */
+/** つくられたカードは保存された画像、標準カードは同梱の絵を使う。 */
 export function cardArt(card: Pick<CardDefinition, "id" | "imageUrl">): Art | undefined {
-  return card.imageUrl ? { src: card.imageUrl } : bundled(`cards/${cardArtSlug(card.id)}`);
+  return card.imageUrl ? { src: card.imageUrl } : artAt(`cards/${cardArtSlug(card.id)}`);
 }
 
 export function opponentArt(profile: CpuProfile): Art | undefined {
-  return bundled(`opponents/${profile}`);
+  return artAt(`opponents/${profile}`);
 }
 
 export function sceneArt(name: SceneName): Art | undefined {
-  return bundled(`scenes/${name}`);
+  return artAt(`scenes/${name}`);
 }

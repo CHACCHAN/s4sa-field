@@ -47,27 +47,27 @@ describe("自分の番の選び方", () => {
     "大地の槌",
     "磨き砥石",
     "戦の太鼓",
-    "革の兜",
-    "鉄の鎧",
+    "革の頭巾",
+    "鋼の板金鎧",
     "売る",
-    "火花",
+    "紅蓮の火球",
   );
 
   test("＋攻は重なり、ふつうの武器や別の種類を押すと選び直す", () => {
     const scene = action(hand);
     expect(press(hand, scene, "鉄の剣", "磨き砥石", "戦の太鼓")).toHaveLength(3);
     expect(press(hand, scene, "鉄の剣", "大地の槌")).toEqual(["大地の槌"]);
-    expect(press(hand, scene, "鉄の剣", "火花")).toEqual(["火花"]);
+    expect(press(hand, scene, "鉄の剣", "紅蓮の火球")).toEqual(["紅蓮の火球"]);
     expect(press(hand, scene, "鉄の剣", "磨き砥石", "鉄の剣")).toEqual(["磨き砥石"]);
-    expect(press(hand, scene, "革の兜", "鉄の鎧")).toEqual(["革の兜", "鉄の鎧"]);
-    expect(press(hand, scene, "革の兜", "鉄の剣")).toEqual(["鉄の剣"]);
+    expect(press(hand, scene, "革の頭巾", "鋼の板金鎧")).toEqual(["革の頭巾", "鋼の板金鎧"]);
+    expect(press(hand, scene, "革の頭巾", "鉄の剣")).toEqual(["鉄の剣"]);
   });
 
   test("「売る」のあとに押したカードは売り物になり、押し直すと替わる", () => {
     const scene = action(hand);
-    expect(press(hand, scene, "売る", "革の兜")).toEqual(["売る", "革の兜"]);
-    expect(press(hand, scene, "売る", "革の兜", "鉄の剣")).toEqual(["売る", "鉄の剣"]);
-    expect(press(hand, scene, "売る", "革の兜", "売る")).toEqual([]);
+    expect(press(hand, scene, "売る", "革の頭巾")).toEqual(["売る", "革の頭巾"]);
+    expect(press(hand, scene, "売る", "革の頭巾", "鉄の剣")).toEqual(["売る", "鉄の剣"]);
+    expect(press(hand, scene, "売る", "革の頭巾", "売る")).toEqual([]);
   });
 
   test("防具は控えめに、MPの足りない奇跡は理由つきで見せる", () => {
@@ -86,17 +86,19 @@ describe("防ぎ方のおすすめ", () => {
     namesOf(suggestGuards(handOf(...names), attackOf(element, damage), onlyOne));
 
   test("属性の合う防具から、無駄なく防げる組を選ぶ", () => {
-    expect(suggest(["革の兜", "鎖かたびら", "鉄の鎧"], "none", 8)).toEqual(["鉄の鎧"]);
-    expect(suggest(["革の兜", "潮の腕輪", "炎の外套"], "fire", 9)).toEqual(["潮の腕輪"]);
-    expect(suggest(["革の兜", "鎖かたびら"], "none", 8, true)).toEqual(["鎖かたびら"]);
+    expect(suggest(["革の頭巾", "鉄の鎖帷子", "鋼の板金鎧"], "none", 8)).toEqual(["鋼の板金鎧"]);
+    expect(suggest(["革の頭巾", "海流のブーツ", "紅蓮の羽織"], "fire", 9)).toEqual([
+      "海流のブーツ",
+    ]);
+    expect(suggest(["革の頭巾", "鉄の鎖帷子"], "none", 8, true)).toEqual(["鉄の鎖帷子"]);
   });
 
   test("守で助からないときだけ、特別な防具をすすめる", () => {
-    expect(suggest(["革の兜", "鏡の羽衣"], "light", 4)).toEqual(["鏡の羽衣"]);
-    expect(suggest(["革の兜", "鏡の羽衣"], "dark", 3)).toEqual(["革の兜"]);
-    expect(suggest(["革の兜", "鏡の羽衣"], "dark", 9)).toEqual(["鏡の羽衣"]);
-    expect(suggest(["革の兜"], "dark", 9)).toEqual([]);
-    expect(suggest(["革の兜", "鏡の羽衣"], "none", 6)).toEqual(["革の兜"]);
+    expect(suggest(["革の頭巾", "鏡面の反射盾"], "light", 4)).toEqual(["鏡面の反射盾"]);
+    expect(suggest(["革の頭巾", "鏡面の反射盾"], "dark", 3)).toEqual(["革の頭巾"]);
+    expect(suggest(["革の頭巾", "鏡面の反射盾"], "dark", 9)).toEqual(["鏡面の反射盾"]);
+    expect(suggest(["革の頭巾"], "dark", 9)).toEqual([]);
+    expect(suggest(["革の頭巾", "鏡面の反射盾"], "none", 6)).toEqual(["革の頭巾"]);
   });
 
   test("何で防げるかを、属性ごとに言葉で示す", () => {
@@ -108,7 +110,7 @@ describe("防ぎ方のおすすめ", () => {
   });
 
   test("受けるダメージを先に見せる", () => {
-    const cards = handOf("革の兜", "鎖かたびら").map(({ card }) => card);
+    const cards = handOf("革の頭巾", "鉄の鎖帷子").map(({ card }) => card);
     expect(damageAfter(cards, 11)).toBe(3);
     expect(damageAfter(cards, 5)).toBe(0);
     expect(damageAfter([], 5)).toBe(5);

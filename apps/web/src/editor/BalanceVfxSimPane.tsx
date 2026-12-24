@@ -45,7 +45,7 @@ const EMITTER_LABELS: Record<VfxEmitter, string> = {
 };
 
 const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-1.5`;
-const COLOR_CLS = "h-9 w-full cursor-pointer rounded-lg border border-ink/25 bg-field p-1";
+const COLOR_CLS = "h-9 w-full cursor-pointer border border-ink/25 bg-field p-1";
 const LABEL_CLS = "mb-1 block text-[13px] text-ink-soft";
 
 export function BalanceVfxSimPane({
@@ -194,9 +194,9 @@ export function BalanceVfxSimPane({
     <div className="space-y-8">
       <section>
         <div className="mb-3 flex items-baseline justify-between">
-          <h2 className="font-serif text-xl font-medium">強さの目安</h2>
+          <h2 className="font-serif text-xl">強さの目安</h2>
           {balanceReport ? (
-            <span className={`text-sm ${isException ? "text-clay-deep" : "text-ink-soft"}`}>
+            <span className={`text-sm ${isException ? "text-gold" : "text-ink-soft"}`}>
               {isException ? "例外枠" : "通常のカード"}
             </span>
           ) : null}
@@ -207,13 +207,13 @@ export function BalanceVfxSimPane({
           <div className="space-y-3 text-sm">
             <div>
               <div className="flex items-baseline justify-between">
-                <span className="numerals text-3xl font-semibold">{balanceReport.netPower}</span>
+                <span className="numerals text-3xl">{balanceReport.netPower}</span>
                 {maxPower !== undefined ? (
                   <span className="text-[13px] text-ink-faint">通常の上限 {maxPower}</span>
                 ) : null}
               </div>
               {maxPower ? (
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-paper-edge">
+                <div className="mt-1.5 h-1.5 overflow-hidden bg-paper-edge">
                   <div
                     className={`h-full ${balanceReport.valid ? "bg-ink" : "bg-blood"}`}
                     style={{
@@ -241,7 +241,7 @@ export function BalanceVfxSimPane({
               ).map(([label, value, advice]) => (
                 <div key={label} className="flex justify-between border-t border-rule py-2">
                   <dt className="text-ink-soft">{label}</dt>
-                  <dd className="font-medium">
+                  <dd>
                     {value}
                     {advice !== null ? (
                       <span className="ml-2 font-normal text-ink-faint">目安 {advice}</span>
@@ -277,12 +277,12 @@ export function BalanceVfxSimPane({
 
       <section>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-serif text-xl font-medium">演出</h2>
+          <h2 className="font-serif text-xl">演出</h2>
           <Button size="sm" onClick={() => playVfxPreview()}>
             再生する
           </Button>
         </div>
-        <div className="relative h-40 overflow-hidden rounded-lg bg-night text-vellum/25">
+        <div className="relative h-40 overflow-hidden bg-paper text-ink/25">
           <CelestialChart className="absolute inset-0 m-auto h-[150%] w-full -translate-y-[16%]" />
           <VfxCanvas events={vfxEvents} />
         </div>
@@ -297,7 +297,7 @@ export function BalanceVfxSimPane({
                 onVfxChange(preset);
                 playVfxPreview(preset, TEMPLATE_LABELS[key]);
               }}
-              className="rounded-md border border-rule bg-field px-2 py-1 text-[13px] hover:border-ink"
+              className="border border-rule bg-field px-2 py-1 text-[13px] hover:border-ink"
             >
               {TEMPLATE_LABELS[key]}
             </button>
@@ -305,7 +305,7 @@ export function BalanceVfxSimPane({
         </div>
 
         <details className="mt-4 text-sm">
-          <summary className="cursor-pointer font-medium">細かく調整する</summary>
+          <summary className="cursor-pointer">細かく調整する</summary>
           <div className="mt-3 grid grid-cols-3 gap-2">
             <label>
               <span className={LABEL_CLS}>長さ（ミリ秒）</span>
@@ -355,7 +355,7 @@ export function BalanceVfxSimPane({
               className="mt-3 border-t border-rule pt-3"
             >
               <div className="mb-2 flex items-center justify-between">
-                <span className="font-medium">{idx + 1}層目</span>
+                <span>{idx + 1}層目</span>
                 {draft.vfxPreset.layers.length > 1 ? (
                   <button
                     type="button"
@@ -426,7 +426,7 @@ export function BalanceVfxSimPane({
       </section>
 
       <section>
-        <h2 className="font-serif text-xl font-medium">試し撃ち</h2>
+        <h2 className="font-serif text-xl">試し撃ち</h2>
         <p className="mt-1 mb-3 text-[13px] text-ink-soft">
           このカードを入れた対戦を100回行い、手ごたえを測ります。
         </p>
@@ -467,14 +467,14 @@ export function BalanceVfxSimPane({
               ).map(([label, value]) => (
                 <div key={label} className="flex justify-between border-t border-rule py-2">
                   <dt className="text-ink-soft">{label}</dt>
-                  <dd className="font-medium">{value}</dd>
+                  <dd>{value}</dd>
                 </div>
               ))}
             </dl>
             {simResult.sampleLogs.length > 0 ? (
               <details className="text-[13px]">
                 <summary className="cursor-pointer text-ink-soft">1戦目の記録</summary>
-                <ol className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded-lg bg-paper-deep p-3 leading-relaxed">
+                <ol className="mt-2 max-h-40 space-y-1 overflow-y-auto bg-paper-deep p-3 leading-relaxed">
                   {simResult.sampleLogs.map((line, i) => (
                     // biome-ignore lint/suspicious/noArrayIndexKey: 記録は追記も並べ替えもされない
                     <li key={i}>{line}</li>

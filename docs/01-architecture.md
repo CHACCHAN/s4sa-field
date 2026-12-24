@@ -38,7 +38,7 @@ apps/server/src/
 
 apps/web/src/
   pages/                  1ページ1ファイル
-  components/             どのページでも使う部品（色紙、ボタン、小窓、肖像、線画）
+  components/             どのページでも使う部品（枠、ボタン、小窓、肖像、絵、線画）
   cards/                  カードの見た目
   battle/                 対戦画面
   tournaments/ editor/    大会と工房の部品

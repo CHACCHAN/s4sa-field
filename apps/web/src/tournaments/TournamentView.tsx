@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { LoginActions } from "../components/LoginActions";
 import { Portrait } from "../components/Portrait";
-import { ArchScene, Hero } from "../components/sheet";
+import { Hero, ScenePlate } from "../components/sheet";
 import { Button, Section } from "../components/ui";
 import { BracketView } from "./BracketView";
 import { FORMAT_LABELS, TOURNAMENT_STATUS_LABELS } from "./labels";
@@ -53,7 +53,6 @@ export function TournamentView({
   return (
     <>
       <Hero
-        tone="ochre"
         title={tournament.name}
         lead={
           champion
@@ -62,12 +61,9 @@ export function TournamentView({
         }
         art={
           champion ? (
-            <Portrait
-              name={champion.displayName}
-              className="aspect-[3/4] !rounded-b-none lg:aspect-[4/5]"
-            />
+            <Portrait name={champion.displayName} className="aspect-[3/4] lg:aspect-[4/5]" />
           ) : (
-            <ArchScene name="tournament" className="aspect-[3/4] lg:aspect-[4/5]" />
+            <ScenePlate name="tournament" className="aspect-[3/4] lg:aspect-[4/5]" />
           )
         }
       >
@@ -99,9 +95,7 @@ export function TournamentView({
             {participants.map((p) => (
               <li key={p.userId} className="min-w-0 text-center">
                 <Portrait name={p.displayName} className="aspect-[3/4]" />
-                <span className="mt-2.5 block truncate font-serif text-lg font-semibold">
-                  {p.displayName}
-                </span>
+                <span className="mt-2.5 block truncate font-serif text-lg">{p.displayName}</span>
               </li>
             ))}
           </ul>

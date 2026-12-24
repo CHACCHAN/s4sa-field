@@ -46,9 +46,6 @@ function isNew(card: CatalogCard): boolean {
   );
 }
 
-/** スクロールする前から見えている枚数のめやす */
-const FIRST_CARDS = 4;
-
 export function CardsPage() {
   const { navigate } = useApp();
   const [cards, setCards] = useState<readonly CatalogCard[]>(OFFICIAL_CARDS);
@@ -81,14 +78,13 @@ export function CardsPage() {
   return (
     <>
       <Hero
-        tone="sage"
         title="図鑑"
         lead={`山札に入るカードは${cards.length}枚。工房でつくったカードも、ここに加わります。`}
         art={
           <div className="relative -mb-6 aspect-[4/5] w-full">
             {[...cards]
-              // 絵のあるカードから見せる
-              .sort((a, b) => Number(!cardArt(a)) - Number(!cardArt(b)))
+              // 色刷りの絵があるカードから見せる
+              .sort((a, b) => Number(!cardArt(a)?.small) - Number(!cardArt(b)?.small))
               .slice(0, 3)
               .map((card, i) => (
                 <div
@@ -118,7 +114,7 @@ export function CardsPage() {
               type="button"
               aria-pressed={category === id}
               onClick={() => setCategory(id)}
-              className={`rounded-xl px-3.5 py-2 text-[15px] transition-colors ${
+              className={`px-3.5 py-2 font-dot transition-colors ${
                 category === id ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-edge"
               }`}
             >
@@ -147,11 +143,10 @@ export function CardsPage() {
 
       {shown.length > 0 ? (
         <div className={CARD_GRID}>
-          {shown.map((card, i) => (
+          {shown.map((card) => (
             <GameCard
               key={card.id}
               card={card}
-              first={i < FIRST_CARDS}
               badge={isNew(card) ? "新着" : undefined}
               onClick={() => setOpened(card)}
             />
@@ -184,17 +179,17 @@ function CardDialog({ card, onClose }: { card: CardDefinition; onClose: () => vo
           <GameCard card={card} />
         </div>
         <div className="flex flex-col">
-          <h2 className="font-serif text-3xl font-medium">{card.name}</h2>
+          <h2 className="font-serif text-3xl">{card.name}</h2>
           <p className="mt-3 leading-relaxed text-ink-soft">{card.description}</p>
           <dl className="mt-5 grid grid-cols-2 gap-x-6 text-sm">
             {facts.map(([label, value]) => (
               <div key={label} className="flex justify-between border-t border-rule py-2">
                 <dt className="text-ink-faint">{label}</dt>
-                <dd className="font-medium">{value}</dd>
+                <dd>{value}</dd>
               </div>
             ))}
           </dl>
-          <div className="relative mt-3 min-h-36 flex-1 overflow-hidden rounded-2xl bg-night text-vellum/25">
+          <div className="relative mt-3 min-h-36 flex-1 overflow-hidden bg-paper text-ink/25">
             <CelestialChart className="absolute inset-0 m-auto h-[150%] w-full -translate-y-[16%]" />
             <VfxCanvas events={plays} />
             <button
@@ -202,7 +197,7 @@ function CardDialog({ card, onClose }: { card: CardDefinition; onClose: () => vo
               onClick={() =>
                 setPlays((prev) => [...prev, { seq: prev.length + 1, preset: card.vfxPreset }])
               }
-              className="absolute right-3 bottom-3 rounded-lg border border-vellum/40 bg-night px-3 py-2 text-sm text-vellum hover:border-vellum"
+              className="absolute right-3 bottom-3 border border-ink/40 bg-paper px-3 py-2 text-sm text-ink hover:border-ink"
             >
               演出を見る
             </button>

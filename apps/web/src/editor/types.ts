@@ -76,14 +76,14 @@ export interface NodeCategoryVisual {
 }
 
 export const NODE_CATEGORY_META: Record<NodeCatalogCategory, NodeCategoryVisual> = {
-  trigger: { label: "きっかけ", color: "#141413" },
-  condition: { label: "条件", color: "#386a8c" },
-  logic: { label: "判定", color: "#5d4a78" },
-  math: { label: "計算", color: "#4a7a7a" },
-  target: { label: "対象", color: "#55753f" },
-  action: { label: "効果", color: "#a34a2c" },
-  status: { label: "病・災い・加護", color: "#7d4468" },
-  vfx: { label: "演出", color: "#94702a" },
+  trigger: { label: "きっかけ", color: "var(--color-ink)" },
+  condition: { label: "条件", color: "var(--color-elem-water)" },
+  logic: { label: "判定", color: "var(--color-elem-dark)" },
+  math: { label: "計算", color: "var(--color-gold)" },
+  target: { label: "対象", color: "var(--color-elem-wood)" },
+  action: { label: "効果", color: "var(--color-elem-fire)" },
+  status: { label: "病・災い・加護", color: "var(--color-blood)" },
+  vfx: { label: "演出", color: "var(--color-elem-light)" },
 };
 
 export const NODE_CATEGORY_ORDER: readonly NodeCatalogCategory[] = [
@@ -98,11 +98,11 @@ export const NODE_CATEGORY_ORDER: readonly NodeCatalogCategory[] = [
 ];
 
 export const PORT_TYPE_META: Record<PortType, { label: string; color: string }> = {
-  flow: { label: "流れ", color: "#141413" },
-  number: { label: "数", color: "#386a8c" },
-  boolean: { label: "判定", color: "#5d4a78" },
-  target: { label: "対象", color: "#55753f" },
-  element: { label: "属性", color: "#b8492b" },
+  flow: { label: "流れ", color: "var(--color-ink)" },
+  number: { label: "数", color: "var(--color-elem-water)" },
+  boolean: { label: "判定", color: "var(--color-elem-dark)" },
+  target: { label: "対象", color: "var(--color-elem-wood)" },
+  element: { label: "属性", color: "var(--color-elem-fire)" },
 };
 
 const PORT_NAME_LABELS = new Map<string, string>([

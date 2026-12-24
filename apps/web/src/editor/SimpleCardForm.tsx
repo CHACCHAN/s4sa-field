@@ -2,7 +2,6 @@ import type { BalanceReport, Element, PublicConfig } from "@s4sa-field/shared";
 import { ELEMENTS } from "@s4sa-field/shared";
 import { Minus, Plus } from "lucide-react";
 import { ELEMENT_META } from "../battle/labels";
-import { sheetClass } from "../components/sheet";
 import { Button, Field, INPUT_CLASS, Notice } from "../components/ui";
 import { AiAssistantPane } from "./AiAssistantPane";
 import { CardPreview } from "./CardPreview";
@@ -11,7 +10,7 @@ import { SaveCard } from "./SaveCard";
 import type { CardPatchProposalData, EditableCardStatus, EditorCardDraft } from "./types";
 
 const STEP_BUTTON =
-  "flex h-10 w-10 items-center justify-center rounded-xl border border-ink/25 bg-field hover:border-ink disabled:opacity-35";
+  "flex h-10 w-10 items-center justify-center border border-ink/25 bg-field hover:border-ink disabled:opacity-35";
 
 function Stepper({
   label,
@@ -47,7 +46,7 @@ function Stepper({
           <Minus className="h-4 w-4" />
         </button>
         <output className="w-20 text-center">
-          <span className="numerals text-2xl font-semibold">{value}</span>
+          <span className="numerals text-2xl">{value}</span>
           <span className="ml-0.5 text-[13px] text-ink-soft">{unit}</span>
         </output>
         <button
@@ -105,9 +104,7 @@ export function SimpleCardForm({
         : null);
 
   return (
-    <div
-      className={`${sheetClass("clay")} grid gap-x-16 gap-y-8 px-5 py-8 sm:p-12 md:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]`}
-    >
+    <div className="frame grid gap-x-16 gap-y-8 px-5 py-8 sm:p-12 md:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">
       <CardPreview
         draft={draft}
         tier={balanceReport?.tier ?? "standard"}
@@ -161,7 +158,7 @@ export function SimpleCardForm({
         </div>
 
         <section>
-          <h2 className="mb-1 font-serif text-2xl font-medium">効果</h2>
+          <h2 className="mb-1 font-serif text-2xl">効果</h2>
           {knobs.length > 0 ? (
             knobs.map((knob) => (
               <Stepper
@@ -178,9 +175,7 @@ export function SimpleCardForm({
         </section>
 
         <section>
-          <h2 className="mb-1 font-serif text-2xl font-medium">
-            {isMiracle ? "MPと値段" : "値段"}
-          </h2>
+          <h2 className="mb-1 font-serif text-2xl">{isMiracle ? "MPと値段" : "値段"}</h2>
           {isMiracle ? (
             <Stepper
               label="起こすのに払うMP"

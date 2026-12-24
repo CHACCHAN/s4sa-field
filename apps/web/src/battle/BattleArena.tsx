@@ -4,11 +4,13 @@ import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useState } fro
 import { CardCost } from "../cards/GameCard";
 import { compareInHand } from "../cards/gist";
 import { HandCard } from "../cards/HandCard";
+import { ArtImage } from "../components/ArtImage";
 import { ElementGlyph } from "../components/emblems";
 import { TableBackdrop } from "../components/TableBackdrop";
 import { Button, Notice } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
+import { artAt } from "../lib/art";
 import { playSound } from "../sound/player";
 import { BattleMenu } from "./BattleMenu";
 import { ExchangeDialog } from "./ExchangeDialog";
@@ -229,9 +231,9 @@ export function BattleArena({
   }
 
   return (
-    <div className="on-night relative isolate flex min-h-dvh flex-col overflow-x-clip bg-night short:h-dvh short:min-h-0 short:flex-row">
-      <TableBackdrop opacityClass="opacity-40" drift>
-        <div className="absolute inset-0 bg-linear-to-t from-night via-night/40 to-night/20" />
+    <div className="relative isolate flex min-h-dvh flex-col overflow-x-clip bg-paper short:h-dvh short:min-h-0 short:flex-row">
+      <TableBackdrop opacityClass="opacity-30" drift>
+        <div className="absolute inset-0 bg-linear-to-t from-paper via-paper/40 to-paper/20" />
       </TableBackdrop>
 
       <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center justify-between px-2 pt-1 sm:px-4 sm:pt-3">
@@ -239,15 +241,15 @@ export function BattleArena({
           <span className="flex items-center gap-2 short:fixed short:bottom-2 short:left-2">
             {view.doom && !isFinished ? (
               <span
-                title="授かるのは武器だけになり、影がHPを奪います"
-                className="rounded-lg bg-blood-wash px-3 py-1 font-serif text-blood"
+                title="授かるのは武器だけになり、悪魔がHPを奪います"
+                className="bg-blood-wash px-3 py-1 font-dot text-blood"
               >
                 終末
               </span>
             ) : null}
             {remainingSec !== null && remainingSec <= HURRY_SEC && !isFinished ? (
-              <span className="rounded-lg bg-night/90 px-3 py-1 text-blood">
-                あと<span className="numerals px-1 text-2xl font-semibold">{remainingSec}</span>秒
+              <span className="bg-paper/90 px-3 py-1 font-dot text-blood">
+                あと<span className="numerals px-1 text-2xl">{remainingSec}</span>秒
               </span>
             ) : null}
           </span>
@@ -327,16 +329,16 @@ export function BattleArena({
           </div>
 
           {/* 押すボタンは、その場面で 1 つだけ */}
-          <div className="flex min-h-14 items-center justify-center short:min-h-0">
+          <div className="flex min-h-14 items-center justify-center low:min-h-11 short:min-h-0">
             {moment === "playing" ? (
-              <Button size="lg" variant="quiet" onClick={match.skip}>
+              <Button size="lg" variant="quiet" className="low:!py-2" onClick={match.skip}>
                 結果まで飛ばす
               </Button>
             ) : mainAction ? (
               <Button
                 variant={mainAction.strong ? "primary" : "secondary"}
                 size="lg"
-                className="max-sm:!py-3 short:!py-2.5"
+                className="max-sm:!py-3 low:!py-2 short:!py-2.5"
                 disabled={busy || mainAction.disabled}
                 onClick={mainAction.run}
               >
@@ -419,30 +421,38 @@ function StageArea({
   spend: readonly CardDefinition[];
 }) {
   const costMp = spend.reduce((sum, card) => sum + card.costMp, 0);
-  const hasCards = stage.cards.length > 0;
+  const picture = stage.picture ? artAt(stage.picture) : undefined;
+  const shown = picture ? 1 : stage.cards.length;
+  const itemClass = `card-reveal w-[clamp(5.5rem,13dvh,8rem)] low:w-[3.75rem] low:[&+&]:-ml-10 sm:w-[clamp(6rem,13dvh,11rem)] [&+&]:-ml-[4.5rem] sm:[&+&]:-ml-14 short:w-20 short:[&+&]:-ml-14 ${duel ? "lg:w-[clamp(11rem,29dvh,18rem)] lg:[&+&]:-ml-[9rem]" : ""}`;
 
   return (
     <div
       className={`flex flex-1 items-center justify-center gap-5 py-3 low:gap-3.5 low:py-2 sm:gap-10 squat:py-2 short:gap-3 short:py-1 ${duel ? "lg:contents" : ""}`}
     >
-      {hasCards ? (
+      {shown > 0 ? (
         <ul
           key={stage.key}
           className={`flex shrink-0 ${duel ? "lg:col-start-1 lg:row-start-1 lg:justify-self-end" : ""}`}
         >
-          {stage.cards.map((card, nth) => (
-            <li
-              // biome-ignore lint/suspicious/noArrayIndexKey: 同じカードを重ねられるので、何枚目かで区別する
-              key={`${card.id}#${nth}`}
-              className={`card-reveal w-[clamp(5.5rem,13dvh,8rem)] low:w-[4.25rem] low:[&+&]:-ml-10 sm:w-[clamp(6rem,13dvh,11rem)] [&+&]:-ml-[4.5rem] sm:[&+&]:-ml-14 short:w-20 short:[&+&]:-ml-14 ${duel ? "lg:w-[clamp(11rem,29dvh,18rem)] lg:[&+&]:-ml-[9rem]" : ""}`}
-            >
-              <HandCard card={card} />
+          {picture ? (
+            <li className={`${itemClass} aspect-square border border-ink`}>
+              <ArtImage art={picture} width={288} />
             </li>
-          ))}
+          ) : (
+            stage.cards.map((card, nth) => (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: 同じカードを重ねられるので、何枚目かで区別する
+                key={`${card.id}#${nth}`}
+                className={itemClass}
+              >
+                <HandCard card={card} />
+              </li>
+            ))
+          )}
         </ul>
       ) : null}
       <div
-        className={`max-w-xs min-w-0 ${hasCards ? "" : "text-center"} ${duel ? "lg:col-start-3 lg:row-start-1 lg:max-w-sm lg:text-left" : "sm:max-w-md"}`}
+        className={`max-w-xs min-w-0 ${shown > 0 ? "" : "text-center"} ${duel ? "lg:col-start-3 lg:row-start-1 lg:max-w-sm lg:text-left" : "sm:max-w-md"}`}
         aria-live="polite"
       >
         {stage.route ? (
@@ -450,14 +460,14 @@ function StageArea({
             <span className={stage.route.to ? "truncate" : ""}>{stage.route.from}</span>
             {stage.route.to ? (
               <>
-                <ArrowRight aria-label="から" className="h-4 w-4 shrink-0 text-clay" />
+                <ArrowRight aria-label="から" className="h-4 w-4 shrink-0 text-gold" />
                 <span className="truncate">{stage.route.to}</span>
               </>
             ) : null}
           </p>
         ) : null}
         <p
-          className={`font-serif text-2xl leading-snug font-medium text-balance low:text-xl sm:text-3xl short:text-lg ${duel ? "lg:text-5xl" : "lg:text-4xl squat:text-3xl"}`}
+          className={`font-serif text-2xl leading-snug text-balance low:text-xl sm:text-3xl short:text-lg ${duel ? "lg:text-5xl" : "lg:text-4xl squat:text-3xl"}`}
         >
           {stage.element && stage.element !== "none" ? (
             <ElementGlyph
@@ -469,7 +479,7 @@ function StageArea({
         </p>
         {stage.outcome ? (
           <p
-            className={`mt-2 font-serif text-lg font-semibold low:mt-1 low:text-base sm:mt-3 sm:text-2xl short:text-base ${stage.outcome.safe ? "text-moss" : "text-blood"}`}
+            className={`mt-2 font-serif text-lg low:mt-1 low:text-base sm:mt-3 sm:text-2xl short:text-base ${stage.outcome.safe ? "text-moss" : "text-blood"}`}
           >
             {stage.outcome.text}
           </p>

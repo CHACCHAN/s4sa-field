@@ -6,9 +6,9 @@ import { inCategory, selfGraph } from "./graphs";
 export const ITEMS: readonly StandardCardSource[] = inCategory("item", [
   {
     id: "card_moon_herb",
-    name: "月の薬草",
+    name: "朝露の聖瓶",
     description: "自分のHPが5回復する。",
-    element: "wood",
+    element: "water",
     effectGraph: selfGraph({
       id: "heal",
       type: "action.heal",
@@ -18,7 +18,7 @@ export const ITEMS: readonly StandardCardSource[] = inCategory("item", [
   },
   {
     id: "card_potion",
-    name: "回復薬",
+    name: "生命の聖水瓶",
     description: "自分のHPが10回復する。",
     element: "none",
     effectGraph: selfGraph({
@@ -30,7 +30,7 @@ export const ITEMS: readonly StandardCardSource[] = inCategory("item", [
   },
   {
     id: "card_ether",
-    name: "魔力水",
+    name: "薫香の霊花",
     description: "自分のMPが10増える。",
     element: "water",
     effectGraph: selfGraph({
@@ -42,7 +42,7 @@ export const ITEMS: readonly StandardCardSource[] = inCategory("item", [
   },
   {
     id: "card_gold_bag",
-    name: "金貨袋",
+    name: "黄金の法螺貝",
     description: "自分の¥が12増える。",
     element: "earth",
     effectGraph: selfGraph({
@@ -62,9 +62,9 @@ export const ITEMS: readonly StandardCardSource[] = inCategory("item", [
   },
   {
     id: "card_panacea",
-    name: "万能薬",
+    name: "浄化の聖石鹸",
     description: "自分の病と災いが、すべて治る。",
-    element: "light",
+    element: "none",
     drawWeight: 100,
     effectGraph: selfGraph({
       id: "cure",

@@ -10,7 +10,7 @@ import type {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { QueuedVfxEvent } from "../battle/VfxCanvas";
 import { LoginActions } from "../components/LoginActions";
-import { ArchScene, Hero } from "../components/sheet";
+import { Hero, ScenePlate } from "../components/sheet";
 import { Notice, Segmented } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { AiAssistantPane } from "../editor/AiAssistantPane";
@@ -357,10 +357,9 @@ export function EditorPage() {
   if (!isRegistered) {
     return (
       <Hero
-        tone="clay"
         title="工房"
         lead="自分のカードをつくる場所です。できたカードは、そのまま公式カードになります。"
-        art={<ArchScene name="workshop" className="aspect-[3/4] lg:aspect-[4/5]" />}
+        art={<ScenePlate name="workshop" className="aspect-[3/4] lg:aspect-[4/5]" />}
       >
         <p className="mb-3 text-[15px] text-ink-soft">つくるにはログインが必要です。</p>
         <LoginActions returnTo="/editor" />

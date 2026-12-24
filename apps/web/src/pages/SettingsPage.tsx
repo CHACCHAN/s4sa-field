@@ -22,7 +22,6 @@ export function SettingsPage() {
   return (
     <>
       <Hero
-        tone="night"
         title={user?.displayName ?? "ログイン"}
         lead={
           isRegistered
@@ -33,10 +32,7 @@ export function SettingsPage() {
         }
         art={
           user ? (
-            <Portrait
-              name={user.displayName}
-              className="aspect-[3/4] !rounded-b-none lg:aspect-[4/5]"
-            />
+            <Portrait name={user.displayName} className="aspect-[3/4] lg:aspect-[4/5]" />
           ) : undefined
         }
       >

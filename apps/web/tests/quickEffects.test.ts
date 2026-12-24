@@ -48,7 +48,7 @@ describe("かんたん編集", () => {
     expect(next.description).toBe("水の8ダメージを与える。");
     const damage = next.effectGraph.nodes.find((n) => n.type === "action.deal_damage");
     expect(damage?.params).toMatchObject({ element: "water" });
-    const shield = draftOf("水紋の護り");
+    const shield = draftOf("氷河の大盾");
     expect(changeElement(shield, "light").description).toBe(shield.description);
     expect(next.vfxPreset).not.toEqual(createStarterDraft().vfxPreset);
   });

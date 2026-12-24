@@ -268,7 +268,7 @@ export function AiAssistantPane({
 
   return (
     <div className="flex h-full min-h-[480px] flex-col">
-      <h2 className="mb-3 font-serif text-2xl font-medium">助手に相談</h2>
+      <h2 className="mb-3 font-serif text-2xl">助手に相談</h2>
 
       {!aiEnabled ? (
         <EmptyState>このサーバーでは助手（AI）が設定されていません。</EmptyState>
@@ -287,7 +287,7 @@ export function AiAssistantPane({
                         type="button"
                         disabled={streaming}
                         onClick={() => void sendMessage(prompt)}
-                        className="w-full border-t border-rule py-2.5 text-left hover:text-clay-deep"
+                        className="w-full border-t border-rule py-2.5 text-left hover:text-gold"
                       >
                         {prompt}
                       </button>
@@ -299,7 +299,7 @@ export function AiAssistantPane({
               entries.map((entry) => {
                 if (entry.role === "user") {
                   return (
-                    <p key={entry.id} className="ml-8 rounded-2xl bg-paper-edge px-4 py-2.5">
+                    <p key={entry.id} className="ml-8 bg-paper-edge px-4 py-2.5">
                       {entry.text}
                     </p>
                   );
@@ -322,7 +322,7 @@ export function AiAssistantPane({
                     ) : null}
                     {entry.error ? <Notice tone="error">{entry.error}</Notice> : null}
                     {proposal ? (
-                      <div className="rounded-2xl border border-ink/20 bg-field p-4">
+                      <div className="border border-ink/20 bg-field p-4">
                         <div className="flex items-center gap-4">
                           <div className="w-28 shrink-0">
                             <HandCard
@@ -350,7 +350,7 @@ export function AiAssistantPane({
                                   <dt className="text-ink-faint">{d.label}</dt>
                                   <dd>
                                     <span className="text-ink-faint line-through">{d.before}</span>
-                                    <span className="ml-2 font-medium">{d.after}</span>
+                                    <span className="ml-2">{d.after}</span>
                                   </dd>
                                 </div>
                               ))}

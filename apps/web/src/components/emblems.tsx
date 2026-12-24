@@ -259,21 +259,17 @@ export function OpponentPlate({ profile }: { profile: CpuProfile }) {
   );
 }
 
-/** 情景の絵。同梱画像があればそれを、無ければ天球図を夜空に描く。 */
-export function SceneArt({
-  art,
-  phoneWidth,
-  className = "",
-}: {
-  art: Art | undefined;
-  /** スマートフォンで大きく見せるときの幅（px） */
-  phoneWidth?: number;
-  className?: string;
-}) {
+/** ヘルメスの杖。旅と交換と術の神のしるしを、点で刷る。 */
+export function Caduceus({ className = "" }: { className?: string }) {
+  return <span aria-hidden="true" className={`caduceus block ${className}`} />;
+}
+
+/** 情景の絵。明るい版に、地の色のインクで刷る。まだ絵が無ければ天球図を描く。 */
+export function SceneArt({ art, className = "" }: { art: Art | undefined; className?: string }) {
   return (
-    <div className={`overflow-hidden bg-night text-vellum/60 ${className}`}>
+    <div className={`overflow-hidden bg-ink text-paper ${className}`}>
       {art ? (
-        <ArtImage art={art} width={320} phoneWidth={phoneWidth} />
+        <ArtImage art={art} width={320} />
       ) : (
         <CelestialChart className="h-full w-full scale-125" />
       )}

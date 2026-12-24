@@ -86,9 +86,7 @@ export function RankingsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                 {entry.rank ?? idx + 1}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-serif text-xl font-semibold">
-                  {entry.displayName}
-                </span>
+                <span className="block truncate font-serif text-xl">{entry.displayName}</span>
                 <span className="block text-sm text-ink-soft">
                   {[
                     `${entry.wins}勝${entry.losses}敗`,
@@ -99,7 +97,7 @@ export function RankingsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                     .join("・")}
                 </span>
               </span>
-              <span className="numerals text-3xl font-semibold">{Math.round(entry.rating)}</span>
+              <span className="numerals text-3xl">{Math.round(entry.rating)}</span>
             </li>
           ))}
         </ol>

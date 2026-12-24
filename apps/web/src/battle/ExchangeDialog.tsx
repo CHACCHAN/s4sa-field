@@ -26,9 +26,7 @@ export function ExchangeDialog({
       <label className="block">
         <span className="flex items-baseline gap-2 text-sm">
           {label}
-          <span className={`numerals text-4xl leading-none font-semibold ${color}`}>
-            {split[key]}
-          </span>
+          <span className={`numerals text-4xl leading-none ${color}`}>{split[key]}</span>
         </span>
         <input
           type="range"
@@ -36,7 +34,7 @@ export function ExchangeDialog({
           max={max}
           value={split[key]}
           onChange={(e) => setSplit(moveSplit(split, key, Number(e.target.value), caps))}
-          className="mt-1 h-8 w-full accent-clay"
+          className="mt-1 h-8 w-full accent-gold"
         />
       </label>
     );
@@ -44,16 +42,13 @@ export function ExchangeDialog({
 
   return (
     <Dialog label="両替" className="w-[min(27rem,calc(100vw-2rem))]" onClose={onClose}>
-      <h2 className="font-serif text-3xl font-medium">両替</h2>
+      <h2 className="font-serif text-3xl">両替</h2>
       <p className="mt-2 text-[15px] text-ink-soft">つまみを動かすと、残りが¥になります。</p>
       <div className="mt-6 space-y-3">
         {slider("hp", "HP", "text-ink")}
         {slider("mp", "MP", "text-elem-water")}
         <p className="flex items-baseline gap-2 text-sm">
-          ¥
-          <span className="numerals text-4xl leading-none font-semibold text-elem-light">
-            {split.gold}
-          </span>
+          ¥<span className="numerals text-4xl leading-none text-elem-light">{split.gold}</span>
         </p>
       </div>
       <Button

@@ -6,7 +6,7 @@ import { attackGraph, curseGraph, inCategory, selfGraph } from "./graphs";
 export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   {
     id: "card_spark",
-    name: "火花",
+    name: "紅蓮の火球",
     description: "火の4ダメージを与える。",
     element: "fire",
     effectGraph: attackGraph("fire", 4),
@@ -14,7 +14,7 @@ export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_flare_storm",
-    name: "フレアストーム",
+    name: "地殻の溶岩流",
     description: "全員に火の8ダメージ。75%で当たる。",
     element: "fire",
     effectGraph: attackGraph("fire", 8, { everyone: 0.75 }),
@@ -22,7 +22,7 @@ export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_ice_shard",
-    name: "氷のつぶて",
+    name: "氷結の聖棘",
     description: "水の4ダメージを与える。",
     element: "water",
     effectGraph: attackGraph("water", 4),
@@ -30,7 +30,7 @@ export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_tidal_wave",
-    name: "タイダルウェーブ",
+    name: "天の瀑布",
     description: "全員に水の12ダメージ。50%で当たる。",
     element: "water",
     effectGraph: attackGraph("water", 12, { everyone: 0.5 }),
@@ -38,7 +38,7 @@ export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_thorn_burst",
-    name: "茨の芽吹き",
+    name: "世界樹の枝",
     description: "木の6ダメージを与える。",
     element: "wood",
     effectGraph: attackGraph("wood", 6),
@@ -46,7 +46,7 @@ export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_stone_fang",
-    name: "石の牙",
+    name: "巨岩の鉄槌",
     description: "土の8ダメージを与える。",
     element: "earth",
     effectGraph: attackGraph("earth", 8),
@@ -54,7 +54,7 @@ export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_solar_burst",
-    name: "ソーラーバースト",
+    name: "天光の裁き",
     description: "光の6ダメージを与える。守では防げない。",
     element: "light",
     effectGraph: attackGraph("light", 6),
@@ -62,7 +62,7 @@ export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_healing_rain",
-    name: "癒しの雨",
+    name: "癒しの霊泉",
     description: "自分のHPが10回復する。",
     element: "wood",
     effectGraph: selfGraph({
@@ -74,23 +74,23 @@ export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_winter_breath",
-    name: "冬の吐息",
+    name: "疫病の風",
     description: "相手に風邪をひかせる。",
-    element: "water",
+    element: "wood",
     effectGraph: curseGraph("cold"),
     vfxPreset: VFX_TEMPLATES.water,
   },
   {
     id: "card_white_whisper",
-    name: "白霧の囁き",
+    name: "白霧の帳",
     description: "相手を霧で包む。",
-    element: "wood",
+    element: "none",
     effectGraph: curseGraph("fog"),
     vfxPreset: VFX_TEMPLATES.stealth,
   },
   {
     id: "card_dream_sand",
-    name: "夢見の砂",
+    name: "まどろみの夢",
     description: "相手に夢を見せる。",
     element: "none",
     effectGraph: curseGraph("dream"),
@@ -98,7 +98,7 @@ export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_blinding_star",
-    name: "まばゆい星",
+    name: "閃光の審判",
     description: "閃光で、相手の目をくらませる。",
     element: "light",
     effectGraph: curseGraph("flash"),
@@ -106,7 +106,7 @@ export const MIRACLES: readonly StandardCardSource[] = inCategory("miracle", [
   },
   {
     id: "card_storm_omen",
-    name: "嵐の兆し",
+    name: "黒雲の呪い",
     description: "相手の頭上に暗雲を呼ぶ。",
     element: "dark",
     effectGraph: curseGraph("gloom"),

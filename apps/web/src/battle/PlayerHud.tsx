@@ -21,7 +21,7 @@ function ImpactNumber({ impact, className }: { impact?: HpImpact; className: str
     <span
       key={impact.seq}
       aria-hidden="true"
-      className={`impact-rise numerals pointer-events-none absolute z-10 font-semibold [text-shadow:0_2px_18px_#1b1a18,0_0_4px_#1b1a18] ${className} ${impact.delta < 0 ? "text-blood" : "text-moss"}`}
+      className={`impact-rise numerals pointer-events-none absolute z-10 [-webkit-text-stroke:0.14em_var(--color-paper)] [paint-order:stroke_fill] ${className} ${impact.delta < 0 ? "text-blood" : "text-moss"}`}
     >
       {impact.delta < 0 ? `−${-impact.delta}` : `+${impact.delta}`}
     </span>
@@ -50,14 +50,14 @@ function Vitals({
         className={`flex items-baseline justify-between gap-x-2 ${large ? "" : "max-sm:gap-x-1 short:gap-x-1"}`}
       >
         <span
-          className={`flex min-w-0 items-center gap-1.5 font-serif font-semibold ${large ? "text-lg sm:text-xl" : "text-[13px] sm:text-lg short:text-[13px]"}`}
+          className={`flex min-w-0 items-center gap-1.5 font-serif ${large ? "text-lg sm:text-xl" : "text-[13px] sm:text-lg short:text-[13px]"}`}
         >
           <span className="truncate">{name}</span>
           {ally ? <span className="shrink-0 font-sans text-xs text-moss">味方</span> : null}
         </span>
         {player.alive ? (
           <span
-            className={`numerals leading-none font-semibold ${large ? "text-4xl" : "text-2xl sm:text-3xl short:text-2xl"}`}
+            className={`numerals leading-none ${large ? "text-4xl" : "text-2xl sm:text-3xl short:text-2xl"}`}
           >
             <span
               className={`mr-1 font-sans text-xs font-normal text-ink-soft ${large ? "" : "max-sm:sr-only short:sr-only"}`}
@@ -70,21 +70,21 @@ function Vitals({
           <span className="text-sm text-ink-faint">脱落</span>
         )}
       </span>
-      <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-ink/20">
+      <span className="dither relative mt-2 block h-2 low:mt-1.5 low:h-1.5 overflow-hidden text-ink/40">
         <span
-          className={`block h-full rounded-full transition-[width] duration-500 ${pct <= 25 ? "bg-clay" : "bg-ink"}`}
+          className={`absolute inset-y-0 left-0 transition-[width] duration-500 ${pct <= 25 ? "bg-blood" : "bg-ink"}`}
           style={{ width: player.hidden ? 0 : `${pct}%` }}
         />
       </span>
       {player.statuses.length > 0 ? (
-        <span className="mt-2 flex flex-wrap gap-1">
+        <span className="mt-2 flex flex-wrap gap-1 low:mt-1">
           {player.statuses.map((status) => {
             const meta = getStatusMeta(status.statusId);
             return (
               <span
                 key={status.statusId}
                 title={meta.summary}
-                className={`rounded-md px-1.5 py-0.5 text-xs ${
+                className={`px-1.5 py-0.5 font-dot text-xs low:py-0 ${
                   meta.helpful ? "bg-moss-wash text-moss" : "bg-blood-wash text-blood"
                 }`}
               >
@@ -126,7 +126,7 @@ export function OpponentSeat({
   /** 渡すと、狙う相手として選べるようになる */
   onAim?: () => void;
 }) {
-  const ring = aimed ? "outline-clay" : active ? "outline-vellum/70" : "outline-transparent";
+  const ring = aimed ? "outline-gold" : active ? "outline-ink/70" : "outline-transparent";
   const className = `relative flex w-full flex-col items-center gap-3 ${duel ? "low:flex-row low:gap-4 short:flex-row" : "low:gap-2 short:gap-1.5"} ${
     player.alive ? "" : "opacity-45 grayscale"
   }`;
@@ -137,8 +137,8 @@ export function OpponentSeat({
         cpuProfile={player.cpuProfile}
         className={`aspect-[3/4] shrink-0 outline-2 outline-offset-4 transition-[outline-color] short:h-16 ${ring} ${hitClass(impact)} ${
           duel
-            ? "h-[clamp(5rem,18dvh,14rem)] lg:h-[clamp(14rem,44dvh,28rem)] low:h-20"
-            : `h-[clamp(5rem,16dvh,12rem)] lg:h-[clamp(5rem,18dvh,16rem)] ${purse ? "sm:h-[11dvh] squat:h-[clamp(3.5rem,46dvh-15rem,7rem)] low:h-9" : "sm:h-[13dvh] squat:h-[clamp(4.5rem,46dvh-13.75rem,8rem)] low:h-14"}`
+            ? `${purse ? "h-[12dvh]" : "h-[clamp(5rem,16dvh,14rem)]"} lg:h-[clamp(14rem,44dvh,28rem)] low:h-16`
+            : `h-[clamp(5rem,15dvh,12rem)] lg:h-[clamp(5rem,18dvh,16rem)] ${purse ? "sm:h-[11dvh] squat:h-[clamp(3.5rem,46dvh-15rem,7rem)] low:h-9" : "sm:h-[13dvh] squat:h-[clamp(4.5rem,46dvh-13.75rem,8rem)] low:h-14"}`
         }`}
       />
       <ImpactNumber
@@ -151,13 +151,13 @@ export function OpponentSeat({
           <span className="mt-1.5 flex justify-end gap-3 text-xs text-ink-soft">
             <span>
               MP
-              <span className="numerals ml-1 text-lg leading-none font-semibold text-elem-water">
+              <span className="numerals ml-1 text-lg leading-none text-elem-water">
                 {player.mp}
               </span>
             </span>
             <span>
               ¥
-              <span className="numerals ml-0.5 text-lg leading-none font-semibold text-elem-light">
+              <span className="numerals ml-0.5 text-lg leading-none text-elem-light">
                 {player.gold}
               </span>
             </span>
@@ -201,15 +201,10 @@ export function SelfPlate({
       <span className="flex shrink-0 gap-4 text-xs text-ink-soft">
         <span>
           MP
-          <span className="numerals ml-1 text-3xl leading-9 font-semibold text-elem-water">
-            {player.mp}
-          </span>
+          <span className="numerals ml-1 text-3xl leading-9 text-elem-water">{player.mp}</span>
         </span>
         <span>
-          ¥
-          <span className="numerals ml-0.5 text-3xl leading-9 font-semibold text-elem-light">
-            {player.gold}
-          </span>
+          ¥<span className="numerals ml-0.5 text-3xl leading-9 text-elem-light">{player.gold}</span>
         </span>
       </span>
     </div>

@@ -56,5 +56,5 @@ bun run dev
 - [ルールとカードの仕様](docs/02-game-and-ir-spec.md)
 - [構成、通信、設定](docs/01-architecture.md)
 - [保存するデータ](docs/03-data.md)
-- [画像プロンプト集](docs/04-art-prompts.md)
+- [画像の入れ方と、まだ要る絵](docs/04-art-prompts.md)
 - [見た目と言葉の決まり](docs/05-design.md)
