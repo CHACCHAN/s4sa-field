@@ -195,7 +195,7 @@ type WsSignal =
 | | `POST /api/matches/:matchId/actions` | 行動提出（`Idempotency-Key` ヘッダ + `expectedVersion` 必須） |
 | | `POST /api/matches/:matchId/defenses` | 防御・弾き・反射選択（同上） |
 | | `POST /api/matches/:matchId/leave` | 降参・離脱 |
-| Cards | `GET /api/cards` / `GET /api/cards/:id` | カード一覧・詳細（公式 + 公開/自分作） |
+| Cards | `GET /api/cards` / `GET /api/cards/:id` | カード一覧・詳細（公式カード + 自分が山札から外したカード） |
 | | `POST /api/cards` / `PATCH /api/cards/:id` | カード作成・更新（Authentik 限定・リビジョン追加） |
 | | `GET /api/cards/:id/revisions` | 過去リビジョン一覧 |
 | Editor | `GET /api/editor/catalog` | 利用可能ノード・VFX パーツ・バランス定数一覧 |
@@ -221,7 +221,7 @@ type WsSignal =
 
 | 機能領域 | ゲスト（署名付き `HttpOnly` Cookie / Redis） | Authentik 登録ユーザー（OIDC / PostgreSQL） |
 |---|---|---|
-| **練習（CPU 対戦）** | 可（公式カード + 一時設定） | 可（自作カード試運転含む） |
+| **練習（CPU 対戦）** | 可 | 可 |
 | **オンライン（合言葉ルーム）** | 可（参加・対戦） | 可（作成・カスタムルール適用） |
 | **トーナメント & ランキング** | 閲覧のみ（参加・作成不可） | **可（作成・参加・ランキング永続化）** |
 | **エディタ（ノード + AI + 画像）** | **不可**（Authentik ログイン誘導） | **可（限定機能・DB 永続化）** |

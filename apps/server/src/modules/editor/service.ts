@@ -200,7 +200,6 @@ export class EditorService {
       drawWeight: input.candidateCard.drawWeight ?? balance.recommendedDrawWeight,
       effectGraph: irResult.graph,
       vfxPreset,
-      tags: ["custom"],
     });
 
     const config = this.buildMatchConfig();

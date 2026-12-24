@@ -4,9 +4,9 @@ import { Button, INPUT_CLASS, Segmented } from "../components/ui";
 import type { EditableCardStatus, EditorCardDraft } from "./types";
 
 const STATUS_LABELS: Record<EditableCardStatus, string> = {
-  draft: "下書き",
-  published: "公開中",
-  archived: "非公開",
+  draft: "山札に入っていません",
+  published: "公式カード",
+  archived: "山札に入っていません",
 };
 
 export type EditorMode = "simple" | "full";
@@ -69,6 +69,8 @@ export function EditorTopBar({
       ? STATUS_LABELS[draft.status]
       : "新しいカード";
 
+  const inDeck = draft.persistedId !== null && draft.status === "published";
+
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 pt-4 pb-6">
       <h1 className="font-serif text-3xl font-medium">工房</h1>
@@ -84,12 +86,13 @@ export function EditorTopBar({
           <optgroup label="自分のカード">
             {myCards.map((card) => (
               <option key={card.id} value={`my:${card.id}`}>
-                {card.name}（{STATUS_LABELS[card.status]}）
+                {card.name}
+                {card.status === "published" ? "" : "（山札の外）"}
               </option>
             ))}
           </optgroup>
         ) : null}
-        <optgroup label="標準カードを写して始める">
+        <optgroup label="公式カードを写して始める">
           {officialTemplates.map((card) => (
             <option key={card.id} value={`std${card.id}`}>
               {card.name}
@@ -132,20 +135,23 @@ export function EditorTopBar({
         ) : null}
         <div className="flex w-full gap-1.5 sm:w-auto">
           {" "}
-          <Button
-            className="flex-1 whitespace-nowrap"
-            disabled={saving}
-            onClick={() => onSave("draft")}
-          >
-            下書きに保存
-          </Button>
+          {inDeck ? (
+            <Button
+              className="flex-1 whitespace-nowrap"
+              variant="quiet"
+              disabled={saving}
+              onClick={() => onSave("draft")}
+            >
+              山札から外す
+            </Button>
+          ) : null}
           <Button
             className="flex-1 whitespace-nowrap"
             variant="primary"
             disabled={saving}
             onClick={() => onSave("published")}
           >
-            公開する
+            {inDeck ? "変更を反映する" : draft.persistedId ? "山札に入れる" : "カードをつくる"}
           </Button>
         </div>{" "}
       </div>

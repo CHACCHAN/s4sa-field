@@ -207,6 +207,10 @@ export function SimpleCardForm({
           </div>
         </section>
 
+        <p className="text-sm text-ink-soft">
+          つくったカードは公式カードになり、次の対戦から全員の山札に入ります。
+        </p>
+
         {publicConfig?.ai.enabled ? (
           <details>
             <summary className="cursor-pointer text-sm text-ink-soft">言葉で相談してつくる</summary>

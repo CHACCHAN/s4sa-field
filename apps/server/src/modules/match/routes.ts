@@ -11,7 +11,6 @@ const startPracticeSchema = z
     cpuProfile: z.enum(["balanced", "aggressive", "tactical"]).optional(),
     allowExceptionCards: z.boolean().optional(),
     seed: z.number().int().nonnegative().optional(),
-    customCardIds: z.array(z.string().min(1)).max(20).optional(),
   })
   .optional();
 

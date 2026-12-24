@@ -11,7 +11,7 @@ import { CATEGORY_LABELS, ELEMENT_META, TARGET_LABELS } from "../battle/labels";
 import { VfxCanvas } from "../battle/VfxCanvas";
 import { GameCard } from "../cards/GameCard";
 import { CelestialChart, ElementGlyph } from "../components/emblems";
-import { Button, EmptyState, PageHeader, Section } from "../components/ui";
+import { Button, EmptyState, PageHeader } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
 
@@ -23,18 +23,18 @@ const CARD_GRID = "grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6
 
 export function CardsPage() {
   const { navigate } = useApp();
-  const [playerCards, setPlayerCards] = useState<CardDefinition[]>([]);
+  const [cards, setCards] = useState<readonly CardDefinition[]>(OFFICIAL_CARDS);
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [element, setElement] = useState<Element | null>(null);
   const [opened, setOpened] = useState<CardDefinition | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    // 標準カードは同梱データで表示できるため、自作カードが取れなくても図鑑は成立する
+    // 同梱のカードはすぐ出せるので、工房でつくられたカードは届きしだい足す
     void api
       .getCards()
       .then((res) => {
-        if (!cancelled) setPlayerCards(res.cards.filter((c) => c.tags?.includes("custom")));
+        if (!cancelled) setCards(res.cards.filter((c) => c.isOfficial));
       })
       .catch(() => undefined);
     return () => {
@@ -48,13 +48,15 @@ export function CardsPage() {
       (element === null || card.element === element),
     [category, element],
   );
-  const standard = OFFICIAL_CARDS.filter(matches);
-  const custom = playerCards.filter(matches);
+  const shown = cards.filter(matches);
 
   return (
     <>
-      <PageHeader title="カード図鑑">
-        山札に入る標準カードと、みんなが工房で公開したカード。選ぶと効果と演出を確かめられます。
+      <PageHeader
+        title="カード図鑑"
+        actions={<Button onClick={() => navigate("/editor")}>カードをつくる</Button>}
+      >
+        山札に入るカードは{cards.length}枚。工房でつくったカードも、ここに加わります。
       </PageHeader>
 
       <div className="mb-8 flex flex-wrap items-center gap-x-8 gap-y-3">
@@ -92,40 +94,15 @@ export function CardsPage() {
         </fieldset>
       </div>
 
-      <Section title="標準カード" aside={<span className="text-sm">{standard.length}枚</span>}>
-        {standard.length > 0 ? (
-          <div className={CARD_GRID}>
-            {standard.map((card) => (
-              <GameCard key={card.id} card={card} onClick={() => setOpened(card)} />
-            ))}
-          </div>
-        ) : (
-          <EmptyState>この組み合わせの標準カードはありません。</EmptyState>
-        )}
-      </Section>
-
-      <Section
-        title="プレイヤーのカード"
-        aside={
-          <Button size="sm" onClick={() => navigate("/editor")}>
-            カードをつくる
-          </Button>
-        }
-      >
-        {custom.length > 0 ? (
-          <div className={CARD_GRID}>
-            {custom.map((card) => (
-              <GameCard key={card.id} card={card} onClick={() => setOpened(card)} />
-            ))}
-          </div>
-        ) : (
-          <EmptyState>
-            {playerCards.length > 0
-              ? "この組み合わせのカードはありません。"
-              : "公開されたカードはまだありません。"}
-          </EmptyState>
-        )}
-      </Section>
+      {shown.length > 0 ? (
+        <div className={CARD_GRID}>
+          {shown.map((card) => (
+            <GameCard key={card.id} card={card} onClick={() => setOpened(card)} />
+          ))}
+        </div>
+      ) : (
+        <EmptyState>この組み合わせのカードはありません。</EmptyState>
+      )}
 
       {opened ? <CardDialog card={opened} onClose={() => setOpened(null)} /> : null}
     </>

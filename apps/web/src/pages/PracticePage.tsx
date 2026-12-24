@@ -1,7 +1,6 @@
-import type { BattleEvent, CardSummary, CpuProfile, MaskedMatchView } from "@s4sa-field/shared";
-import { useCallback, useEffect, useState } from "react";
+import type { BattleEvent, CpuProfile, MaskedMatchView } from "@s4sa-field/shared";
+import { useCallback, useState } from "react";
 import { BattleArena } from "../battle/BattleArena";
-import { GameCard } from "../cards/GameCard";
 import { OpponentPlate } from "../components/emblems";
 import { Button, CheckRow, Notice, Segmented } from "../components/ui";
 import { useApp } from "../context/AppContext";
@@ -31,16 +30,11 @@ const OPPONENTS: ReadonlyArray<{ id: CpuProfile; name: string; desc: string; gro
 ];
 
 export function PracticePage() {
-  const { publicConfig, isAuthenticated, isRegistered, authBusy, loginAsGuest, navigate } =
-    useApp();
+  const { publicConfig, isAuthenticated, authBusy, loginAsGuest } = useApp();
 
   const [cpuProfile, setCpuProfile] = useState<CpuProfile>("balanced");
   const [playerCount, setPlayerCount] = useState<2 | 4>(2);
   const [exceptionOverride, setExceptionOverride] = useState<boolean | null>(null);
-  const [useCustom, setUseCustom] = useState(false);
-
-  const [customCards, setCustomCards] = useState<CardSummary[] | null>(null);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,28 +47,6 @@ export function PracticePage() {
 
   const game = publicConfig?.game;
   const allowExceptionCards = exceptionOverride ?? game?.allowExceptionCardsDefault ?? true;
-  const bringCustom = useCustom && isRegistered;
-
-  useEffect(() => {
-    if (!bringCustom) return;
-    let cancelled = false;
-    void api
-      .getCards()
-      .then((res) => {
-        if (cancelled) return;
-        const list = res.customCards ?? [];
-        setCustomCards(list);
-        setSelectedIds(list.slice(0, 20).map((c) => c.id));
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setCustomCards([]);
-        setError(describeError(err, "自作カードを読み込めませんでした。"));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [bringCustom]);
 
   const handleStart = useCallback(async () => {
     if (starting || authBusy) return;
@@ -86,7 +58,6 @@ export function PracticePage() {
         playerCount,
         cpuProfile,
         allowExceptionCards,
-        ...(bringCustom && selectedIds.length > 0 ? { customCardIds: selectedIds } : {}),
       });
       setActiveMatch({
         sessionKey: Date.now(),
@@ -102,12 +73,10 @@ export function PracticePage() {
   }, [
     allowExceptionCards,
     authBusy,
-    bringCustom,
     cpuProfile,
     isAuthenticated,
     loginAsGuest,
     playerCount,
-    selectedIds,
     starting,
   ]);
 
@@ -209,50 +178,11 @@ export function PracticePage() {
               checked={allowExceptionCards}
               onChange={setExceptionOverride}
               label="例外枠のカードを入れる"
-              hint="めったに引けず、決まれば一撃で勝負がつく3枚です。"
+              hint="めったに引けず、決まれば一撃で勝負がつくカードです。"
             />
-            {isRegistered ? (
-              <CheckRow
-                checked={useCustom}
-                onChange={setUseCustom}
-                label="自作カードを混ぜる"
-                hint="工房で保存したカードが山札に加わります。"
-              />
-            ) : null}
           </div>
         </details>
       </div>
-
-      {bringCustom && customCards ? (
-        <section className="border-t border-ink/80 pt-5 lg:col-span-2">
-          <h2 className="font-serif text-2xl font-medium">混ぜる自作カード</h2>
-          {customCards.length === 0 ? (
-            <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-ink-soft">
-              保存した自作カードがまだありません。
-              <Button size="sm" onClick={() => navigate("/editor")}>
-                工房でつくる
-              </Button>
-            </div>
-          ) : (
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-              {customCards.map((card) => (
-                <GameCard
-                  key={card.id}
-                  card={card}
-                  selected={selectedIds.includes(card.id)}
-                  onClick={() =>
-                    setSelectedIds((prev) =>
-                      prev.includes(card.id)
-                        ? prev.filter((id) => id !== card.id)
-                        : [...prev, card.id].slice(-20),
-                    )
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      ) : null}
     </div>
   );
 }

@@ -107,7 +107,7 @@ async function main() {
     matchLogRepository,
     signalBus,
     logger,
-    customCardLoader: (userId, cardIds) => cardService.getCardsForMatch(userId, cardIds),
+    createdCardLoader: () => cardService.getCardsForMatch(),
   });
 
   const roomStore = new RedisRoomStore(redis);

@@ -21,7 +21,6 @@ export const roomSettingsSchema = z.object({
   maxPlayers: z.number().int().min(2).max(8),
   allowExceptionCards: z.boolean(),
   rulesetId: z.string().optional(),
-  customCardIds: z.array(z.string()).optional(),
 });
 export type RoomSettings = z.infer<typeof roomSettingsSchema>;
 

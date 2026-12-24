@@ -106,7 +106,7 @@ export function buildBalanceConfigFromEnv(env: Env): BalanceConfig {
   };
 }
 
-/** 保存済みの自作カードを、標準カードと同じ `buildCard` に通して対戦用カードにする。 */
+/** 工房でつくられたカードを、同梱のカードと同じ `buildCard` に通して対戦用カードにする。 */
 function toCardDefinition(card: CardRecord, revision: CardRevisionRecord): CardDefinition | null {
   if (card.category === "status") {
     return null;
@@ -124,7 +124,6 @@ function toCardDefinition(card: CardRecord, revision: CardRevisionRecord): CardD
     effectGraph: revision.effectGraph,
     vfxPreset: revision.vfxPreset,
     imageUrl: card.imageAssetId ? `/api/assets/${card.imageAssetId}` : null,
-    tags: ["custom"],
   });
 }
 
@@ -161,7 +160,8 @@ function toCardApiItemFromDb(
   }
   return toCardApiItem(definition, {
     authorId: card.authorId,
-    isOfficial: card.isOfficial,
+    // 工房でつくったカードは、公開した時点で公式カードになる
+    isOfficial: card.isOfficial || card.status === "published",
     balanceScore: card.balanceScore,
     imageAssetId: card.imageAssetId,
     currentRevisionId: card.currentRevisionId,
@@ -285,16 +285,16 @@ export class CardService {
       toCardApiItemFromOfficial(card, this.balanceConfig),
     );
     const dbRows = await this.deps.repository.listVisibleCards(viewer?.id ?? null);
-    const customItems: CardApiItem[] = [];
+    const createdItems: CardApiItem[] = [];
     for (const row of dbRows) {
       const item = toCardApiItemFromDb(row.card, row.currentRevision);
       if (item) {
-        customItems.push(item);
+        createdItems.push(item);
       }
     }
 
     return {
-      cards: [...officialItems, ...customItems],
+      cards: [...officialItems, ...createdItems],
       statuses: OFFICIAL_STATUSES,
     };
   }
@@ -354,7 +354,7 @@ export class CardService {
       drawWeight: input.drawWeight ?? balanceReport.recommendedDrawWeight,
       balanceScore: balanceReport.netPower,
       imageAssetId: input.imageAssetId ?? null,
-      status: input.status ?? "draft",
+      status: input.status ?? "published",
       effectGraph,
       vfxPreset,
       balanceReport,
@@ -489,58 +489,20 @@ export class CardService {
     return { cardId, revisions };
   }
 
-  /**
-   * Loads playable custom CardDefinition entries from DB for Practice/Online matches.
-   * Includes published cards and drafts authored by `userId`.
-   */
-  async getCardsForMatch(userId: string | null, cardIds: string[]): Promise<CardDefinition[]> {
-    const uniqueIds = [...new Set(cardIds.filter((id) => id.trim().length > 0))];
-    if (uniqueIds.length === 0) {
-      return [];
-    }
-
-    const customIds: string[] = [];
-    for (const id of uniqueIds) {
-      if (!this.officialById.has(id)) {
-        customIds.push(id);
-      }
-    }
-
-    if (customIds.length === 0) {
-      return [];
-    }
-
-    const rows = await this.deps.repository.findCardsByIds(customIds);
-    const definitions: CardDefinition[] = [];
-
-    for (const row of rows) {
-      const { card, currentRevision } = row;
-      if (!currentRevision) {
-        continue;
-      }
-      const isVisible =
-        card.status === "published" ||
-        (userId !== null && card.authorId === userId && card.status !== "archived");
-      if (!isVisible) {
-        continue;
-      }
-
+  /** 工房でつくられ、公式カードになっているカードをすべて対戦用に組み立てる。 */
+  async getCardsForMatch(): Promise<CardDefinition[]> {
+    const rows = await this.deps.repository.listVisibleCards(null);
+    return rows.flatMap(({ card, currentRevision }) => {
+      if (!currentRevision) return [];
       const irCheck = validateEffectGraph(currentRevision.effectGraph);
       const vfxCheck = vfxPresetV1Schema.safeParse(currentRevision.vfxPreset);
-      if (!irCheck.ok || !vfxCheck.success) {
-        continue;
-      }
-
+      if (!irCheck.ok || !vfxCheck.success) return [];
       const definition = toCardDefinition(card, {
         ...currentRevision,
         effectGraph: irCheck.graph,
         vfxPreset: vfxCheck.data,
       });
-      if (definition) {
-        definitions.push(definition);
-      }
-    }
-
-    return definitions;
+      return definition ? [definition] : [];
+    });
   }
 }

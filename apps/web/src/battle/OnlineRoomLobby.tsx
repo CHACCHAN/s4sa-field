@@ -305,7 +305,7 @@ export function OnlineRoomLobby({
               disabled={busy}
               onChange={(allowExceptionCards) => handleUpdateSettings({ allowExceptionCards })}
               label="例外枠のカードを入れる"
-              hint="めったに引けず、決まれば一撃で勝負がつく3枚です。"
+              hint="めったに引けず、決まれば一撃で勝負がつくカードです。"
             />
           </div>
         </details>

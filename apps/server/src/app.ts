@@ -152,13 +152,11 @@ export function createApp(deps: AppDeps): Hono<AuthEnv> {
       matchLogRepository: deps.matchLogRepository,
       signalBus: deps.signalBus,
       logger,
-      customCardLoader: (userId, cardIds) => cardService.getCardsForMatch(userId, cardIds),
+      createdCardLoader: () => cardService.getCardsForMatch(),
     });
 
   if (deps.matchService && deps.cardService) {
-    matchService.setCustomCardLoader((userId, cardIds) =>
-      cardService.getCardsForMatch(userId, cardIds),
-    );
+    matchService.setCreatedCardLoader(() => cardService.getCardsForMatch());
   }
 
   const roomService =

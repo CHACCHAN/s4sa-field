@@ -287,11 +287,8 @@ describe("card module", () => {
       ).status,
     ).toBe(403);
 
-    // getCardsForMatch respects draft ownership
-    expect((await cardService.getCardsForMatch(other.userId, [cardId])).length).toBe(0);
-    const ownerMatchCards = await cardService.getCardsForMatch(owner.userId, [cardId]);
-    expect(ownerMatchCards.length).toBe(1);
-    expect(ownerMatchCards[0]?.name).toBe("試作ファイア");
+    // 山札の外にあるカードは、作者の対戦にも入らない
+    expect(await cardService.getCardsForMatch()).toEqual([]);
 
     // Owner updates -> revision 2 & publish
     const patchRes = await app.request(`/api/cards/${cardId}`, {
@@ -329,8 +326,8 @@ describe("card module", () => {
     };
     expect(revsBody.revisions.map((r) => r.revisionNo)).toEqual([3, 2, 1]);
 
-    // Now published card is loadable by other user for match
-    const otherMatchCards = await cardService.getCardsForMatch(other.userId, [cardId]);
+    // 公開したカードは誰の対戦にも入る
+    const otherMatchCards = await cardService.getCardsForMatch();
     expect(otherMatchCards.length).toBe(1);
     expect(otherMatchCards[0]?.name).toBe("改・試作ファイア");
     expect(otherMatchCards[0]?.isAttack).toBe(true);

@@ -1,7 +1,7 @@
 export { createMatchRoutes } from "./routes";
 export {
   type ActionCommandInput,
-  type CustomCardLoader,
+  type CreatedCardLoader,
   MatchError,
   type MatchFinishedHook,
   type MatchResponse,

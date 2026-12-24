@@ -41,7 +41,7 @@ type SidePane = "balance" | "ai";
 type MobilePane = "card" | "graph" | SidePane;
 
 export function EditorPage() {
-  const { publicConfig, authLoading, isRegistered } = useApp();
+  const { publicConfig, authLoading, isRegistered, user } = useApp();
 
   const [catalog, setCatalog] = useState<EditorCatalogResponse | null>(null);
   const [myCards, setMyCards] = useState<CardSummary[]>([]);
@@ -86,11 +86,9 @@ export function EditorPage() {
         setStatuses(catRes.officialStatuses);
       }
       if (cardsRes) {
-        if (cardsRes.customCards) {
-          setMyCards(cardsRes.customCards);
-        }
+        setMyCards(cardsRes.cards.filter((c) => c.authorId === user?.id));
         if (cardsRes.cards && cardsRes.cards.length > 0) {
-          setOfficialTemplates(cardsRes.cards.filter((c) => !c.tags?.includes("custom")));
+          setOfficialTemplates(cardsRes.cards.filter((c) => c.isOfficial));
         }
         if (cardsRes.statuses && cardsRes.statuses.length > 0) {
           setStatuses(cardsRes.statuses);
@@ -102,7 +100,7 @@ export function EditorPage() {
         text: describeError(err, "カードを読み込めませんでした。ページを読み込み直してください。"),
       });
     }
-  }, [isRegistered]);
+  }, [isRegistered, user?.id]);
 
   useEffect(() => {
     if (isRegistered) {
@@ -234,7 +232,7 @@ export function EditorPage() {
     setDirty(true);
     setToast({
       kind: "success",
-      text: `標準カード「${card.name}」を写しました。元のカードは変わりません。`,
+      text: `「${card.name}」を写しました。元のカードは変わりません。`,
     });
   }, []);
 
@@ -269,7 +267,7 @@ export function EditorPage() {
         imageAssetId: assetId,
         imageUrl: url,
       }));
-      setToast({ kind: "success", text: "絵を入れました。カードを保存すると確定します。" });
+      setToast({ kind: "success", text: "絵を入れました。カードをつくると確定します。" });
     },
     [commitDraft],
   );
@@ -331,8 +329,10 @@ export function EditorPage() {
           kind: "success",
           text:
             targetStatus === "published"
-              ? `「${savedCard.name}」を公開しました。図鑑に載ります。`
-              : `「${savedCard.name}」を下書きに保存しました。`,
+              ? draft.persistedId && draft.status === "published"
+                ? `「${savedCard.name}」の変更を反映しました。次の対戦から変わります。`
+                : `「${savedCard.name}」が公式カードになりました。次の対戦から全員の山札に入ります。`
+              : `「${savedCard.name}」を山札から外しました。カードは残っています。`,
         });
       } catch (err) {
         setToast({

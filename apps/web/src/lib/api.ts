@@ -124,7 +124,6 @@ export interface StartPracticeMatchInput {
   playerCount?: 2 | 4;
   cpuProfile?: CpuProfile;
   allowExceptionCards?: boolean;
-  customCardIds?: string[];
   seed?: number;
 }
 
@@ -147,8 +146,7 @@ export type MatchActionCommandInput =
     };
 
 export interface CardsCatalogResponse {
-  cards: CardDefinition[];
-  customCards?: CardSummary[];
+  cards: Array<CardDefinition & CardSummary>;
   statuses: StatusDefinition[];
 }
 
@@ -158,7 +156,6 @@ export interface CreateRoomInput {
   maxPlayers?: number;
   allowExceptionCards?: boolean;
   rulesetId?: string;
-  customCardIds?: string[];
 }
 
 export interface JoinRoomInput {
@@ -170,7 +167,6 @@ export interface UpdateRoomInput {
   maxPlayers?: number;
   allowExceptionCards?: boolean;
   rulesetId?: string;
-  customCardIds?: string[];
   teamId?: string | null;
 }
 
@@ -294,20 +290,8 @@ export const api = {
   },
 
   // Cards (Phase 2 & 4)
-  async getCards(): Promise<CardsCatalogResponse> {
-    const res = await requestJson<{
-      cards: Array<CardDefinition & Partial<CardSummary> & { isOfficial?: boolean }>;
-      customCards?: CardSummary[];
-      statuses: StatusDefinition[];
-    }>("/api/cards");
-    const derivedCustom = Array.isArray(res.customCards)
-      ? res.customCards
-      : res.cards.filter((c): c is CardDefinition & CardSummary => c.isOfficial === false);
-    return {
-      cards: res.cards,
-      customCards: derivedCustom,
-      statuses: res.statuses,
-    };
+  getCards(): Promise<CardsCatalogResponse> {
+    return requestJson<CardsCatalogResponse>("/api/cards");
   },
 
   getCard(cardId: string): Promise<{ card: CardSummary }> {

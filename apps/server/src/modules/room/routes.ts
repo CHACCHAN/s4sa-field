@@ -11,7 +11,6 @@ const createRoomSchema = z.object({
   maxPlayers: z.number().int().min(2).max(8).optional(),
   allowExceptionCards: z.boolean().optional(),
   rulesetId: z.string().min(1).optional(),
-  customCardIds: z.array(z.string().min(1)).max(20).optional(),
 });
 
 const joinRoomSchema = z.object({
@@ -23,7 +22,6 @@ const updateRoomSchema = z.object({
   maxPlayers: z.number().int().min(2).max(8).optional(),
   allowExceptionCards: z.boolean().optional(),
   rulesetId: z.string().min(1).optional(),
-  customCardIds: z.array(z.string().min(1)).max(20).optional(),
   teamId: z.string().min(1).max(16).nullable().optional(),
 });
 

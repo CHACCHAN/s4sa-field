@@ -74,7 +74,7 @@ erDiagram
 | `balance_score` | `numeric(6,2)` | NOT NULL |
 | `image_asset_id` | `uuid` | FK → `assets.id` NULLABLE |
 | `current_revision_id` | `uuid` | FK → `card_revisions.id` NULLABLE |
-| `status` | `text` | NOT NULL DEFAULT `'draft'`（`draft` / `published` / `archived`） |
+| `status` | `text` | NOT NULL DEFAULT `'draft'`（`published` = 公式カード / `draft`・`archived` = 山札の外）。API から作ると `published` |
 | `created_at` / `updated_at` | `timestamptz` | NOT NULL |
 
 推奨インデックス: `(status, is_official, tier)`, `(author_id, updated_at DESC)`

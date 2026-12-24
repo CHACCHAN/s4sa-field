@@ -74,19 +74,18 @@ export interface StartPracticeInput {
   cpuProfile?: CpuProfile;
   allowExceptionCards?: boolean;
   seed?: number;
-  customCardIds?: string[];
 }
 
 export interface StartOnlineMatchInput {
   mode: Exclude<MatchMode, "practice">;
   players: InitialPlayerInput[];
   allowExceptionCards?: boolean;
-  customCards?: CardDefinition[];
   seed?: number;
   tournamentContext?: TournamentMatchContext;
 }
 
-export type CustomCardLoader = (userId: string, cardIds: string[]) => Promise<CardDefinition[]>;
+/** 工房でつくられ、公式カードになっているカードをすべて返す。 */
+export type CreatedCardLoader = () => Promise<CardDefinition[]>;
 export type MatchFinishedHook = (record: StoredMatchRecord) => Promise<void>;
 
 export interface MatchServiceDeps {
@@ -96,7 +95,7 @@ export interface MatchServiceDeps {
   signalBus?: SignalBus;
   matchLogRepository?: MatchLogRepository;
   baseRegistry?: EffectRegistry;
-  customCardLoader?: CustomCardLoader;
+  createdCardLoader?: CreatedCardLoader;
   onMatchFinished?: MatchFinishedHook;
 }
 
@@ -139,17 +138,17 @@ function computeDeadline(state: MatchState, env: Env, nowMs = Date.now()): strin
 
 export class MatchService {
   private readonly baseRegistry: EffectRegistry;
-  private customCardLoader?: CustomCardLoader;
+  private createdCardLoader?: CreatedCardLoader;
   private onMatchFinished?: MatchFinishedHook;
 
   constructor(private readonly deps: MatchServiceDeps) {
     this.baseRegistry = deps.baseRegistry ?? createOfficialRegistry();
-    this.customCardLoader = deps.customCardLoader;
+    this.createdCardLoader = deps.createdCardLoader;
     this.onMatchFinished = deps.onMatchFinished;
   }
 
-  setCustomCardLoader(loader: CustomCardLoader): void {
-    this.customCardLoader = loader;
+  setCreatedCardLoader(loader: CreatedCardLoader): void {
+    this.createdCardLoader = loader;
   }
 
   setOnMatchFinished(hook: MatchFinishedHook): void {
@@ -170,18 +169,18 @@ export class MatchService {
     };
   }
 
-  private registryForCards(customCards: CardDefinition[]): {
+  private registryForCards(createdCards: CardDefinition[]): {
     registry: EffectRegistry;
     snapshot: Record<string, CardDefinition>;
   } {
     const snapshot: Record<string, CardDefinition> = {};
-    for (const card of customCards) {
+    for (const card of createdCards) {
       snapshot[card.id] = card;
     }
     return {
       snapshot,
       registry:
-        customCards.length > 0
+        createdCards.length > 0
           ? {
               cards: {
                 ...this.baseRegistry.cards,
@@ -333,11 +332,21 @@ export class MatchService {
     };
   }
 
-  async loadCustomCards(userId: string, cardIds?: string[]): Promise<CardDefinition[]> {
-    if (!cardIds || cardIds.length === 0 || !this.customCardLoader) {
-      return [];
+  /**
+   * 対戦の山札に入るカード一式。同梱のカードと、工房でつくられたカードを区別しない。
+   * 途中でカードが直されても対戦が変わらないよう、開始時の内容を控えておく。
+   */
+  private async loadCardPool() {
+    let created: CardDefinition[] = [];
+    try {
+      created = (await this.createdCardLoader?.()) ?? [];
+    } catch (err) {
+      // カードを読めなくても、同梱のカードだけで対戦は始められる
+      this.deps.logger.warn("Failed to load created cards for match", {
+        error: serializeError(err),
+      });
     }
-    return this.customCardLoader(userId, cardIds);
+    return { ...this.registryForCards(created), createdCount: created.length };
   }
 
   async startPracticeMatch(
@@ -353,8 +362,7 @@ export class MatchService {
     const matchId = randomUUID();
     const config = this.buildMatchConfig(input.allowExceptionCards);
 
-    const customCards = await this.loadCustomCards(ownerUser.id, input.customCardIds);
-    const { registry, snapshot } = this.registryForCards(customCards);
+    const { registry, snapshot, createdCount } = await this.loadCardPool();
 
     const players: InitialPlayerInput[] = [
       {
@@ -391,7 +399,7 @@ export class MatchService {
         mode: "practice",
         seed,
         allowExceptionCards: config.allowExceptionCards,
-        customCardCount: customCards.length,
+        createdCardCount: createdCount,
       },
     };
     const stateWithStart: MatchState = {
@@ -440,8 +448,7 @@ export class MatchService {
         : generateSeed();
     const matchId = randomUUID();
     const config = this.buildMatchConfig(input.allowExceptionCards);
-    const customCards = input.customCards ?? [];
-    const { registry, snapshot } = this.registryForCards(customCards);
+    const { registry, snapshot, createdCount } = await this.loadCardPool();
 
     const initialState = createInitialMatchState({
       matchId,
@@ -460,7 +467,7 @@ export class MatchService {
         mode: input.mode,
         seed,
         allowExceptionCards: config.allowExceptionCards,
-        customCardCount: customCards.length,
+        createdCardCount: createdCount,
       },
     };
     const stateWithStart: MatchState = {
