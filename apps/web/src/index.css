@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* 横向きのスマホ。対戦画面を左右に分けて 1 画面に収める */
+@custom-variant short (@media (orientation: landscape) and (max-height: 500px));
+
 /*
  * 配色と書体の唯一の定義場所。
  * 紙（paper）とインク（ink）を基調に、朱土（clay）を「選択・主操作」だけに使う。

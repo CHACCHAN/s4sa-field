@@ -43,7 +43,7 @@ export function PlayerHud({
         ? "border-rule"
         : "border-night-rule";
 
-  const className = `relative flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${
+  const className = `relative flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left short:py-1.5 transition-colors ${
     self ? "bg-paper text-ink" : "bg-night/85 text-vellum"
   } ${border} ${onSelect && !selected ? "hover:border-clay" : ""} ${player.alive ? "" : "opacity-40"} ${
     impact && impact.delta < 0 ? (impact.seq % 2 === 0 ? "hud-hit-a" : "hud-hit-b") : ""
@@ -72,7 +72,7 @@ export function PlayerHud({
         <img
           src={portrait}
           alt=""
-          className="h-12 w-12 shrink-0 rounded-full object-cover object-[50%_18%]"
+          className="h-12 w-12 shrink-0 short:h-9 short:w-9 rounded-full object-cover object-[50%_18%]"
         />
       ) : null}
       <span className="min-w-0 flex-1">

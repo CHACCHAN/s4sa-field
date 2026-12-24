@@ -26,14 +26,17 @@ export function HandCard({
   const gist = cardGist(card);
   const face = (
     <>
-      <CardArt card={card} windowClass={small ? "aspect-square sm:aspect-[4/5]" : undefined} />
+      <CardArt
+        card={card}
+        windowClass={small ? "aspect-square sm:aspect-[4/5] short:aspect-[5/4]" : undefined}
+      />
       <span
-        className={`mt-1.5 truncate text-center font-serif text-[13px] leading-tight font-semibold ${small ? "hidden sm:block" : "block"}`}
+        className={`mt-1.5 truncate text-center font-serif text-[13px] leading-tight font-semibold ${small ? "hidden sm:block short:hidden" : "block"}`}
       >
         {card.name}
       </span>
       <span
-        className={`mt-0.5 flex items-baseline justify-center gap-1 whitespace-nowrap font-medium ${small ? "text-[11px] sm:text-[13px]" : "text-[13px]"} ${ELEMENT_META[card.element].textClass}`}
+        className={`mt-0.5 flex items-baseline justify-center gap-1 whitespace-nowrap font-medium ${small ? "text-[11px] sm:text-[13px] short:text-[11px]" : "text-[13px]"} ${ELEMENT_META[card.element].textClass}`}
       >
         {note ? (
           <span className="text-blood">{note}</span>
@@ -41,7 +44,7 @@ export function HandCard({
           <>
             {gist.label}
             {gist.value ? (
-              <span className="numerals text-lg leading-none font-semibold sm:text-xl">
+              <span className="numerals text-lg leading-none font-semibold sm:text-xl short:text-base">
                 {gist.value}
               </span>
             ) : null}

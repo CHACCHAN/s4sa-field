@@ -464,10 +464,10 @@ export function BattleArena({
     selectedCard?.targetScope === "single" && (selectedCardValidTargets?.length ?? 0) > 1;
 
   return (
-    <div className="relative flex min-h-dvh flex-col">
-      <div className="absolute inset-x-0 top-0 z-40 flex h-12 items-center justify-end px-3">
+    <div className="relative flex min-h-dvh flex-col short:h-dvh short:min-h-0 short:flex-row">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex h-12 items-center justify-end px-3 short:px-2">
         {remainingSec !== null && remainingSec <= HURRY_SEC && !isFinished ? (
-          <span className="mr-auto rounded-md bg-night/90 px-2 text-sm font-medium text-[#ff9b7a]">
+          <span className="mr-auto rounded-md bg-night/90 short:fixed short:bottom-2 short:left-3 px-2 text-sm font-medium text-[#ff9b7a]">
             あと<span className="numerals px-0.5 text-lg font-semibold">{remainingSec}</span>秒
           </span>
         ) : null}
@@ -478,13 +478,13 @@ export function BattleArena({
             setConfirmSurrender(false);
             setMenuOpen((prev) => !prev);
           }}
-          className="flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm text-vellum transition-colors hover:bg-vellum/10"
+          className="pointer-events-auto flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm text-vellum transition-colors hover:bg-vellum/10 short:text-ink short:hover:bg-paper-edge"
         >
           {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-          {menuOpen ? "閉じる" : "メニュー"}
+          <span className="short:sr-only">{menuOpen ? "閉じる" : "メニュー"}</span>
         </button>
         {menuOpen ? (
-          <div className="absolute top-full right-3 w-72 text-ink space-y-3 rounded-xl border border-rule bg-paper p-4 shadow-lg">
+          <div className="pointer-events-auto absolute top-full right-3 w-72 text-ink short:max-h-[calc(100dvh-3.5rem)] short:overflow-y-auto space-y-3 rounded-xl border border-rule bg-paper p-4 shadow-lg">
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
@@ -572,7 +572,7 @@ export function BattleArena({
       <section
         ref={boardRef}
         aria-label="盤面"
-        className="relative isolate flex min-h-80 flex-1 flex-col overflow-hidden bg-night text-vellum"
+        className="relative isolate flex min-h-80 flex-1 flex-col overflow-hidden bg-night text-vellum short:min-h-0 short:w-[48%] short:flex-none"
       >
         {table ? (
           <img
@@ -588,7 +588,7 @@ export function BattleArena({
         )}
 
         <div
-          className={`mx-auto grid w-full gap-2 px-3 pt-12 pb-2 lg:pt-4 ${
+          className={`mx-auto grid w-full gap-2 px-3 pt-12 pb-2 lg:pt-4 short:pt-2 ${
             opponents.length === 1
               ? "max-w-md"
               : opponents.length === 2
@@ -620,14 +620,14 @@ export function BattleArena({
           ))}
         </div>
 
-        <div className="flex flex-1 items-center justify-center gap-5 px-5 py-4 sm:gap-10">
+        <div className="flex flex-1 items-center justify-center gap-5 px-5 py-4 sm:gap-10 short:gap-3 short:px-3 short:py-1">
           {stage.cards.length > 0 ? (
             <ul key={stage.key} className="flex shrink-0">
               {stage.cards.map((card, nth) => (
                 <li
                   // biome-ignore lint/suspicious/noArrayIndexKey: 同じカードを重ねられるので、何枚目かで区別する
                   key={`${card.id}#${nth}`}
-                  className="card-reveal w-[clamp(6.5rem,15dvh,8rem)] sm:w-[clamp(7rem,22dvh,14rem)] [&+&]:-ml-[4.5rem] sm:[&+&]:-ml-20"
+                  className="card-reveal w-[clamp(6.5rem,15dvh,8rem)] sm:w-[clamp(7rem,22dvh,14rem)] [&+&]:-ml-[4.5rem] sm:[&+&]:-ml-20 short:w-20 short:[&+&]:-ml-14"
                 >
                   <HandCard card={card} />
                 </li>
@@ -645,7 +645,7 @@ export function BattleArena({
                 <span className="truncate">{hitsAll ? "敵全員" : callName(route.to ?? "")}</span>
               </p>
             ) : null}
-            <p className="font-serif text-xl leading-snug font-medium text-balance sm:text-3xl">
+            <p className="font-serif text-xl leading-snug font-medium text-balance sm:text-3xl short:text-lg">
               {stage.title}
             </p>
             {stage.detail ? (
@@ -669,9 +669,9 @@ export function BattleArena({
       {selfPlayer ? (
         <section
           aria-label="あなたの手元"
-          className="pb-safe mx-auto w-full max-w-5xl space-y-2 px-3 pt-2 sm:space-y-3 sm:pt-3"
+          className="pb-safe mx-auto w-full max-w-5xl space-y-2 px-3 pt-2 sm:space-y-3 sm:pt-3 short:min-w-0 short:flex-1 short:space-y-1.5 short:overflow-y-auto short:pt-2"
         >
-          <div className="mx-auto max-w-2xl">
+          <div className="mx-auto max-w-2xl short:mr-10">
             <PlayerHud
               self
               showTeam={Boolean(selfPlayer.teamId)}
@@ -684,7 +684,7 @@ export function BattleArena({
           </div>
 
           {/* 押すボタンは、その場面で 1 つだけ */}
-          <div className="flex min-h-12 justify-center">
+          <div className="flex min-h-12 justify-center short:min-h-0">
             {playing ? (
               <Button size="lg" onClick={skip}>
                 結果まで飛ばす
@@ -777,12 +777,12 @@ export function BattleArena({
             </div>
           ) : null}
 
-          <ul className="flex flex-wrap justify-center gap-1.5 pt-1.5 pb-2 sm:flex-nowrap sm:gap-2 sm:pt-3.5">
+          <ul className="flex flex-wrap justify-center gap-1.5 pt-1.5 pb-2 sm:flex-nowrap sm:gap-2 sm:pt-3.5 short:flex-wrap short:gap-1.5 short:pt-2 short:pb-0">
             {handSlots.map(({ key, card, index, check }) => {
               return (
                 <li
                   key={key}
-                  className="w-[calc((100%-1.5rem)/5)] sm:w-auto sm:min-w-0 sm:max-w-28 sm:flex-1"
+                  className="w-[calc((100%-1.5rem)/5)] sm:w-auto sm:min-w-0 sm:max-w-28 sm:flex-1 short:w-[calc((100%-1.5rem)/5)] short:max-w-none short:flex-none"
                 >
                   <HandCard
                     small
@@ -809,11 +809,11 @@ export function BattleArena({
             role="dialog"
             aria-modal="true"
             aria-labelledby="match-result"
-            className="w-full max-w-md rounded-xl bg-paper p-7 text-center"
+            className="w-full max-w-md rounded-xl bg-paper p-7 text-center short:max-w-lg short:grid short:grid-cols-[auto_1fr] short:gap-x-6 short:p-5 short:text-left"
           >
             <SceneArt
               src={sceneArtUrl(iWon ? "victory" : "defeat")}
-              className="arch mx-auto aspect-[4/5] w-36"
+              className="arch mx-auto aspect-[4/5] w-36 short:row-span-3"
             />
             <h2 id="match-result" className="mt-5 font-serif text-4xl font-medium">
               {iWon ? "勝利" : winnerPlayer || view.winnerTeamId ? "敗北" : "引き分け"}
@@ -825,7 +825,7 @@ export function BattleArena({
                   ? `${winnerPlayer.name}が${view.turn}ターンで制しました。`
                   : `${view.turn}ターンで全員が倒れました。`}
             </p>
-            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center short:mt-3 short:justify-start">
               {onRestart ? (
                 <Button variant="primary" onClick={onRestart}>
                   もう一度戦う
