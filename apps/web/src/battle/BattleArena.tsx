@@ -5,12 +5,13 @@ import {
   OFFICIAL_REGISTRY,
   type WsSignal,
 } from "@s4sa-field/shared";
-import { ArrowLeft } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Menu, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CardCost } from "../cards/GameCard";
 import { HandCard } from "../cards/HandCard";
 import { CelestialChart, SceneArt } from "../components/emblems";
 import { Button, INPUT_CLASS, Notice, Segmented } from "../components/ui";
+import { useApp } from "../context/AppContext";
 import { ApiRequestError, api, type MatchActionCommandInput } from "../lib/api";
 import { opponentArtUrl, sceneArtUrl } from "../lib/art";
 import { describeError } from "../lib/errors";
@@ -89,6 +90,13 @@ export function BattleArena({
   onBackToSetup: () => void;
   onMatchFinished?: (finalView: MaskedMatchView) => void;
 }) {
+  const { setInMatch } = useApp();
+  useLayoutEffect(() => {
+    setInMatch(true);
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return () => setInMatch(false);
+  }, [setInMatch]);
+
   const [turnDeadlineAt, setTurnDeadlineAt] = useState<string | null>(initialTurnDeadlineAt);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -411,28 +419,27 @@ export function BattleArena({
     selectedCard?.targetScope === "single" && (selectedCardValidTargets?.length ?? 0) > 1;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-3 pt-1">
-      <div className="relative flex min-h-9 items-center justify-between gap-3">
-        <Button variant="quiet" size="sm" onClick={onBackToSetup} className="-ml-3">
-          <ArrowLeft className="h-4 w-4" />
-          戻る
-        </Button>
+    <div className="relative flex min-h-dvh flex-col">
+      <div className="absolute inset-x-0 top-0 z-40 flex h-12 items-center justify-end px-3">
         {remainingSec !== null && remainingSec <= HURRY_SEC && !isFinished ? (
-          <span className="text-sm font-medium text-blood">
+          <span className="mr-auto rounded-md bg-night/90 px-2 text-sm font-medium text-[#ff9b7a]">
             あと<span className="numerals px-0.5 text-lg font-semibold">{remainingSec}</span>秒
           </span>
         ) : null}
-        <Button
-          variant="quiet"
-          size="sm"
+        <button
+          type="button"
           aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((prev) => !prev)}
-          className="-mr-3"
+          onClick={() => {
+            setConfirmSurrender(false);
+            setMenuOpen((prev) => !prev);
+          }}
+          className="flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm text-vellum transition-colors hover:bg-vellum/10"
         >
+          {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           {menuOpen ? "閉じる" : "メニュー"}
-        </Button>
+        </button>
         {menuOpen ? (
-          <div className="absolute top-full right-0 z-40 w-72 space-y-3 rounded-xl border border-rule bg-paper p-4 shadow-lg">
+          <div className="absolute top-full right-3 w-72 text-ink space-y-3 rounded-xl border border-rule bg-paper p-4 shadow-lg">
             <div className="flex flex-wrap gap-2">
               <Button size="sm" aria-pressed={fast} onClick={toggleFast}>
                 進み方: {fast ? "速い" : "ふつう"}
@@ -481,22 +488,30 @@ export function BattleArena({
                 ))}
               </ol>
             </div>
+            <Button size="sm" variant="quiet" className="-ml-3" onClick={onBackToSetup}>
+              <ArrowLeft className="h-4 w-4" />
+              対戦をぬける
+            </Button>
           </div>
         ) : null}
       </div>
 
-      {connectionLost ? <Notice>接続が切れました。つなぎ直しています…</Notice> : null}
-      {error ? (
-        <Notice tone="error" onDismiss={() => setError(null)}>
-          {error}
-        </Notice>
+      {connectionLost || error ? (
+        <div className="absolute inset-x-3 top-14 z-30 mx-auto max-w-md space-y-2 text-ink">
+          {connectionLost ? <Notice>接続が切れました。つなぎ直しています…</Notice> : null}
+          {error ? (
+            <Notice tone="error" onDismiss={() => setError(null)}>
+              {error}
+            </Notice>
+          ) : null}
+        </div>
       ) : null}
 
       {/* 盤面 */}
       <section
         ref={boardRef}
         aria-label="盤面"
-        className="relative isolate overflow-hidden rounded-xl bg-night text-vellum"
+        className="relative isolate flex min-h-80 flex-1 flex-col overflow-hidden bg-night text-vellum"
       >
         {table ? (
           <img
@@ -512,12 +527,12 @@ export function BattleArena({
         )}
 
         <div
-          className={`grid gap-2 p-3 ${
+          className={`mx-auto grid w-full gap-2 px-3 pt-12 pb-2 lg:pt-4 ${
             opponents.length === 1
-              ? "mx-auto max-w-md"
+              ? "max-w-md"
               : opponents.length === 2
-                ? "grid-cols-2"
-                : "grid-cols-3"
+                ? "max-w-4xl grid-cols-2"
+                : "max-w-4xl grid-cols-3"
           }`}
         >
           {opponents.map((opponent) => (
@@ -544,9 +559,12 @@ export function BattleArena({
           ))}
         </div>
 
-        <div className="flex h-56 items-center justify-center gap-5 px-5 pb-4 sm:h-72 sm:gap-8">
+        <div className="flex flex-1 items-center justify-center gap-5 px-5 py-4 sm:gap-10">
           {stage.card ? (
-            <div key={stage.key} className="card-reveal w-28 shrink-0 sm:w-40">
+            <div
+              key={stage.key}
+              className="card-reveal w-[clamp(6.5rem,15dvh,8rem)] shrink-0 sm:w-[clamp(7rem,22dvh,14rem)]"
+            >
               <HandCard card={stage.card} />
             </div>
           ) : null}
@@ -573,16 +591,21 @@ export function BattleArena({
 
       {/* 手元 */}
       {selfPlayer ? (
-        <section aria-label="あなたの手元" className="space-y-3">
-          <PlayerHud
-            self
-            showTeam={Boolean(selfPlayer.teamId)}
-            player={selfPlayer}
-            impact={impacts[selfPlayer.id]}
-            activeTurn={
-              playing ? view.activePlayerId === selfPlayer.id : isMyActionTurn || isMyDefenseTurn
-            }
-          />
+        <section
+          aria-label="あなたの手元"
+          className="pb-safe mx-auto w-full max-w-5xl space-y-2 px-3 pt-2 sm:space-y-3 sm:pt-3"
+        >
+          <div className="mx-auto max-w-2xl">
+            <PlayerHud
+              self
+              showTeam={Boolean(selfPlayer.teamId)}
+              player={selfPlayer}
+              impact={impacts[selfPlayer.id]}
+              activeTurn={
+                playing ? view.activePlayerId === selfPlayer.id : isMyActionTurn || isMyDefenseTurn
+              }
+            />
+          </div>
 
           {/* 押すボタンは、その場面で 1 つだけ */}
           <div className="flex min-h-12 justify-center">
@@ -673,11 +696,11 @@ export function BattleArena({
             </div>
           ) : null}
 
-          <ul className="-mx-4 flex gap-2 overflow-x-auto px-4 pt-3 pb-3 sm:mx-0 sm:flex-wrap sm:justify-center sm:px-0">
+          <ul className="-mx-3 flex gap-2 overflow-x-auto px-3 pt-3.5 pb-2 sm:mx-auto sm:w-fit sm:max-w-full">
             {handSlots.map(({ key, card, index, check }) => {
               const toggle = (prev: number | null) => (prev === index ? null : index);
               return (
-                <li key={key} className="w-26 shrink-0">
+                <li key={key} className="w-26 shrink-0 sm:w-28">
                   <HandCard
                     card={card}
                     selected={

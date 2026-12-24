@@ -25,6 +25,9 @@ export interface NoticeMessage {
 export interface AppContextValue {
   route: AppRoute;
   navigate: (to: AppRoute) => void;
+  /** 対戦中か。サイトの見出しや行き先を隠し、ゲーム画面だけにする */
+  inMatch: boolean;
+  setInMatch: (inMatch: boolean) => void;
   publicConfig: PublicConfig | null;
   configLoading: boolean;
   configError: string | null;
@@ -61,6 +64,7 @@ function formatError(err: unknown): string {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [route, setRoute] = useState<AppRoute>(() => getCurrentRoute());
+  const [inMatch, setInMatch] = useState(false);
   const [publicConfig, setPublicConfig] = useState<PublicConfig | null>(null);
   const [configLoading, setConfigLoading] = useState<boolean>(true);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -234,6 +238,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return {
       route,
       navigate,
+      inMatch,
+      setInMatch,
       publicConfig,
       configLoading,
       configError,
@@ -264,6 +270,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     clearNotice,
     configError,
     configLoading,
+    inMatch,
     loginAsDevUser,
     loginAsGuest,
     loginWithAuthentik,

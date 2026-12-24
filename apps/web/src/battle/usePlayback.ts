@@ -24,12 +24,18 @@ export function writeFastSetting(fast: boolean): void {
   writePref(FAST_KEY, fast ? "1" : "0");
 }
 
+/** 相手の並びの最大幅（max-w-4xl） */
+const OPPONENT_ROW_PX = 896;
+
 /** 盤面の中での、演出の出どころと当たる場所。 */
 function positionOf(playerId: string | undefined, view: MaskedMatchView): { x: number; y: number } {
   if (!playerId || playerId === view.viewerPlayerId) return { x: 0.5, y: 0.94 };
   const opponents = view.players.filter((p) => p.id !== view.viewerPlayerId);
   const index = opponents.findIndex((p) => p.id === playerId);
-  return { x: (Math.max(0, index) + 0.5) / opponents.length, y: 0.12 };
+  // 広い画面では、相手の並びは中央の決まった幅に収まる
+  const spread = Math.min(1, OPPONENT_ROW_PX / window.innerWidth);
+  const x = (Math.max(0, index) + 0.5) / opponents.length;
+  return { x: 0.5 + (x - 0.5) * spread, y: 0.12 };
 }
 
 function mergeEvents(shown: BattleEvent[], added: readonly BattleEvent[]): BattleEvent[] {
