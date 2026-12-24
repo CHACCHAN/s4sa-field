@@ -27,7 +27,7 @@ export function mockProposal(prompt: string): {
       category: base.category,
       element: base.element,
       costMp: base.costMp,
-      costGold: base.costGold,
+      price: base.price,
       effectGraph: structuredClone(base.effectGraph),
       vfxPreset: base.vfxPreset ? structuredClone(base.vfxPreset) : null,
       summary: base.description,

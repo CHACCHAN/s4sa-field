@@ -1,4 +1,5 @@
 import type {
+  BalanceReport,
   CardDefinition,
   CardSummary,
   EffectGraphV1,
@@ -187,20 +188,15 @@ export function EditorPage() {
     [commitDraft],
   );
 
-  const handleApplyRecommendedCost = useCallback(
-    (minCost: number, drawWeight: number) => {
-      commitDraft((prev) => {
-        const nextCostMp = Math.max(0, minCost - prev.costGold);
-        return {
-          ...prev,
-          costMp: nextCostMp,
-          drawWeight: Math.max(1, Math.min(100, Math.round(drawWeight))),
-        };
-      });
-      setToast({
-        kind: "success",
-        text: "コストと引きやすさを目安に合わせました。",
-      });
+  const handleApplyRecommended = useCallback(
+    (report: BalanceReport) => {
+      commitDraft((prev) => ({
+        ...prev,
+        costMp: Math.max(prev.costMp, report.recommendedMp),
+        price: report.recommendedPrice,
+        drawWeight: report.recommendedDrawWeight,
+      }));
+      setToast({ kind: "success", text: "目安に合わせました。" });
     },
     [commitDraft],
   );
@@ -287,7 +283,7 @@ export function EditorPage() {
           category: draft.category,
           element: draft.element,
           costMp: draft.costMp,
-          costGold: draft.costGold,
+          price: draft.price,
           drawWeight: draft.drawWeight,
           imageAssetId: draft.imageAssetId,
           status: targetStatus,
@@ -410,7 +406,7 @@ export function EditorPage() {
           uploadLimitBytes={publicConfig?.upload.maxBytes}
           publicConfig={publicConfig}
           onChange={commitDraft}
-          onApplyRecommendedCost={handleApplyRecommendedCost}
+          onApplyRecommended={handleApplyRecommended}
           onApplyProposal={handleApplyProposal}
           onUploadSuccess={handleUploadSuccess}
           onError={(text) => setToast({ kind: "error", text })}
@@ -483,7 +479,7 @@ export function EditorPage() {
                   balanceConfig={catalog?.balance ?? publicConfig?.balance}
                   externalVfxEvent={externalVfxEvent}
                   onVfxChange={handleVfxChange}
-                  onApplyRecommendedCost={handleApplyRecommendedCost}
+                  onApplyRecommended={handleApplyRecommended}
                   balanceReport={balanceReport}
                   balanceError={balanceError}
                 />

@@ -12,8 +12,10 @@ import type {
 import {
   COMPARE_OPS,
   DAMAGE_KINDS,
+  DEFAULT_BLESSING_TURNS,
   ELEMENTS,
   EVENT_HOOKS,
+  isBlessing,
   MATH_OPS,
   OFFICIAL_STATUSES,
   TARGET_SELECT_MODES,
@@ -207,7 +209,7 @@ export function NodeParamEditor({
       case "cond.has_status":
         return (
           <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="状態異常">
+            <FieldLabel label="病・災い・加護">
               {renderStatusSelect(node.params.statusId, (statusId) => updateParams({ statusId }))}
             </FieldLabel>
             <FieldLabel label="対象">
@@ -312,50 +314,6 @@ export function NodeParamEditor({
           </FieldLabel>
         );
 
-      case "target.redirect":
-        return (
-          <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="新しい対象">
-              <input
-                type="text"
-                value={node.params.newTarget}
-                onChange={(e) => updateParams({ newTarget: e.target.value })}
-                className={INPUT_CLS}
-              />
-            </FieldLabel>
-            <FieldLabel label="理由（記録用）">
-              <input
-                type="text"
-                value={node.params.reason ?? ""}
-                onChange={(e) => updateParams({ reason: e.target.value || undefined })}
-                className={INPUT_CLS}
-              />
-            </FieldLabel>
-          </div>
-        );
-
-      case "target.exclude":
-        return (
-          <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="外す人">
-              <input
-                type="text"
-                value={node.params.target ?? ""}
-                onChange={(e) => updateParams({ target: e.target.value || undefined })}
-                className={INPUT_CLS}
-              />
-            </FieldLabel>
-            <FieldLabel label="理由（記録用）">
-              <input
-                type="text"
-                value={node.params.reason ?? ""}
-                onChange={(e) => updateParams({ reason: e.target.value || undefined })}
-                className={INPUT_CLS}
-              />
-            </FieldLabel>
-          </div>
-        );
-
       case "action.deal_damage":
         return (
           <div className="space-y-2">
@@ -389,7 +347,27 @@ export function NodeParamEditor({
                 </select>
               </FieldLabel>
             </div>
+            <FieldLabel label={`当たる確率 (${Math.round((node.params.hitRate ?? 1) * 100)}%)`}>
+              <input
+                type="range"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={node.params.hitRate ?? 1}
+                onChange={(e) => updateParams({ hitRate: Number(e.target.value) })}
+                className="w-full accent-ink"
+              />
+            </FieldLabel>
             <div className="flex flex-wrap gap-3 text-sm">
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={node.params.plus === true}
+                  onChange={(e) => updateParams({ plus: e.target.checked })}
+                  className="accent-ink"
+                />
+                <span>ほかの武器に重ねられる（＋攻）</span>
+              </label>
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
@@ -432,7 +410,7 @@ export function NodeParamEditor({
                 className={INPUT_CLS}
               >
                 <option value="flat">決まった量</option>
-                <option value="percent">最大HPの割合</option>
+                <option value="percent">はじめのHPの割合</option>
               </select>
             </FieldLabel>
           </div>
@@ -449,7 +427,6 @@ export function NodeParamEditor({
               >
                 <option value="mp">MP</option>
                 <option value="gold">¥</option>
-                <option value="max_hp">最大HP</option>
               </select>
             </FieldLabel>
             <FieldLabel label="量（マイナスで減る）">
@@ -534,24 +511,21 @@ export function NodeParamEditor({
 
       case "action.reflect":
         return (
-          <FieldLabel label="返す倍率（0〜2）">
-            <input
-              type="number"
-              min={0}
-              max={2}
-              step={0.1}
-              value={node.params.ratio}
-              onChange={(e) =>
-                updateParams({ ratio: Math.max(0, Math.min(2, Number(e.target.value) || 0)) })
-              }
+          <FieldLabel label="返す先">
+            <select
+              value={node.params.to}
+              onChange={(e) => updateParams({ to: e.target.value })}
               className={INPUT_CLS}
-            />
+            >
+              <option value="attacker">攻撃した人</option>
+              <option value="random">ほかのだれか</option>
+            </select>
           </FieldLabel>
         );
 
       case "action.negate":
         return (
-          <FieldLabel label={`弾く確率 (${Math.round((node.params.chance ?? 1) * 100)}%)`}>
+          <FieldLabel label={`打ち消す確率 (${Math.round((node.params.chance ?? 1) * 100)}%)`}>
             <input
               type="range"
               min={0}
@@ -582,35 +556,30 @@ export function NodeParamEditor({
 
       case "status.apply":
         return (
-          <div className="grid grid-cols-3 gap-2">
-            <FieldLabel label="状態異常">
+          <div className="grid grid-cols-2 gap-2">
+            <FieldLabel label="つけるもの">
               {renderStatusSelect(node.params.statusId, (statusId) => updateParams({ statusId }))}
             </FieldLabel>
-            <FieldLabel label="ターン数">
-              <input
-                type="number"
-                min={1}
-                value={node.params.turns}
-                onChange={(e) => updateParams({ turns: Math.max(1, Number(e.target.value) || 1) })}
-                className={INPUT_CLS}
-              />
-            </FieldLabel>
-            <FieldLabel label="重ねる数">
-              <input
-                type="number"
-                min={1}
-                value={node.params.stacks ?? 1}
-                onChange={(e) => updateParams({ stacks: Math.max(1, Number(e.target.value) || 1) })}
-                className={INPUT_CLS}
-              />
-            </FieldLabel>
+            {isBlessing(node.params.statusId) ? (
+              <FieldLabel label="続く長さ（自分の番の回数）">
+                <input
+                  type="number"
+                  min={1}
+                  value={node.params.turns ?? DEFAULT_BLESSING_TURNS}
+                  onChange={(e) =>
+                    updateParams({ turns: Math.max(1, Number(e.target.value) || 1) })
+                  }
+                  className={INPUT_CLS}
+                />
+              </FieldLabel>
+            ) : null}
           </div>
         );
 
       case "status.remove":
         return (
           <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="状態異常">
+            <FieldLabel label="病・災い・加護">
               {renderStatusSelect(node.params.statusId, (statusId) => updateParams({ statusId }))}
             </FieldLabel>
             <FieldLabel label="治し方">
@@ -620,27 +589,9 @@ export function NodeParamEditor({
                 className={INPUT_CLS}
               >
                 <option value="single">選んだ1つ</option>
-                <option value="all_negative">悪い状態すべて</option>
+                <option value="all_negative">病と災いすべて</option>
                 <option value="all">すべて</option>
               </select>
-            </FieldLabel>
-          </div>
-        );
-
-      case "status.decrement":
-        return (
-          <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label="状態異常">
-              {renderStatusSelect(node.params.statusId, (statusId) => updateParams({ statusId }))}
-            </FieldLabel>
-            <FieldLabel label="減らすターン">
-              <input
-                type="number"
-                min={1}
-                value={node.params.amount}
-                onChange={(e) => updateParams({ amount: Math.max(1, Number(e.target.value) || 1) })}
-                className={INPUT_CLS}
-              />
             </FieldLabel>
           </div>
         );

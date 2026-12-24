@@ -322,7 +322,6 @@ export class RoomService {
           name: m.displayName,
           isCpu: false,
           teamId: isTeam ? (m.teamId ?? "A") : undefined,
-          element: "none",
         })),
       });
       view.status = "playing";

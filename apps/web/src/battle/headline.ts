@@ -3,7 +3,6 @@ import type { BattleEvent } from "@s4sa-field/shared";
 /** 読み物として残す必要のない、進行上の細かな出来事 */
 const HIDDEN_EVENTS: ReadonlySet<BattleEvent["type"]> = new Set([
   "vfx.emitted",
-  "turn.ended",
   "defense.prompted",
 ]);
 
@@ -17,10 +16,10 @@ const TARGET_IS_SUBJECT: ReadonlySet<BattleEvent["type"]> = new Set([
   "damage.applied",
   "damage.instant_defeat",
   "heal.applied",
-  "heal.inverted",
   "status.applied",
   "status.removed",
-  "status.expired",
+  "status.worsened",
+  "attack.missed",
   "resource.changed",
   "player.defeated",
   "card.drawn",

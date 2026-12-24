@@ -8,7 +8,7 @@ import type { EditorCardDraft } from "./types";
 export function useBalanceReport(draft: EditorCardDraft, enabled: boolean) {
   const [report, setReport] = useState<BalanceReport | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { effectGraph, graphId, category, costMp, costGold, drawWeight, element } = draft;
+  const { effectGraph, graphId, category, costMp, price, drawWeight, element } = draft;
 
   useEffect(() => {
     if (!enabled) return;
@@ -19,7 +19,7 @@ export function useBalanceReport(draft: EditorCardDraft, enabled: boolean) {
           effectGraph: { ...effectGraph, id: graphId },
           category,
           costMp,
-          costGold,
+          price,
           drawWeight,
           element,
         });
@@ -34,7 +34,7 @@ export function useBalanceReport(draft: EditorCardDraft, enabled: boolean) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [enabled, effectGraph, graphId, category, costMp, costGold, drawWeight, element]);
+  }, [enabled, effectGraph, graphId, category, costMp, price, drawWeight, element]);
 
   return { report, error };
 }

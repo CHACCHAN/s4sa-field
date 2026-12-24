@@ -73,7 +73,7 @@ export function SimpleCardForm({
   uploadLimitBytes,
   publicConfig,
   onChange,
-  onApplyRecommendedCost,
+  onApplyRecommended,
   onApplyProposal,
   onUploadSuccess,
   onError,
@@ -86,7 +86,7 @@ export function SimpleCardForm({
   uploadLimitBytes?: number;
   publicConfig: PublicConfig | null;
   onChange: (updater: (prev: EditorCardDraft) => EditorCardDraft) => void;
-  onApplyRecommendedCost: (minCost: number, drawWeight: number) => void;
+  onApplyRecommended: (report: BalanceReport) => void;
   onApplyProposal: (proposal: CardPatchProposalData) => void;
   onUploadSuccess: (assetId: string, url: string) => void;
   onError: (message: string) => void;
@@ -95,8 +95,14 @@ export function SimpleCardForm({
   const patch = (next: Partial<EditorCardDraft>) => onChange((prev) => ({ ...prev, ...next }));
   const knobs = effectKnobs(draft);
   const problems = balanceReport?.violations.filter((v) => v.severity === "error") ?? [];
-  const tooCheap =
-    balanceReport !== null && balanceReport.totalCost < balanceReport.recommendedMinCost;
+  const isMiracle = draft.category === "miracle";
+  const advice =
+    balanceReport &&
+    (isMiracle && draft.costMp < balanceReport.recommendedMp
+      ? `この強さなら、MPは${balanceReport.recommendedMp}以上が目安です。`
+      : draft.price !== balanceReport.recommendedPrice
+        ? `この強さなら、値段は¥${balanceReport.recommendedPrice}が目安です。`
+        : null);
 
   return (
     <div
@@ -172,20 +178,24 @@ export function SimpleCardForm({
         </section>
 
         <section>
-          <h2 className="mb-1 font-serif text-2xl font-medium">使うのに必要なもの</h2>
+          <h2 className="mb-1 font-serif text-2xl font-medium">
+            {isMiracle ? "MPと値段" : "値段"}
+          </h2>
+          {isMiracle ? (
+            <Stepper
+              label="起こすのに払うMP"
+              value={draft.costMp}
+              min={0}
+              max={40}
+              onChange={(costMp) => patch({ costMp })}
+            />
+          ) : null}
           <Stepper
-            label="MP"
-            value={draft.costMp}
-            min={0}
-            max={40}
-            onChange={(costMp) => patch({ costMp })}
-          />
-          <Stepper
-            label="お金（¥）"
-            value={draft.costGold}
-            min={0}
-            max={40}
-            onChange={(costGold) => patch({ costGold })}
+            label="売り買いの値段（¥）"
+            value={draft.price}
+            min={1}
+            max={99}
+            onChange={(price) => patch({ price })}
           />
           <div className="mt-4 space-y-2">
             {balanceError ? <Notice tone="error">{balanceError}</Notice> : null}
@@ -194,19 +204,11 @@ export function SimpleCardForm({
                 {v.message}
               </Notice>
             ))}
-            {tooCheap && balanceReport ? (
+            {advice && balanceReport ? (
               <Notice>
                 <div className="flex flex-wrap items-center gap-3">
-                  この強さなら、MPとお金を合わせて{balanceReport.recommendedMinCost}以上が目安です。
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      onApplyRecommendedCost(
-                        balanceReport.recommendedMinCost,
-                        balanceReport.recommendedDrawWeight,
-                      )
-                    }
-                  >
+                  {advice}
+                  <Button size="sm" onClick={() => onApplyRecommended(balanceReport)}>
                     目安に合わせる
                   </Button>
                 </div>

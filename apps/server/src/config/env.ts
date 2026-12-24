@@ -119,20 +119,13 @@ const envSchema = z
     ),
     GAME_INITIAL_HAND_SIZE: z.preprocess(
       emptyToUndefined,
-      z.coerce.number().int().positive().default(6),
+      z.coerce.number().int().positive().default(9),
     ),
     GAME_MAX_HAND_SIZE: z.preprocess(
       emptyToUndefined,
-      z.coerce.number().int().positive().default(9),
+      z.coerce.number().int().positive().default(12),
     ),
-    GAME_TURN_DRAW: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().nonnegative().default(1),
-    ),
-    GAME_TURN_INCOME: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().nonnegative().default(1),
-    ),
+    GAME_DOOM_ROUND: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(20)),
     GAME_MAX_PLAYERS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(2).default(8)),
     GAME_TURN_TIMEOUT_SEC: z.preprocess(
       emptyToUndefined,
@@ -164,9 +157,9 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().gt(0).lte(1).default(0.2),
     ),
-    BALANCE_EXCEPTION_MIN_COST: z.preprocess(
+    BALANCE_EXCEPTION_MIN_MP: z.preprocess(
       emptyToUndefined,
-      z.coerce.number().nonnegative().default(12),
+      z.coerce.number().int().nonnegative().default(8),
     ),
     BALANCE_EXCEPTION_MAX_DRAW_WEIGHT: z.preprocess(
       emptyToUndefined,

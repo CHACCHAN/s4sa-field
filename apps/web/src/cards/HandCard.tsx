@@ -1,16 +1,26 @@
 import type { CardDefinition } from "@s4sa-field/shared";
-import { CardArt, CardGistLine, cardFrameClass } from "./GameCard";
+import { CardArt, CardGistLine, cardFrameClass, ElementSeal } from "./GameCard";
 import { cardGist } from "./gist";
 
+/** 手札の明るさ。いま使う札だけを光らせる。 */
+export type HandLight = "lit" | "soft" | "dim";
+
+const LIGHTS: Record<HandLight, string> = {
+  lit: "",
+  soft: "brightness-[0.72]",
+  dim: "brightness-[0.42] saturate-50",
+};
+
 /**
- * 対戦中のカード。絵・名前・「攻撃 10」だけを見せる。
+ * 対戦中のカード。属性の色の地に、絵・名前・「攻 8」だけを見せる。
  * 手札に並べるとき（small）、狭い画面では名前も省いて全部の札を一度に見せる。
- * 細かい効果と費用は、選んだときに盤面で伝える。
+ * 細かい効果と MP は、選んだときに盤面で伝える。
  */
 export function HandCard({
   card,
   selected = false,
   disabled = false,
+  light = "lit",
   note,
   small = false,
   onClick,
@@ -18,33 +28,39 @@ export function HandCard({
   card: CardDefinition;
   selected?: boolean;
   disabled?: boolean;
+  light?: HandLight;
   /** 使えない理由など、ひとことの代わりに出す短い文 */
   note?: string;
   small?: boolean;
   onClick?: () => void;
 }) {
+  const gist = cardGist(card);
   const text = small ? "text-[11px] sm:text-sm short:text-[11px]" : "text-[13px] sm:text-sm";
+  const nameShown = small ? "hidden sm:block short:hidden" : "block";
   const face = (
     <span className="block p-1 pb-1.5 sm:p-1.5 sm:pb-2 short:p-1 short:pb-1">
-      <CardArt
-        card={card}
-        windowClass={small ? "aspect-square sm:aspect-[4/5] short:aspect-[5/4]" : undefined}
-      />
+      <span className="relative block">
+        <CardArt card={card} windowClass={small ? "aspect-square short:aspect-[5/4]" : undefined} />
+        <ElementSeal card={card} />
+      </span>
       <span
-        className={`mt-1.5 truncate text-center font-serif text-[13px] leading-tight font-semibold sm:text-[15px] ${small ? "hidden sm:block short:hidden" : "block"}`}
+        className={`mt-1.5 truncate text-center font-serif text-[13px] leading-tight font-semibold sm:text-[15px] ${nameShown}`}
       >
         {card.name}
       </span>
       {note ? (
-        <span className={`mt-1 block text-center font-medium text-blood ${text}`}>{note}</span>
+        <span className={`mt-1 block text-center font-medium ${text}`}>{note}</span>
       ) : (
-        <CardGistLine card={card} className={`mt-0.5 justify-center ${text}`} />
+        <CardGistLine
+          card={card}
+          // 「売る」のように、名前とひとことが同じカードもある
+          className={`mt-0.5 justify-center ${text} ${gist.label === card.name ? (small ? "sm:invisible short:visible" : "invisible") : ""}`}
+        />
       )}
     </span>
   );
 
   if (!onClick) return <div className={cardFrameClass(card)}>{face}</div>;
-  const gist = cardGist(card);
   return (
     <button
       type="button"
@@ -54,12 +70,10 @@ export function HandCard({
         .filter(Boolean)
         .join(" ")}
       onClick={onClick}
-      className={`${cardFrameClass(card, selected)} transition-[transform,border-color,filter] duration-150 ${
-        disabled
-          ? "brightness-[0.42] saturate-50"
-          : selected
-            ? "-translate-y-2.5"
-            : "hover:-translate-y-1.5"
+      className={`${cardFrameClass(card, selected)} h-full transition-[transform,border-color,filter] duration-150 ${
+        selected
+          ? "-translate-y-2.5"
+          : `${LIGHTS[light]} ${disabled ? "" : "hover:-translate-y-1.5"}`
       }`}
     >
       {face}

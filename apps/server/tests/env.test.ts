@@ -20,8 +20,8 @@ describe("env validation", () => {
     expect(env.GAME_DEFAULT_MP).toBe(10);
     expect(env.GAME_MAX_MP_CAP).toBe(99);
     expect(env.GAME_DEFAULT_GOLD).toBe(20);
-    expect(env.GAME_INITIAL_HAND_SIZE).toBe(6);
-    expect(env.GAME_MAX_HAND_SIZE).toBe(9);
+    expect(env.GAME_INITIAL_HAND_SIZE).toBe(9);
+    expect(env.GAME_MAX_HAND_SIZE).toBe(12);
     expect(env.GAME_MAX_PLAYERS).toBe(8);
     expect(env.GAME_TURN_TIMEOUT_SEC).toBe(45);
     expect(env.GAME_DEFENSE_TIMEOUT_SEC).toBe(20);
@@ -30,7 +30,7 @@ describe("env validation", () => {
     expect(env.BALANCE_STANDARD_HP_RATIO_CAP).toBe(0.8);
     expect(env.BALANCE_MAX_STANDARD_POWER).toBe(24);
     expect(env.BALANCE_EXCEPTION_MAX_PROC_RATE).toBe(0.2);
-    expect(env.BALANCE_EXCEPTION_MIN_COST).toBe(12);
+    expect(env.BALANCE_EXCEPTION_MIN_MP).toBe(8);
     expect(env.BALANCE_EXCEPTION_MAX_DRAW_WEIGHT).toBe(10);
     expect(env.UPLOAD_MAX_BYTES).toBe(5242880);
     expect(env.UPLOAD_MAX_DIMENSION).toBe(1024);

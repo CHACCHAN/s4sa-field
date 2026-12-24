@@ -1,64 +1,69 @@
+import type { ExchangeSplit } from "@s4sa-field/shared";
 import { useState } from "react";
 import { Button, Dialog } from "../components/ui";
+import { moveSplit, type SplitCaps, splitRange } from "./split";
 
-/** MP と¥の配分を、つまみ 1 つで決める。両替で合計は変わらない。 */
+/** HP・MP・¥を分けなおす。つまみは 2 つで、残りが¥になる。合計は変わらない。 */
 export function ExchangeDialog({
-  mp,
-  gold,
-  maxMp,
+  current,
+  caps,
   busy,
   onExchange,
   onClose,
 }: {
-  mp: number;
-  gold: number;
-  maxMp: number;
+  current: ExchangeSplit;
+  caps: SplitCaps;
   busy: boolean;
-  onExchange: (direction: "mp_to_gold" | "gold_to_mp", amount: number) => void;
+  onExchange: (split: ExchangeSplit) => void;
   onClose: () => void;
 }) {
-  const total = mp + gold;
-  const [nextMp, setNextMp] = useState(mp);
-  const moved = nextMp - mp;
+  const [split, setSplit] = useState(current);
+  const changed = split.hp !== current.hp || split.mp !== current.mp;
+
+  const slider = (key: "hp" | "mp", label: string, color: string) => {
+    const { min, max } = splitRange(split, key, caps);
+    return (
+      <label className="block">
+        <span className="flex items-baseline gap-2 text-sm">
+          {label}
+          <span className={`numerals text-4xl leading-none font-semibold ${color}`}>
+            {split[key]}
+          </span>
+        </span>
+        <input
+          type="range"
+          min={min}
+          max={max}
+          value={split[key]}
+          onChange={(e) => setSplit(moveSplit(split, key, Number(e.target.value), caps))}
+          className="mt-1 h-8 w-full accent-clay"
+        />
+      </label>
+    );
+  };
 
   return (
     <Dialog label="両替" className="w-[min(27rem,calc(100vw-2rem))]" onClose={onClose}>
       <h2 className="font-serif text-3xl font-medium">両替</h2>
-      <p className="mt-2 text-[15px] text-ink-soft">
-        MPと¥を同じ数だけ入れ替えます。両替すると、あなたの番は終わります。
-      </p>
-      <div className="mt-7 flex justify-between">
-        <span className="text-sm">
-          <span className="numerals mr-1 text-5xl font-semibold text-elem-water">{nextMp}</span>MP
-        </span>
-        <span className="text-sm">
+      <p className="mt-2 text-[15px] text-ink-soft">つまみを動かすと、残りが¥になります。</p>
+      <div className="mt-6 space-y-3">
+        {slider("hp", "HP", "text-ink")}
+        {slider("mp", "MP", "text-elem-water")}
+        <p className="flex items-baseline gap-2 text-sm">
           ¥
-          <span className="numerals ml-1 text-5xl font-semibold text-elem-light">
-            {total - nextMp}
+          <span className="numerals text-4xl leading-none font-semibold text-elem-light">
+            {split.gold}
           </span>
-        </span>
+        </p>
       </div>
-      <input
-        type="range"
-        aria-label="MPの量"
-        min={0}
-        max={Math.min(total, maxMp)}
-        value={nextMp}
-        onChange={(e) => setNextMp(Number(e.target.value))}
-        className="mt-4 h-8 w-full accent-clay"
-      />
       <Button
         variant="primary"
         size="lg"
         className="mt-6 w-full"
-        disabled={busy || moved === 0}
-        onClick={() => onExchange(moved > 0 ? "gold_to_mp" : "mp_to_gold", Math.abs(moved))}
+        disabled={busy || !changed}
+        onClick={() => onExchange(split)}
       >
-        {moved === 0
-          ? "つまみを動かしてください"
-          : moved > 0
-            ? `¥${moved}をMPに替える`
-            : `MP${-moved}を¥に替える`}
+        この分け方にする
       </Button>
     </Dialog>
   );

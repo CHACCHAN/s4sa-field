@@ -38,23 +38,28 @@ const percent = (param: string, label: string): Spec => ({
 function specsOf(node: EffectNode): Spec[] {
   switch (node.type) {
     case "action.deal_damage":
-      return [amount("amount", node.params.selfDamage ? "自分が受ける反動" : "与えるダメージ", 40)];
+      return [
+        amount(
+          "amount",
+          node.params.selfDamage ? "自分が受ける反動" : node.params.plus ? "＋攻" : "攻撃",
+          40,
+        ),
+        percent("hitRate", "当たる確率"),
+      ];
     case "action.heal":
       return [amount("amount", "HPの回復", 40)];
     case "action.resource":
       return [amount("amount", node.params.resource === "gold" ? "増えるお金" : "MPの回復", 40)];
     case "action.draw":
-      return [amount("count", "引く枚数", 5, "枚")];
+      return [amount("count", "授かる枚数", 5, "枚")];
     case "action.mitigate":
-      return [amount("amount", "減らすダメージ", 40), percent("ratio", "さらに減らす割合")];
-    case "action.reflect":
-      return [percent("ratio", "はね返す割合")];
+      return [amount("amount", "守", 40), percent("ratio", "さらに減らす割合")];
     case "action.negate":
-      return [percent("chance", "防ぎきる確率")];
+      return [percent("chance", "打ち消す確率")];
     case "cond.chance":
       return [percent("probability", "起こる確率")];
     case "status.apply":
-      return [amount("turns", `${getStatusMeta(node.params.statusId).label}の長さ`, 5, "ターン")];
+      return [amount("turns", `${getStatusMeta(node.params.statusId).label}の長さ`, 5, "回")];
     default:
       return [];
   }

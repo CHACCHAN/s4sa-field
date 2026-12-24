@@ -19,7 +19,14 @@ import { cardArt } from "../lib/art";
 
 type CategoryFilter = "all" | CardDefinition["category"];
 
-const CATEGORY_FILTERS: readonly CategoryFilter[] = ["all", "weapon", "armor", "miracle", "item"];
+const CATEGORY_FILTERS: readonly CategoryFilter[] = [
+  "all",
+  "weapon",
+  "armor",
+  "miracle",
+  "item",
+  "trade",
+];
 
 const CARD_GRID = "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-5";
 
@@ -119,7 +126,7 @@ export function CardsPage() {
             </button>
           ))}
         </fieldset>
-        <fieldset aria-label="属性で絞り込む" className="flex gap-1">
+        <fieldset aria-label="属性で絞り込む" className="flex gap-2">
           {ELEMENTS.map((id) => (
             <button
               key={id}
@@ -128,9 +135,9 @@ export function CardsPage() {
               aria-label={`${ELEMENT_META[id].label}属性`}
               title={`${ELEMENT_META[id].label}属性`}
               onClick={() => setElement((prev) => (prev === id ? null : id))}
-              className={`flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
-                ELEMENT_META[id].textClass
-              } ${element === id ? "border-current bg-field" : "border-transparent hover:border-rule"}`}
+              className={`${ELEMENT_META[id].faceClass} card-face flex h-10 w-10 items-center justify-center rounded-full outline-2 outline-offset-2 transition-[outline-color] ${
+                element === id ? "outline-ink" : "outline-transparent hover:outline-rule"
+              }`}
             >
               <ElementGlyph element={id} className="h-5 w-5" />
             </button>
@@ -165,7 +172,8 @@ function CardDialog({ card, onClose }: { card: CardDefinition; onClose: () => vo
   const facts: Array<[string, string]> = [
     ["種類", CATEGORY_LABELS[card.category]],
     ["属性", ELEMENT_META[card.element].label],
-    ["対象", TARGET_LABELS[card.targetScope]],
+    ["狙い", TARGET_LABELS[card.targetScope]],
+    ["値段", `¥${card.price}`],
     ["引きやすさ", `${card.drawWeight} / 100`],
   ];
 

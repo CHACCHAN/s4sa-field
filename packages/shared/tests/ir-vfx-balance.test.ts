@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { type BalanceConfig, evaluateCardBalance } from "../src/balance";
+import { DEFAULT_BALANCE_CONFIG, evaluateCardBalance } from "../src/balance";
 import {
   type EffectGraphV1,
   IR_VERSION,
@@ -9,22 +9,11 @@ import {
 } from "../src/ir";
 import { VFX_EMITTERS, VFX_TEMPLATES, VFX_VERSION, vfxPresetV1Schema } from "../src/vfx";
 
-const DEFAULT_BALANCE_CONFIG: BalanceConfig = {
-  baseMaxHp: 40,
-  standardHpRatioCap: 0.8,
-  maxStandardPower: 24,
-  exceptionMaxProcRate: 0.2,
-  exceptionMinCost: 12,
-  exceptionMaxDrawWeight: 10,
-};
-
 describe("IR schema & DAG validation", () => {
-  it("exposes catalog metadata for every node type", () => {
-    const catalogTypes = NODE_CATALOG.map((entry) => entry.type);
-    expect(catalogTypes.length).toBe(NODE_TYPES.length);
-    for (const nodeType of NODE_TYPES) {
-      expect(catalogTypes).toContain(nodeType);
-    }
+  it("工房には、取引と以前の版だけの部品を除いた全部品が並ぶ", () => {
+    const hidden = ["target.redirect", "target.exclude", "status.decrement", "action.trade"];
+    const listed = NODE_CATALOG.map((entry) => entry.type as string);
+    expect([...listed, ...hidden].sort()).toEqual([...NODE_TYPES].sort());
   });
 
   it("validates fire blade example from docs/02", () => {
@@ -114,7 +103,7 @@ describe("IR schema & DAG validation", () => {
       id: "armor_test",
       nodes: [
         { id: "t1", type: "trigger.on_event", params: { event: "defense.resolve" } },
-        { id: "m1", type: "action.mitigate", params: { amount: 6, elements: ["fire"] } },
+        { id: "m1", type: "action.mitigate", params: { amount: 6 } },
       ],
       edges: [{ from: "t1", fromPort: "flow", to: "m1", toPort: "flow" }],
     });
@@ -179,214 +168,112 @@ describe("VFX schema & templates", () => {
   });
 });
 
-describe("Balance evaluator", () => {
-  it("enforces the 80% HP cap (32 OK vs 33 exception at baseMaxHp=40)", () => {
-    const makeDamageCard = (amount: number): EffectGraphV1 => ({
-      irVersion: 1,
-      id: `dmg_${amount}`,
+describe("強さの目安", () => {
+  type Node = EffectGraphV1["nodes"][number];
+  const graphOf = (...nodes: Node[]): EffectGraphV1 => ({
+    irVersion: IR_VERSION,
+    id: "sample",
+    nodes: [
+      { id: "start", type: "trigger.on_event", params: { event: "action.declared" } },
+      { id: "enemy", type: "target.select", params: { mode: "selected" } },
+      { id: "everyone", type: "target.select", params: { mode: "all_enemies" } },
+      { id: "me", type: "target.select", params: { mode: "self" } },
+      ...nodes,
+    ],
+    edges: nodes.map((node, i) => ({
+      from: nodes[i - 1]?.id ?? "start",
+      fromPort: "flow",
+      to: node.id,
+      toPort: "flow",
+    })),
+  });
+  const aimedAt = (graph: EffectGraphV1, target: string, node = "hit"): EffectGraphV1 => ({
+    ...graph,
+    edges: [...graph.edges, { from: target, fromPort: "target", to: node, toPort: "target" }],
+  });
+  const hit = (amount: number, extra: object = {}): Node => ({
+    id: "hit",
+    type: "action.deal_damage",
+    params: { amount, element: "none", kind: "flat", ...extra },
+  });
+  const evaluate = (
+    effectGraph: EffectGraphV1,
+    category: "weapon" | "miracle" | "armor" = "weapon",
+    extra: object = {},
+  ) => evaluateCardBalance({ effectGraph, category, ...extra }, DEFAULT_BALANCE_CONFIG);
+
+  it("MPの目安は奇跡だけにつき、値段と引きやすさは強さで決まる", () => {
+    const weapon = evaluate(graphOf(hit(12)));
+    expect(weapon).toMatchObject({ tier: "standard", valid: true, netPower: 12 });
+    expect(weapon).toMatchObject({ recommendedMp: 0, recommendedPrice: 14 });
+    expect(weapon.recommendedDrawWeight).toBe(Math.round(100 - 12 * 3.2));
+    expect(evaluate(graphOf(hit(12)), "miracle").recommendedMp).toBe(6);
+  });
+
+  it("防ぎにくい属性、全員への攻撃、当たる確率を強さに数える", () => {
+    const power = (graph: EffectGraphV1) => evaluate(graph).netPower;
+    expect(power(graphOf(hit(4, { element: "light" })))).toBeGreaterThan(power(graphOf(hit(4))));
+    expect(power(graphOf(hit(4, { element: "dark" })))).toBe(16);
+    expect(power(aimedAt(graphOf(hit(10)), "everyone"))).toBe(18);
+    expect(power(aimedAt(graphOf(hit(10, { hitRate: 0.5 })), "everyone"))).toBe(9);
+  });
+
+  it("目安より安くても、注意だけで作れる", () => {
+    const cheap = evaluate(graphOf(hit(12)), "miracle", { costMp: 1 });
+    expect(cheap).toMatchObject({ valid: true, costMp: 1, recommendedMp: 6 });
+  });
+
+  it("自分への反動は、強さの半分までしか割り引かない", () => {
+    const recoil = graphOf(hit(10), {
+      id: "recoil",
+      type: "action.deal_damage",
+      params: { amount: 30, element: "none", kind: "flat", selfDamage: true },
+    });
+    expect(evaluate(recoil)).toMatchObject({ positivePower: 10, drawbackDiscount: 5, netPower: 5 });
+  });
+
+  it("加護は自分に、災いは相手につけたときだけ強さに数える", () => {
+    const status = (statusId: string, target: string) =>
+      evaluate(
+        aimedAt(graphOf({ id: "st", type: "status.apply", params: { statusId } }), target, "st"),
+      ).netPower;
+    expect(status("hell", "enemy")).toBe(15);
+    expect(status("hell", "me")).toBe(0);
+    expect(status("stealth", "me")).toBe(10);
+    expect(status("stealth", "enemy")).toBe(0);
+  });
+
+  it("HPの8割を超えるダメージは例外枠になる", () => {
+    expect(evaluate(graphOf(hit(32))).exceptionReasons).toEqual(["EXCEEDS_MAX_STANDARD_POWER"]);
+    const over = evaluate(graphOf(hit(33)));
+    expect(over.exceptionReasons).toContain("EXCEEDS_STANDARD_HP_CAP");
+    expect(over.valid).toBe(false);
+  });
+
+  it("例外枠は、めったに決まらない奇跡でなければ作れない", () => {
+    const gamble = (probability: number): EffectGraphV1 => ({
+      irVersion: IR_VERSION,
+      id: "gamble",
       nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "sel", type: "target.select", params: { mode: "selected" } },
-        { id: "d1", type: "action.deal_damage", params: { amount, element: "fire", kind: "flat" } },
+        { id: "start", type: "trigger.on_event", params: { event: "action.declared" } },
+        { id: "luck", type: "cond.chance", params: { probability } },
+        { id: "end", type: "action.instant_defeat", params: { bypassDefense: false } },
       ],
       edges: [
-        { from: "t1", fromPort: "flow", to: "d1", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "d1", toPort: "target" },
+        { from: "start", fromPort: "flow", to: "luck", toPort: "flow" },
+        { from: "luck", fromPort: "true", to: "end", toPort: "flow" },
       ],
     });
+    const good = evaluate(gamble(0.15), "miracle");
+    expect(good).toMatchObject({ tier: "exception", valid: true, effectiveProcRate: 0.15 });
+    expect(good.recommendedMp).toBeGreaterThanOrEqual(8);
+    expect(good.recommendedDrawWeight).toBeLessThanOrEqual(10);
 
-    const atCap = evaluateCardBalance(
-      { effectGraph: makeDamageCard(32), costMp: 20, costGold: 0, category: "weapon" },
-      DEFAULT_BALANCE_CONFIG,
-    );
-    expect(atCap.hpCapValue).toBe(32);
-    expect(atCap.exceedsHpCap).toBe(false);
-    // 32 > maxStandardPower(24), so tier is exception due to netPower, NOT hpCap
-    expect(atCap.exceptionReasons).not.toContain("EXCEEDS_STANDARD_HP_CAP");
-    expect(atCap.exceptionReasons).toContain("EXCEEDS_MAX_STANDARD_POWER");
-
-    const overCap = evaluateCardBalance(
-      { effectGraph: makeDamageCard(33), costMp: 20, costGold: 0, category: "weapon" },
-      DEFAULT_BALANCE_CONFIG,
-    );
-    expect(overCap.exceedsHpCap).toBe(true);
-    expect(overCap.tier).toBe("exception");
-    expect(overCap.exceptionReasons).toContain("EXCEEDS_STANDARD_HP_CAP");
-    expect(overCap.valid).toBe(false); // procRate is 100% > 20%
-  });
-
-  it("classifies a valid low-proc standard card (<= 24 power, <= 32 dmg)", () => {
-    const graph: EffectGraphV1 = {
-      irVersion: 1,
-      id: "standard_blade",
-      nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "sel", type: "target.select", params: { mode: "selected" } },
-        {
-          id: "d1",
-          type: "action.deal_damage",
-          params: { amount: 12, element: "none", kind: "flat" },
-        },
-      ],
-      edges: [
-        { from: "t1", fromPort: "flow", to: "d1", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "d1", toPort: "target" },
-      ],
-    };
-
-    const report = evaluateCardBalance(
-      { effectGraph: graph, costMp: 0, costGold: 6, category: "weapon" },
-      DEFAULT_BALANCE_CONFIG,
-    );
-    expect(report.tier).toBe("standard");
-    expect(report.valid).toBe(true);
-    expect(report.netPower).toBe(12);
-    expect(report.recommendedMinCost).toBe(6);
-    expect(report.recommendedDrawWeight).toBe(Math.round(100 - 12 * 3.2));
-  });
-
-  it("validates instant_defeat exception tier and catches constraint violations", () => {
-    const makeInstantDefeat = (probability: number): EffectGraphV1 => ({
-      irVersion: 1,
-      id: "ascension_test",
-      nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "sel", type: "target.select", params: { mode: "selected" } },
-        { id: "c1", type: "cond.chance", params: { probability } },
-        { id: "k1", type: "action.instant_defeat", params: { bypassDefense: false } },
-        {
-          id: "d1",
-          type: "action.deal_damage",
-          params: { amount: 4, element: "light", kind: "flat" },
-        },
-      ],
-      edges: [
-        { from: "t1", fromPort: "flow", to: "c1", toPort: "flow" },
-        { from: "c1", fromPort: "true", to: "k1", toPort: "flow" },
-        { from: "c1", fromPort: "false", to: "d1", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "k1", toPort: "target" },
-        { from: "sel", fromPort: "target", to: "d1", toPort: "target" },
-      ],
-    });
-
-    const validException = evaluateCardBalance(
-      {
-        effectGraph: makeInstantDefeat(0.15),
-        costMp: 12,
-        costGold: 0,
-        drawWeight: 8,
-        category: "weapon",
-      },
-      DEFAULT_BALANCE_CONFIG,
-    );
-    expect(validException.tier).toBe("exception");
-    expect(validException.hasInstantDefeat).toBe(true);
-    expect(validException.effectiveProcRate).toBe(0.15);
-    expect(validException.valid).toBe(true);
-
-    const invalidException = evaluateCardBalance(
-      {
-        effectGraph: makeInstantDefeat(0.35),
-        costMp: 4,
-        costGold: 2,
-        drawWeight: 25,
-        category: "weapon",
-      },
-      DEFAULT_BALANCE_CONFIG,
-    );
-    expect(invalidException.tier).toBe("exception");
-    expect(invalidException.valid).toBe(false);
-    const codes = invalidException.violations.map((v) => v.code);
-    expect(codes).toContain("EXCEPTION_PROC_RATE_EXCEEDED");
-    expect(codes).toContain("EXCEPTION_MIN_COST_NOT_MET");
-    expect(codes).toContain("EXCEPTION_DRAW_WEIGHT_EXCEEDED");
-  });
-
-  it("applies AoE ×1.8 multiplier, chance expectation, and drawback discount cap", () => {
-    const aoeGraph: EffectGraphV1 = {
-      irVersion: 1,
-      id: "aoe_fire",
-      nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "sel", type: "target.select", params: { mode: "all_enemies" } },
-        {
-          id: "d1",
-          type: "action.deal_damage",
-          params: { amount: 10, element: "fire", kind: "flat" },
-        },
-      ],
-      edges: [
-        { from: "t1", fromPort: "flow", to: "d1", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "d1", toPort: "target" },
-      ],
-    };
-    const aoeReport = evaluateCardBalance(
-      { effectGraph: aoeGraph, costMp: 12, costGold: 0, category: "miracle" },
-      DEFAULT_BALANCE_CONFIG,
-    );
-    expect(aoeReport.netPower).toBe(18);
-
-    const chanceGraph: EffectGraphV1 = {
-      irVersion: 1,
-      id: "chance_poison",
-      nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "sel", type: "target.select", params: { mode: "selected" } },
-        {
-          id: "d1",
-          type: "action.deal_damage",
-          params: { amount: 10, element: "fire", kind: "flat" },
-        },
-        { id: "c1", type: "cond.chance", params: { probability: 0.3 } },
-        { id: "s1", type: "status.apply", params: { statusId: "poison", turns: 2 } },
-      ],
-      edges: [
-        { from: "t1", fromPort: "flow", to: "d1", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "d1", toPort: "target" },
-        { from: "d1", fromPort: "flow", to: "c1", toPort: "flow" },
-        { from: "c1", fromPort: "true", to: "s1", toPort: "flow" },
-        { from: "sel", fromPort: "target", to: "s1", toPort: "target" },
-      ],
-    };
-    const chanceReport = evaluateCardBalance(
-      { effectGraph: chanceGraph, costMp: 6, costGold: 0, category: "weapon" },
-      DEFAULT_BALANCE_CONFIG,
-    );
-    // 10 + (2.5 * 2 * 0.3) = 11.5
-    expect(chanceReport.netPower).toBe(11.5);
-
-    const drawbackGraph: EffectGraphV1 = {
-      irVersion: 1,
-      id: "huge_self_harm",
-      nodes: [
-        { id: "t1", type: "trigger.on_event", params: { event: "action.declared" } },
-        { id: "enemy", type: "target.select", params: { mode: "selected" } },
-        { id: "self", type: "target.select", params: { mode: "self" } },
-        {
-          id: "d1",
-          type: "action.deal_damage",
-          params: { amount: 10, element: "dark", kind: "flat" },
-        },
-        {
-          id: "d2",
-          type: "action.deal_damage",
-          params: { amount: 30, element: "none", kind: "flat", selfDamage: true },
-        },
-      ],
-      edges: [
-        { from: "t1", fromPort: "flow", to: "d1", toPort: "flow" },
-        { from: "enemy", fromPort: "target", to: "d1", toPort: "target" },
-        { from: "d1", fromPort: "flow", to: "d2", toPort: "flow" },
-        { from: "self", fromPort: "target", to: "d2", toPort: "target" },
-      ],
-    };
-    const drawbackReport = evaluateCardBalance(
-      { effectGraph: drawbackGraph, costMp: 2, costGold: 0, category: "weapon" },
-      DEFAULT_BALANCE_CONFIG,
-    );
-    // Raw drawback = 30 * 0.8 = 24, capped at 50% of positivePower(10) = 5
-    expect(drawbackReport.positivePower).toBe(10);
-    expect(drawbackReport.drawbackDiscount).toBe(5);
-    expect(drawbackReport.netPower).toBe(5);
+    const codes = (report: ReturnType<typeof evaluate>) => report.violations.map((v) => v.code);
+    expect(codes(evaluate(gamble(0.15), "weapon"))).toContain("EXCEPTION_NOT_MIRACLE");
+    const bad = codes(evaluate(gamble(0.35), "miracle", { costMp: 4, drawWeight: 25 }));
+    expect(bad).toContain("EXCEPTION_PROC_RATE_EXCEEDED");
+    expect(bad).toContain("EXCEPTION_MIN_MP_NOT_MET");
+    expect(bad).toContain("EXCEPTION_DRAW_WEIGHT_EXCEEDED");
   });
 });

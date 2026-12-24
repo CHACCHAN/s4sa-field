@@ -17,8 +17,7 @@ function standardCard(id: string) {
 }
 
 const SAMPLE: StandardCardSource = (() => {
-  const { id, name, description, category, element, costMp, costGold, drawWeight, vfxPreset } =
-    standardCard("card_iron_sword");
+  const { id, name, description, category, element, vfxPreset } = standardCard("card_iron_sword");
   const { irVersion, nodes, edges } = standardCard("card_iron_sword").effectGraph;
   return {
     id,
@@ -26,9 +25,6 @@ const SAMPLE: StandardCardSource = (() => {
     description,
     category,
     element,
-    costMp,
-    costGold,
-    drawWeight,
     vfxPreset,
     effectGraph: { irVersion, nodes, edges },
   };
@@ -37,7 +33,7 @@ const SAMPLE: StandardCardSource = (() => {
 describe("card catalog", () => {
   test("cards that also affect their user still target the chosen enemy", () => {
     // 反動つき・自己回復つきの武器は「自分」の対象ノードも持つ
-    for (const id of ["card_cursed_axe", "card_blaze_spear", "card_wood_staff"]) {
+    for (const id of ["card_cursed_axe", "card_wood_staff"]) {
       const { targetScope, isAttack } = standardCard(id);
       expect({ id, targetScope, isAttack }).toEqual({ id, targetScope: "single", isAttack: true });
     }
@@ -46,9 +42,7 @@ describe("card catalog", () => {
   test("a player card copied from a standard card plays identically", () => {
     for (const card of STANDARD_PACK.cards) {
       const copy = buildCard({ ...card, id: "player-card", tags: ["custom"] });
-      expect(copy.targetScope).toBe(card.targetScope);
-      expect(copy.isAttack).toBe(card.isAttack);
-      expect(copy.isDefense).toBe(card.isDefense);
+      expect(copy).toEqual({ ...card, id: "player-card", tags: ["custom"] });
     }
   });
 
@@ -77,6 +71,26 @@ describe("card catalog", () => {
     );
   });
 
+  test("使うのにMPが要るのは奇跡だけで、どのカードにも値段がある", () => {
+    for (const card of OFFICIAL_CARDS) {
+      expect({ name: card.name, paid: card.costMp > 0 }).toEqual({
+        name: card.name,
+        paid: card.category === "miracle",
+      });
+      expect(card.price).toBeGreaterThan(0);
+      expect(card.drawWeight).toBeGreaterThan(0);
+    }
+    expect(buildCard({ ...standardCard("card_iron_sword"), costMp: 9 }).costMp).toBe(0);
+  });
+
+  test("カードの説明の数字は、実際の効果と同じ", () => {
+    for (const { name, description, attack, guard, tier } of OFFICIAL_CARDS) {
+      if (tier === "exception") continue;
+      if (attack > 0) expect(`${name} ${description}`).toContain(`${attack}ダメージ`);
+      if (guard > 0) expect(`${name} ${description}`).toContain(`ダメージを${guard}減らす`);
+    }
+  });
+
   test("art slugs are unique across the standard pack", () => {
     const slugs = STANDARD_PACK.cards.map((c) => cardArtSlug(c.id));
     expect(new Set(slugs).size).toBe(slugs.length);
@@ -92,7 +106,7 @@ describe("maskEventsForPlayer", () => {
     actorId: "p2",
     targetId: "p2",
     cardId: "card_iron_sword",
-    message: "相手は「鉄の剣」を引いた",
+    message: "相手は「鉄の剣」を授かった",
   };
   const discarded: BattleEvent = {
     seq: 2,
@@ -101,12 +115,12 @@ describe("maskEventsForPlayer", () => {
     actorId: "p1",
     targetId: "p2",
     cardId: "card_potion",
-    message: "相手は手札を1枚捨てた",
+    message: "相手は手札を1枚失った",
   };
 
   test("hides which card an opponent drew or discarded", () => {
     const masked = maskEventsForPlayer([drawn, discarded], "p1");
-    expect(masked[0]?.message).toBe("相手はカードを1枚引いた");
+    expect(masked[0]?.message).toBe("相手はカードを1枚授かった");
     expect(masked.every((e) => e.cardId === undefined)).toBe(true);
   });
 

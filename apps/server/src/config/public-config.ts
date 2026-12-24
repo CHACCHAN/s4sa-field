@@ -23,8 +23,7 @@ export function buildPublicConfig(env: Env): PublicConfig {
       defaultGold: env.GAME_DEFAULT_GOLD,
       initialHandSize: env.GAME_INITIAL_HAND_SIZE,
       maxHandSize: env.GAME_MAX_HAND_SIZE,
-      turnDraw: env.GAME_TURN_DRAW,
-      turnIncome: env.GAME_TURN_INCOME,
+      doomRound: env.GAME_DOOM_ROUND,
       maxPlayers: env.GAME_MAX_PLAYERS,
       turnTimeoutSec: env.GAME_TURN_TIMEOUT_SEC,
       defenseTimeoutSec: env.GAME_DEFENSE_TIMEOUT_SEC,
@@ -35,7 +34,7 @@ export function buildPublicConfig(env: Env): PublicConfig {
       standardHpRatioCap: env.BALANCE_STANDARD_HP_RATIO_CAP,
       maxStandardPower: env.BALANCE_MAX_STANDARD_POWER,
       exceptionMaxProcRate: env.BALANCE_EXCEPTION_MAX_PROC_RATE,
-      exceptionMinCost: env.BALANCE_EXCEPTION_MIN_COST,
+      exceptionMinMp: env.BALANCE_EXCEPTION_MIN_MP,
       exceptionMaxDrawWeight: env.BALANCE_EXCEPTION_MAX_DRAW_WEIGHT,
     },
     upload: {

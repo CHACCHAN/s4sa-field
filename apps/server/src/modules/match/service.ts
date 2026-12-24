@@ -9,6 +9,8 @@ import {
   createOfficialRegistry,
   decideCpuCommand,
   type EffectRegistry,
+  type ExchangeSplit,
+  getWaitingPlayer,
   type InitialPlayerInput,
   type MaskedMatchView,
   type MatchState,
@@ -59,24 +61,18 @@ export interface MatchResponse {
 export type MatchProgress =
   { status: "playing" | "missing" } | { status: "finished"; winnerId: string | null };
 
+/** 画面から届く 1 手。だれの手かは、ログインしている人で決まる */
 export type ActionCommandInput =
   | {
       type: "play_card";
       cardIndex: number;
       extraCardIndexes?: number[];
       targetPlayerId?: string;
+      split?: ExchangeSplit;
     }
-  | {
-      type: "pray";
-    }
-  | {
-      type: "exchange";
-      direction: "mp_to_gold" | "gold_to_mp";
-      amount: number;
-    }
-  | {
-      type: "surrender";
-    };
+  | { type: "discard"; cardIndexes: number[] }
+  | { type: "pray" }
+  | { type: "surrender" };
 
 export interface StartPracticeInput {
   playerCount?: 2 | 4;
@@ -106,25 +102,6 @@ export interface MatchServiceDeps {
   baseRegistry?: EffectRegistry;
   createdCardLoader?: CreatedCardLoader;
   onMatchFinished?: MatchFinishedHook;
-}
-
-function getWaitingPlayer(state: MatchState) {
-  if (state.phase === "finished") {
-    return null;
-  }
-  if (state.phase === "defense_prompt" && state.pendingAttack) {
-    const targetId = state.pendingAttack.targetPlayerIds[state.pendingAttack.currentDefenseIndex];
-    if (!targetId) {
-      return null;
-    }
-    const target = state.players.find((p) => p.id === targetId);
-    return target?.alive ? target : null;
-  }
-  if (state.phase === "action_select") {
-    const active = state.players[state.activePlayerIndex];
-    return active?.alive ? active : null;
-  }
-  return null;
 }
 
 function getWaitingCpuId(state: MatchState): string | null {
@@ -326,9 +303,9 @@ export class MatchService {
   /** 保存したあとに増えた設定項目は、いまの設定で補う。更新をまたいだ対戦も続けられるように。 */
   private async loadMatch(matchId: string): Promise<StoredMatchRecord | null> {
     const record = await this.deps.store.getMatch(matchId);
-    if (record) {
-      record.state.config = { ...buildMatchConfig(this.deps.env), ...record.state.config };
-    }
+    // 前のルールで始まった対戦には終末の番が無い。続きを新しいルールでは進められない
+    if (!record || record.state.doomTurn === undefined) return null;
+    record.state.config = { ...buildMatchConfig(this.deps.env), ...record.state.config };
     return record;
   }
 
@@ -396,12 +373,11 @@ export class MatchService {
         id: ownerUser.id,
         name: ownerUser.displayName,
         isCpu: false,
-        element: "none",
       },
     ];
     for (const [i, profile] of cpuLineup(cpuProfile, playerCount - 1).entries()) {
-      const { name, element } = CPU_CHARACTERS[profile];
-      players.push({ id: `cpu-${i + 1}`, name, isCpu: true, cpuProfile: profile, element });
+      const { name } = CPU_CHARACTERS[profile];
+      players.push({ id: `cpu-${i + 1}`, name, isCpu: true, cpuProfile: profile });
     }
 
     const initialState = createInitialMatchState({
@@ -613,39 +589,12 @@ export class MatchService {
     expectedVersion: number,
     action: ActionCommandInput,
   ): Promise<MatchResponse> {
-    let command: PlayerCommand;
-    switch (action.type) {
-      case "play_card":
-        command = {
-          type: "play_card",
-          playerId: viewerUserId,
-          cardIndex: action.cardIndex,
-          extraCardIndexes: action.extraCardIndexes,
-          targetPlayerId: action.targetPlayerId,
-        };
-        break;
-      case "pray":
-        command = { type: "pray", playerId: viewerUserId };
-        break;
-      case "exchange":
-        command = {
-          type: "exchange",
-          playerId: viewerUserId,
-          direction: action.direction,
-          amount: action.amount,
-        };
-        break;
-      case "surrender":
-        command = { type: "surrender", playerId: viewerUserId };
-        break;
-    }
-
     return this.executePlayerCommand({
       viewerUserId,
       matchId,
       idempotencyKey,
       expectedVersion,
-      command,
+      command: { ...action, playerId: viewerUserId },
     });
   }
 
@@ -654,20 +603,14 @@ export class MatchService {
     matchId: string,
     idempotencyKey: string | undefined,
     expectedVersion: number,
-    cardIndex?: number,
-    extraCardIndexes?: number[],
+    cardIndexes: number[],
   ): Promise<MatchResponse> {
     return this.executePlayerCommand({
       viewerUserId,
       matchId,
       idempotencyKey,
       expectedVersion,
-      command: {
-        type: "defend",
-        playerId: viewerUserId,
-        cardIndex,
-        extraCardIndexes,
-      },
+      command: { type: "defend", playerId: viewerUserId, cardIndexes },
     });
   }
 
@@ -709,7 +652,7 @@ export class MatchService {
           await this.applyCommand(
             record,
             record.state.phase === "defense_prompt"
-              ? { type: "defend", playerId: waiting.id }
+              ? { type: "defend", playerId: waiting.id, cardIndexes: [] }
               : { type: "pray", playerId: waiting.id },
             nowMs,
           );

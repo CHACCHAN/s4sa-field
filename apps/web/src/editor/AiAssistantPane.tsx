@@ -40,7 +40,7 @@ interface UiChatEntry {
 }
 
 const STARTER_PROMPTS = [
-  "30%の確率で毒にする火の武器にして",
+  "風邪をひかせる水の武器にして",
   "4人戦で仲間をかばう挑発のカードを作って",
   "めったに当たらない即死の弓を考えて",
   "演出をもっと派手にして",
@@ -105,16 +105,17 @@ export function AiAssistantPane({
         {
           effectGraph: merged.effectGraph,
           costMp: merged.costMp,
-          costGold: merged.costGold,
+          price: merged.price,
           drawWeight: merged.drawWeight,
           category: merged.category,
+          element: merged.element,
         },
         {
           baseMaxHp: publicConfig.game.defaultHp,
           standardHpRatioCap: publicConfig.balance.standardHpRatioCap,
           maxStandardPower: publicConfig.balance.maxStandardPower,
           exceptionMaxProcRate: publicConfig.balance.exceptionMaxProcRate,
-          exceptionMinCost: publicConfig.balance.exceptionMinCost,
+          exceptionMinMp: publicConfig.balance.exceptionMinMp,
           exceptionMaxDrawWeight: publicConfig.balance.exceptionMaxDrawWeight,
         },
       );
@@ -164,7 +165,7 @@ export function AiAssistantPane({
             category: draft.category,
             element: draft.element,
             costMp: draft.costMp,
-            costGold: draft.costGold,
+            price: draft.price,
             effectGraph: draft.effectGraph,
             vfxPreset: draft.vfxPreset,
           },

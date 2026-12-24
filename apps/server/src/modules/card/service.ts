@@ -38,7 +38,7 @@ export interface CreateCardInput {
   category: CardCategory;
   element?: Element;
   costMp?: number;
-  costGold?: number;
+  price?: number;
   drawWeight?: number;
   imageAssetId?: string | null;
   status?: CardStatus;
@@ -52,7 +52,7 @@ export interface UpdateCardInput {
   category?: CardCategory;
   element?: Element;
   costMp?: number;
-  costGold?: number;
+  price?: number;
   drawWeight?: number;
   imageAssetId?: string | null;
   status?: CardStatus;
@@ -70,7 +70,7 @@ export interface CardApiItem {
   element: Element;
   tier: "standard" | "exception";
   costMp: number;
-  costGold: number;
+  price: number;
   drawWeight: number;
   balanceScore: number;
   imageAssetId: string | null;
@@ -101,7 +101,7 @@ export function buildBalanceConfigFromEnv(env: Env): BalanceConfig {
     standardHpRatioCap: env.BALANCE_STANDARD_HP_RATIO_CAP,
     maxStandardPower: env.BALANCE_MAX_STANDARD_POWER,
     exceptionMaxProcRate: env.BALANCE_EXCEPTION_MAX_PROC_RATE,
-    exceptionMinCost: env.BALANCE_EXCEPTION_MIN_COST,
+    exceptionMinMp: env.BALANCE_EXCEPTION_MIN_MP,
     exceptionMaxDrawWeight: env.BALANCE_EXCEPTION_MAX_DRAW_WEIGHT,
   };
 }
@@ -119,7 +119,7 @@ function toCardDefinition(card: CardRecord, revision: CardRevisionRecord): CardD
     element: card.element,
     tier: card.tier,
     costMp: card.costMp,
-    costGold: card.costGold,
+    price: card.price,
     drawWeight: card.drawWeight,
     effectGraph: revision.effectGraph,
     vfxPreset: revision.vfxPreset,
@@ -204,20 +204,21 @@ export class CardService {
   private validateAndEvaluate(input: {
     effectGraph: unknown;
     vfxPreset: unknown;
-    costMp: number;
-    costGold: number;
+    costMp?: number;
+    price?: number;
     drawWeight?: number;
     category: CardCategory;
+    element: Element;
   }): {
     effectGraph: EffectGraphV1;
     vfxPreset: VfxPresetV1;
     balanceReport: BalanceReport;
   } {
-    if (input.category === "status") {
+    if (input.category === "status" || input.category === "trade") {
       throw new CardError(
         400,
         "UNSUPPORTED_CATEGORY",
-        "Status effects cannot be saved as playable cards",
+        "Statuses and trades cannot be saved as created cards",
       );
     }
 
@@ -226,6 +227,9 @@ export class CardService {
       throw new CardError(400, "INVALID_EFFECT_GRAPH", "Effect graph validation failed", {
         errors: irResult.errors,
       });
+    }
+    if (irResult.graph.nodes.some((node) => node.type === "action.trade")) {
+      throw new CardError(400, "INVALID_EFFECT_GRAPH", "Created cards cannot contain trades");
     }
 
     const vfxResult = vfxPresetV1Schema.safeParse(input.vfxPreset);
@@ -239,9 +243,10 @@ export class CardService {
       {
         effectGraph: irResult.graph,
         costMp: input.costMp,
-        costGold: input.costGold,
+        price: input.price,
         drawWeight: input.drawWeight,
         category: input.category,
+        element: input.element,
       },
       this.balanceConfig,
     );
@@ -330,16 +335,15 @@ export class CardService {
     user: SessionUser,
     input: CreateCardInput,
   ): Promise<{ card: CardApiItem; revision: CardRevisionRecord }> {
-    const costMp = input.costMp ?? 0;
-    const costGold = input.costGold ?? 0;
-
+    const element = input.element ?? "none";
     const { effectGraph, vfxPreset, balanceReport } = this.validateAndEvaluate({
       effectGraph: input.effectGraph,
       vfxPreset: input.vfxPreset,
-      costMp,
-      costGold,
+      costMp: input.costMp,
+      price: input.price,
       drawWeight: input.drawWeight,
       category: input.category,
+      element,
     });
 
     const created = await this.deps.repository.createCardWithRevision({
@@ -347,10 +351,10 @@ export class CardService {
       name: input.name.trim(),
       description: (input.description ?? "").trim(),
       category: input.category,
-      element: input.element ?? "none",
+      element,
       tier: balanceReport.tier,
-      costMp,
-      costGold,
+      costMp: balanceReport.costMp,
+      price: balanceReport.price,
       drawWeight: input.drawWeight ?? balanceReport.recommendedDrawWeight,
       balanceScore: balanceReport.netPower,
       imageAssetId: input.imageAssetId ?? null,
@@ -396,7 +400,7 @@ export class CardService {
     const nextCategory = input.category ?? existing.card.category;
     const nextElement = input.element ?? existing.card.element;
     const nextCostMp = input.costMp ?? existing.card.costMp;
-    const nextCostGold = input.costGold ?? existing.card.costGold;
+    const nextPrice = input.price ?? existing.card.price;
     const nextStatus = input.status ?? existing.card.status;
     const nextImageAssetId =
       input.imageAssetId !== undefined ? input.imageAssetId : existing.card.imageAssetId;
@@ -410,9 +414,10 @@ export class CardService {
       effectGraph: nextEffectGraphRaw,
       vfxPreset: nextVfxPresetRaw,
       costMp: nextCostMp,
-      costGold: nextCostGold,
+      price: nextPrice,
       drawWeight: nextDrawWeightInput,
       category: nextCategory,
+      element: nextElement,
     });
 
     const updated = await this.deps.repository.updateCardWithNewRevision({
@@ -424,7 +429,7 @@ export class CardService {
       element: nextElement,
       tier: balanceReport.tier,
       costMp: nextCostMp,
-      costGold: nextCostGold,
+      price: nextPrice,
       drawWeight: input.drawWeight ?? balanceReport.recommendedDrawWeight,
       balanceScore: balanceReport.netPower,
       imageAssetId: nextImageAssetId,
@@ -451,16 +456,7 @@ export class CardService {
   ): Promise<{ cardId: string; revisions: CardRevisionRecord[] }> {
     const official = this.officialById.get(cardId);
     if (official) {
-      const balanceReport = evaluateCardBalance(
-        {
-          effectGraph: official.effectGraph,
-          costMp: official.costMp,
-          costGold: official.costGold,
-          drawWeight: official.drawWeight,
-          category: official.category,
-        },
-        this.balanceConfig,
-      );
+      const balanceReport = evaluateCardBalance(official, this.balanceConfig);
       return {
         cardId,
         revisions: [

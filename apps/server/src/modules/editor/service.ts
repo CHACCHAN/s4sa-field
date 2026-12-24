@@ -95,17 +95,19 @@ export class EditorService {
   evaluateBalance(input: {
     effectGraph?: unknown;
     costMp?: number;
-    costGold?: number;
+    price?: number;
     drawWeight?: number;
     category?: CardCategory;
+    element?: CardDefinition["element"];
   }): BalanceReport {
     return evaluateCardBalance(
       {
         effectGraph: input.effectGraph as EffectGraphV1,
-        costMp: input.costMp ?? 0,
-        costGold: input.costGold ?? 0,
+        costMp: input.costMp,
+        price: input.price,
         drawWeight: input.drawWeight,
         category: input.category ?? "weapon",
+        element: input.element,
       },
       this.balanceConfig,
     );
@@ -119,7 +121,7 @@ export class EditorService {
       category?: CardCategory;
       element?: CardDefinition["element"];
       costMp?: number;
-      costGold?: number;
+      price?: number;
       drawWeight?: number;
       tier?: CardDefinition["tier"];
       effectGraph: unknown;
@@ -151,23 +153,22 @@ export class EditorService {
     }
 
     const rawCategory = input.candidateCard.category ?? "weapon";
-    if (rawCategory === "status") {
+    if (rawCategory === "status" || rawCategory === "trade") {
       throw new EditorError(
         400,
         "UNSIMULATABLE_CATEGORY",
-        "Status definitions cannot be simulated directly as playable cards",
+        "Statuses and trades cannot be simulated as playable cards",
       );
     }
 
-    const costMp = input.candidateCard.costMp ?? 0;
-    const costGold = input.candidateCard.costGold ?? 0;
     const balance = evaluateCardBalance(
       {
         effectGraph: irResult.graph,
-        costMp,
-        costGold,
+        costMp: input.candidateCard.costMp,
+        price: input.candidateCard.price,
         drawWeight: input.candidateCard.drawWeight,
         category: rawCategory,
+        element,
       },
       this.balanceConfig,
     );
@@ -179,8 +180,8 @@ export class EditorService {
       category: rawCategory,
       element,
       tier: input.candidateCard.tier ?? balance.tier,
-      costMp,
-      costGold,
+      costMp: balance.costMp,
+      price: balance.price,
       drawWeight: input.candidateCard.drawWeight ?? balance.recommendedDrawWeight,
       effectGraph: irResult.graph,
       vfxPreset,

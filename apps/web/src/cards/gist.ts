@@ -1,4 +1,4 @@
-import type { CardDefinition } from "@s4sa-field/shared";
+import type { CardDefinition, EffectNode } from "@s4sa-field/shared";
 import { CATEGORY_LABELS, getStatusMeta } from "../battle/labels";
 
 export interface CardGist {
@@ -8,80 +8,86 @@ export interface CardGist {
   value?: string;
 }
 
-type Params = Record<string, unknown>;
+const percent = (value: number) => `${Math.round(value * 100)}%`;
 
-const num = (value: unknown): number => (typeof value === "number" ? value : 0);
+const SPECIAL_GUARDS = { reflect: "はね返す", deflect: "弾く", stop: "無効" } as const;
 
-/** カードの効果を「攻撃 10」のような一目で分かる形に縮める。標準カードにも自作カードにも使う。 */
-export function cardGist(
-  card: Pick<CardDefinition, "category" | "effectGraph" | "isAttack" | "isDefense">,
-): CardGist {
-  const nodes = card.effectGraph.nodes.map((node) => ({
-    type: node.type as string,
-    params: node.params as Params,
-  }));
-  const find = (type: string) => nodes.find((node) => node.type === type)?.params;
+type GistCard = Pick<
+  CardDefinition,
+  | "name"
+  | "category"
+  | "effectGraph"
+  | "attack"
+  | "isPlus"
+  | "targetScope"
+  | "guard"
+  | "guardStyle"
+  | "trade"
+>;
 
+/** カードの効果を「攻 8」のような一目で分かる形に縮める。標準カードにも自作カードにも使う。 */
+export function cardGist(card: GistCard): CardGist {
+  /** その種類の部品があれば、設定を取り出す */
+  const find = <T extends EffectNode["type"]>(type: T) =>
+    card.effectGraph.nodes.find((node) => node.type === type)?.params as
+      | Extract<EffectNode, { type: T }>["params"]
+      | undefined;
+
+  if (card.trade) return { label: card.name };
+
+  const chance = find("cond.chance")?.probability;
   if (find("action.instant_defeat")) {
-    const chance = find("cond.chance")?.probability;
-    return { label: "即死", value: chance ? `${Math.round(num(chance) * 100)}%` : undefined };
+    return { label: "即死", value: chance ? percent(chance) : undefined };
+  }
+  if (card.attack > 0) {
+    // 当たり外れで大きさが変わる攻撃は、いちばん大きいときの確率も添えられないので最大だけを出す
+    const label = card.isPlus ? "＋攻" : card.targetScope === "aoe" ? "全員" : "攻";
+    return { label, value: `${card.attack}` };
   }
 
-  const damages = nodes
-    .filter((node) => node.type === "action.deal_damage" && !node.params.selfDamage)
-    .map((node) => num(node.params.amount))
-    .filter((amount) => amount > 0);
-  if (damages.length > 0) {
-    const low = Math.min(...damages);
-    const high = Math.max(...damages);
-    return { label: "攻撃", value: low === high ? `${low}` : `${low}〜${high}` };
+  if (card.guardStyle && card.guardStyle !== "block") {
+    const rate = find("action.negate")?.chance ?? 1;
+    const value = card.guardStyle === "stop" && rate < 1 ? percent(rate) : undefined;
+    return { label: SPECIAL_GUARDS[card.guardStyle], value };
   }
-
-  if (find("action.reflect")) return { label: "反射" };
-  const negate = find("action.negate");
-  if (negate) {
-    const chance = Math.round(num(negate.chance ?? 1) * 100);
-    return { label: "無効", value: chance < 100 ? `${chance}%` : undefined };
-  }
-  const mitigate = find("action.mitigate");
-  if (mitigate) {
-    const amount = num(mitigate.amount);
-    const ratio = Math.round(num(mitigate.ratio) * 100);
-    return { label: "防御", value: amount > 0 ? `${amount}${ratio > 0 ? "+" : ""}` : `${ratio}%` };
+  if (card.guardStyle === "block") {
+    const ratio = find("action.mitigate")?.ratio ?? 0;
+    return { label: "守", value: card.guard > 0 ? `${card.guard}` : percent(ratio) };
   }
 
   const heal = find("action.heal");
-  if (heal) return { label: "回復", value: `${num(heal.amount)}` };
+  if (heal) return { label: "回復", value: `${heal.amount}` };
   const resource = find("action.resource");
   if (resource) {
-    const amount = num(resource.amount);
     return {
-      label: resource.resource === "gold" ? "お金" : "MP",
-      value: `${amount < 0 ? "−" : "+"}${Math.abs(amount)}`,
+      label: resource.resource === "gold" ? "¥" : "MP",
+      value: `${resource.amount < 0 ? "−" : "+"}${Math.abs(resource.amount)}`,
     };
   }
   const draw = find("action.draw");
-  if (draw) return { label: "引く", value: `${num(draw.count)}枚` };
+  if (draw) return { label: "手札", value: `+${draw.count}` };
+  if (find("status.remove")) return { label: "治す" };
   const status = find("status.apply");
-  if (typeof status?.statusId === "string") return { label: getStatusMeta(status.statusId).label };
+  if (status) return { label: getStatusMeta(status.statusId).label };
   return { label: CATEGORY_LABELS[card.category] };
 }
 
-const HAND_GROUPS = ["攻撃", "即死", "防御", "無効", "反射"];
+/** 手札で並べる組。攻める札、重ねる札、守る札、その他の順 */
+function groupOf(card: CardDefinition): number {
+  if (card.category === "weapon") return card.isPlus ? 1 : card.targetScope === "aoe" ? 2 : 0;
+  if (card.category === "armor") return card.guardStyle === "block" ? 3 : 4;
+  return { miracle: 5, item: 6, trade: 7, status: 8 }[card.category];
+}
 
 /**
- * 手札の並び。攻める札、守る札、その他の順で、同じ仲間は数字の小さい順。
+ * 手札の並び。同じ仲間は数字の小さい順。
  * 番が変わっても札の場所が動かないよう、いま使えるかどうかは見ない。
  */
 export function compareInHand(a: CardDefinition, b: CardDefinition): number {
-  const [x, y] = [cardGist(a), cardGist(b)];
-  const group = (label: string) => {
-    const index = HAND_GROUPS.indexOf(label);
-    return index < 0 ? HAND_GROUPS.length : index;
-  };
   return (
-    group(x.label) - group(y.label) ||
-    Number.parseInt(x.value ?? "0", 10) - Number.parseInt(y.value ?? "0", 10) ||
+    groupOf(a) - groupOf(b) ||
+    a.attack - b.attack ||
+    a.guard - b.guard ||
     a.name.localeCompare(b.name, "ja")
   );
 }

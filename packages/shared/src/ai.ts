@@ -10,7 +10,7 @@ export const cardPatchProposalSchema = z.object({
   category: cardCategorySchema.optional(),
   element: elementSchema.optional(),
   costMp: z.number().int().min(0).optional(),
-  costGold: z.number().int().min(0).optional(),
+  price: z.number().int().min(0).optional(),
   effectGraph: effectGraphV1Schema.optional(),
   vfxPreset: vfxPresetV1Schema.nullable().optional(),
   summary: z.string(),

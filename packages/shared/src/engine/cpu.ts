@@ -1,439 +1,373 @@
-import { doesDefenseCounter, getElementMultiplier } from "./elements";
-import { nextInt } from "./prng";
-import { isDefenseCard, isStackableWeapon, MAX_STACK_CARDS } from "./stack";
+import type { Element } from "../types";
+import { CATEGORY_RATE, isAlly, seenId } from "./interpreter";
+import { nextFloat } from "./prng";
+import { getValidTargets } from "./reducer";
+import {
+  canCombineWeapons,
+  canGuardWith,
+  chooseBlocks,
+  combineElements,
+  guardElementFor,
+} from "./rules";
+import { currentStatusId, diseaseOf, hasStatus, isBlessing, isDisease } from "./statuses";
 import type {
   CardDefinition,
   CpuProfile,
   EffectRegistry,
   MatchState,
-  PendingAttack,
   PlayerCommand,
   PlayerState,
 } from "./types";
 
-/**
- * Returns valid target player IDs for a given actor and card.
- * Mirrors reducer.getValidTargets so cpu.ts stays decoupled from reducer.ts.
+/*
+ * コンピューターの考え方。
+ * 人と同じことしか知らない: 自分の手札（夢の中では見えているカード）と、全員の HP・MP・¥・枚数・状態だけを見る。
  */
-function getCpuValidTargets(state: MatchState, actorId: string, cardDef: CardDefinition): string[] {
-  const actor = state.players.find((p) => p.id === actorId);
-  if (!actor?.alive) {
-    return [];
-  }
-  if (cardDef.targetScope === "self" || cardDef.targetScope === "none") {
-    return [actorId];
-  }
-  const enemies = state.players.filter((p) => {
-    if (!p.alive || p.id === actorId) {
-      return false;
-    }
-    if (actor.teamId && p.teamId && actor.teamId === p.teamId) {
-      return false;
-    }
-    return true;
-  });
-  if (cardDef.targetScope === "aoe") {
-    return enemies.map((p) => p.id);
-  }
-  // Single-target excludes stealth_untargetable
-  return enemies
-    .filter(
-      (p) => !p.statuses.some((s) => s.statusId === "stealth_untargetable" && s.remainingTurns > 0),
-    )
-    .map((p) => p.id);
+
+interface Temper {
+  /** 攻撃をどれだけ好むか */
+  attack: number;
+  /** 病や災いをどれだけ好むか */
+  curse: number;
+  /** 気まぐれの大きさ。大きいほど、いちばん良い手を外す */
+  whim: number;
+  /** 武器に＋攻を重ねることを思いつく割合 */
+  stacking: number;
+  /** 一度に使う防具の枚数 */
+  guards: number;
+  /** 致命傷でない攻撃を、うっかり防がずに受ける割合 */
+  careless: number;
+  /** 売り買いや両替の使いどころが分かっているか */
+  trades: boolean;
 }
 
-function canAfford(player: PlayerState, cardDef: CardDefinition): boolean {
-  return player.mp >= cardDef.costMp && player.gold >= cardDef.costGold;
+const TEMPERS: Record<CpuProfile, Temper> = {
+  balanced: {
+    attack: 1,
+    curse: 0.4,
+    whim: 14,
+    stacking: 0.1,
+    guards: 1,
+    careless: 0.35,
+    trades: false,
+  },
+  aggressive: {
+    attack: 1.4,
+    curse: 0.5,
+    whim: 8,
+    stacking: 0.6,
+    guards: 1,
+    careless: 0.25,
+    trades: false,
+  },
+  tactical: {
+    attack: 1,
+    curse: 1.6,
+    whim: 4,
+    stacking: 0.7,
+    guards: 2,
+    careless: 0.1,
+    trades: true,
+  },
+};
+
+interface Held {
+  index: number;
+  card: CardDefinition;
+  kept: boolean;
 }
 
-function isPlayableActionCard(
-  state: MatchState,
-  player: PlayerState,
-  cardDef: CardDefinition,
-): boolean {
-  if (cardDef.category === "armor") {
-    return false;
-  }
-  if (!canAfford(player, cardDef)) {
-    return false;
-  }
-  if (cardDef.targetScope === "single" || cardDef.targetScope === "aoe") {
-    return getCpuValidTargets(state, player.id, cardDef).length > 0;
-  }
-  return true;
+interface Option {
+  value: number;
+  command: PlayerCommand;
 }
 
-function estimateCardDamage(cardDef: CardDefinition): number {
-  let total = 0;
-  for (const node of cardDef.effectGraph.nodes) {
-    if (node.type === "action.deal_damage") {
-      const params = node.params as { amount?: number; kind?: string };
-      const amt = typeof params.amount === "number" ? params.amount : 0;
-      total += params.kind === "pierce" ? amt * 1.3 : amt;
-    } else if (node.type === "action.instant_defeat") {
-      total += 18;
-    }
-  }
-  return total;
+/** 相手の手札 1 枚あたり、この属性を防げる守が平均でどれだけ見込めるか */
+function expectedGuardPerCard(element: Element): number {
+  const needed = guardElementFor(element);
+  if (needed === null) return 0;
+  const total = Object.values(CATEGORY_RATE).reduce((sum, rate) => sum + rate, 0);
+  const armorRate = CATEGORY_RATE.armor / total;
+  return armorRate * (needed === "any" ? 4.5 : 1.2);
 }
 
-function estimateCardHeal(cardDef: CardDefinition): number {
-  let total = 0;
-  for (const node of cardDef.effectGraph.nodes) {
-    if (node.type === "action.heal") {
-      const params = node.params as { amount?: number };
-      total += typeof params.amount === "number" ? params.amount : 0;
-    }
-  }
-  return total;
+/** この攻撃で、どれだけの HP を奪えそうか */
+function expectedDamage(target: PlayerState, element: Element, damage: number): number {
+  const cards = hasStatus(target, "flash") ? 1 : target.hand.length;
+  const guard = expectedGuardPerCard(element) * cards;
+  if (element === "dark") return target.hp * Math.max(0.05, 0.5 - (guard - damage) * 0.05);
+  const through = Math.max(damage * 0.25, damage - guard * 0.6);
+  return Math.min(hasStatus(target, "taunt") ? through / 2 : through, target.hp);
 }
 
-function estimateDefenseValue(cardDef: CardDefinition, attackElement: string): number {
-  let score = 0;
-  for (const node of cardDef.effectGraph.nodes) {
-    if (node.type === "action.negate") {
-      score += 40;
-    } else if (node.type === "action.reflect") {
-      score += 55;
-    } else if (node.type === "action.mitigate") {
-      const params = node.params as { amount?: number; ratio?: number };
-      score += (typeof params.amount === "number" ? params.amount : 0) * 2;
-      score += (typeof params.ratio === "number" ? params.ratio : 0) * 30;
-    }
-  }
-  if (doesDefenseCounter(attackElement as CardDefinition["element"], cardDef.element)) {
-    score += 12;
-  }
-  return score;
+function sumOf(card: CardDefinition, type: "action.heal" | "action.draw"): number {
+  return card.effectGraph.nodes.reduce((sum, node) => {
+    if (node.type !== type) return sum;
+    return sum + (node.type === "action.heal" ? node.params.amount : node.params.count);
+  }, 0);
 }
 
-function pickBestTarget(
-  state: MatchState,
+function curseValue(statusId: string, target: PlayerState): number {
+  const id = currentStatusId(statusId);
+  if (isDisease(id)) return id === "hell" ? 13 : diseaseOf(target) ? 5 : 4;
+  if (hasStatus(target, id)) return 0;
+  return id === "gloom" ? 2 : 4;
+}
+
+function blessingValue(statusId: string, actor: PlayerState, enemies: number): number {
+  const id = currentStatusId(statusId);
+  if (hasStatus(actor, id)) return 0;
+  return id === "stealth" ? 6 : id === "split" ? 5 : enemies > 1 ? 3 : 5;
+}
+
+/** 攻撃ではないカードを、いま自分や相手に使う値打ち */
+function supportValue(
+  card: CardDefinition,
   actor: PlayerState,
-  cardDef: CardDefinition,
-  targets: string[],
-  profile: CpuProfile,
-): string | undefined {
-  if (targets.length === 0) {
-    return undefined;
-  }
-  if (targets.length === 1) {
-    return targets[0];
-  }
-  if (profile === "aggressive") {
-    // Focus lowest HP enemy to secure eliminations.
-    let bestId = targets[0];
-    let lowestHp = Number.POSITIVE_INFINITY;
-    for (const id of targets) {
-      const p = state.players.find((pl) => pl.id === id);
-      if (p && p.hp < lowestHp) {
-        lowestHp = p.hp;
-        bestId = id;
-      }
-    }
-    return bestId;
-  }
-  if (profile === "tactical") {
-    // Prefer elemental advantage, then highest threat (HP + MP).
-    let bestId = targets[0];
-    let bestScore = Number.NEGATIVE_INFINITY;
-    for (const id of targets) {
-      const p = state.players.find((pl) => pl.id === id);
-      if (!p) {
-        continue;
-      }
-      const elemMult = getElementMultiplier(cardDef.element, p.element);
-      const score = elemMult * 15 + p.hp * 0.4 + p.mp * 0.5 - (actor.id === p.id ? 100 : 0);
-      if (score > bestScore) {
-        bestScore = score;
-        bestId = id;
-      }
-    }
-    return bestId;
-  }
-  // Balanced: deterministic pseudo-random pick weighted by current state.
-  const idx = nextInt(state, targets.length).value;
-  return targets[idx];
-}
-
-function scoreActionCard(
-  state: MatchState,
-  actor: PlayerState,
-  cardDef: CardDefinition,
-  profile: CpuProfile,
+  target: PlayerState | undefined,
+  enemies: number,
+  temper: Temper,
 ): number {
-  const dmg = estimateCardDamage(cardDef);
-  const heal = estimateCardHeal(cardDef);
-  const hpRatio = actor.maxHp > 0 ? actor.hp / actor.maxHp : 1;
-  const hasHellDisease = actor.statuses.some(
-    (s) => s.statusId === "hell_disease" && s.remainingTurns > 0,
-  );
-  const hasStatusEffect = cardDef.effectGraph.nodes.some((n) => n.type === "status.apply");
-  const isUtilityResource = cardDef.effectGraph.nodes.some(
-    (n) => n.type === "action.resource" || n.type === "action.draw",
-  );
-  const costPenalty = cardDef.costMp * 0.6 + cardDef.costGold * 0.3;
+  let value = 0;
+  const heal = sumOf(card, "action.heal");
+  if (heal > 0) value += heal * (actor.hp <= 12 ? 1.6 : actor.hp <= 25 ? 0.8 : 0.15);
+  value += sumOf(card, "action.draw") * (actor.hand.length < 9 ? 2.5 : 0.8);
+  for (const node of card.effectGraph.nodes) {
+    if (node.type === "action.resource") value += node.params.resource === "mp" ? 3.5 : 2;
+    if (node.type === "status.remove") {
+      const troubles = actor.statuses.filter(({ statusId }) => !isBlessing(statusId));
+      if (troubles.length > 0) value += diseaseOf(actor) === "hell" ? 14 : 5 + troubles.length;
+    }
+    if (node.type === "status.apply") {
+      const { statusId } = node.params;
+      value += isBlessing(currentStatusId(statusId))
+        ? blessingValue(statusId, actor, enemies)
+        : target
+          ? curseValue(statusId, target) * temper.curse
+          : 0;
+    }
+  }
+  return value;
+}
 
-  let score = 0;
+/** ＋攻を重ねた武器の組を、いくつか考える */
+function weaponSets(weapons: readonly Held[], stacks: boolean): Held[][] {
+  const pluses = weapons.filter(({ card }) => card.isPlus);
+  const leads = weapons.filter(({ card }) => !card.isPlus);
+  if (leads.length === 0) return pluses.length > 0 ? [pluses] : [];
+  return leads.flatMap((lead) => {
+    const { element } = lead.card;
+    // 光と闇は、混ぜると強みが消えるので 1 枚で使う
+    const same = pluses.filter(
+      ({ card }) => combineElements([lead.card, card]) === element && element !== "light",
+    );
+    const sets = [[lead]];
+    if (stacks && same.length > 0) sets.push([lead, ...same]);
+    if (stacks && pluses.length > same.length && element !== "light" && element !== "dark") {
+      sets.push([lead, ...pluses]);
+    }
+    return sets.filter((set) => canCombineWeapons(set.map(({ card }) => card)));
+  });
+}
 
-  if (dmg > 0) {
-    const aoeBonus =
-      cardDef.targetScope === "aoe" && state.players.filter((p) => p.alive).length >= 3 ? 1.5 : 1;
-    const weight = profile === "aggressive" ? 2.4 : profile === "tactical" ? 1.8 : 1.7;
-    score += dmg * weight * aoeBonus;
+function decideAction(
+  state: MatchState,
+  actor: PlayerState,
+  held: readonly Held[],
+  temper: Temper,
+  roll: () => number,
+): PlayerCommand {
+  const playerId = actor.id;
+  const playerOf = (id: string | undefined) => state.players.find((p) => p.id === id);
+  const enemies = state.players.filter((p) => p.alive && !isAlly(actor, p));
+  const options: Option[] = [];
+  const consider = (value: number, command: PlayerCommand) => {
+    if (value > 0) options.push({ value: value + roll() * temper.whim, command });
+  };
+
+  const attackValue = (target: PlayerState, element: Element, damage: number, hitRate: number) => {
+    const expected = expectedDamage(target, element, damage) * hitRate;
+    const finishing = damage >= target.hp ? 6 : 0;
+    // 弱っている人を先に狙う
+    return expected * temper.attack + finishing + (1 - target.hp / 99) * 1.5;
+  };
+
+  const plays: Held[][] = weaponSets(
+    held.filter(({ card }) => card.category === "weapon" && card.tier !== "exception"),
+    roll() < temper.stacking,
+  );
+  for (const one of held) {
+    const { card } = one;
+    if (card.category === "armor" || card.category === "trade") continue;
+    if (card.category === "weapon" && card.tier !== "exception") continue;
+    if (card.costMp <= actor.mp) plays.push([one]);
   }
 
-  if (heal > 0) {
-    if (hasHellDisease) {
-      // Never heal yourself while afflicted with hell_disease!
-      score -= 100;
-    } else if (hpRatio < 0.45) {
-      score += heal * (profile === "tactical" ? 3.2 : profile === "balanced" ? 2.5 : 1.2);
-    } else if (hpRatio < 0.75) {
-      score += heal * (profile === "tactical" ? 1.6 : profile === "balanced" ? 1.1 : 0.4);
+  for (const set of plays) {
+    const [lead] = set;
+    if (!lead) continue;
+    const { card } = lead;
+    const targetIds = getValidTargets(state, playerId, card);
+    const command = (targetPlayerId?: string): PlayerCommand => ({
+      type: "play_card",
+      playerId,
+      cardIndex: lead.index,
+      extraCardIndexes: set.slice(1).map(({ index }) => index),
+      targetPlayerId,
+    });
+    const damage = set.reduce((sum, one) => sum + one.card.attack, 0);
+    const element = combineElements(set.map((one) => one.card));
+    const valueFor = (target: PlayerState | undefined) =>
+      (card.isAttack && target ? attackValue(target, element, damage, card.hitRate) : 0) +
+      supportValue(card, actor, target, enemies.length, temper) -
+      card.costMp * 0.4;
+
+    if (card.targetScope === "single") {
+      for (const id of targetIds) consider(valueFor(playerOf(id)), command(id));
+    } else if (card.targetScope === "aoe") {
+      const total = targetIds.reduce((sum, id) => sum + valueFor(playerOf(id)), 0);
+      if (targetIds.length > 0) consider(total, command());
     } else {
-      score -= 10;
+      consider(valueFor(undefined), command());
     }
   }
 
-  if (hasStatusEffect) {
-    score += profile === "tactical" ? 14 : profile === "balanced" ? 8 : 5;
+  if (temper.trades) considerTrades(state, actor, held, consider);
+
+  const hasWeapon = held.some(({ card }) => card.category === "weapon");
+  const armors = held.filter(({ card }) => card.category === "armor");
+  if (!hasWeapon && armors.length > 4) {
+    consider(2, {
+      type: "discard",
+      playerId,
+      cardIndexes: armors
+        .sort((a, b) => a.card.guard - b.card.guard)
+        .slice(0, armors.length - 3)
+        .map(({ index }) => index),
+    });
   }
 
-  if (isUtilityResource) {
-    const needResource = actor.mp < 4 || actor.hand.length <= 2;
-    score += needResource ? 12 : 4;
-  }
-
-  if (cardDef.tier === "exception") {
-    // Only use exception cards when affordable and high impact makes sense.
-    score += profile === "aggressive" ? 8 : 2;
-  }
-
-  return score - costPenalty;
+  options.sort((a, b) => b.value - a.value);
+  return options[0]?.command ?? { type: "pray", playerId };
 }
 
-/** 手札から重ねる候補を選ぶ。払いきれるものだけを、値打ちの高い順に加える。 */
-function pickExtras(
+function considerTrades(
+  state: MatchState,
   actor: PlayerState,
-  leadIndex: number,
-  registry: EffectRegistry,
-  canStack: (card: CardDefinition) => boolean,
-  worthOf: (card: CardDefinition) => number,
-  wantsMore: (cards: readonly CardDefinition[]) => boolean,
-): number[] {
-  const lead = registry.cards[actor.hand[leadIndex] ?? ""];
-  if (!lead || !canStack(lead)) return [];
-  const candidates = actor.hand
-    .flatMap((cardId, index) => {
-      const card = registry.cards[cardId];
-      return card && index !== leadIndex && canStack(card) ? [{ card, index }] : [];
-    })
-    .sort((a, b) => worthOf(b.card) - worthOf(a.card) || a.index - b.index);
+  held: readonly Held[],
+  consider: (value: number, command: PlayerCommand) => void,
+): void {
+  const playerId = actor.id;
+  const tool = (kind: CardDefinition["trade"]) => held.find(({ card }) => card.trade === kind);
 
-  const cards = [lead];
-  const extras: number[] = [];
-  let mp = actor.mp - lead.costMp;
-  let gold = actor.gold - lead.costGold;
-  for (const { card, index } of candidates) {
-    if (cards.length >= MAX_STACK_CARDS || !wantsMore(cards)) break;
-    if (card.costMp > mp || card.costGold > gold) continue;
-    mp -= card.costMp;
-    gold -= card.costGold;
-    cards.push(card);
-    extras.push(index);
+  const sell = tool("sell");
+  const [goods] = held
+    .filter((one) => one !== sell && !one.kept)
+    .sort((a, b) => b.card.price - a.card.price);
+  if (sell && goods) {
+    for (const id of getValidTargets(state, playerId, sell.card)) {
+      const buyer = state.players.find((p) => p.id === id);
+      if (!buyer) continue;
+      const { price } = goods.card;
+      const fromHp = Math.max(0, price - buyer.gold - buyer.mp);
+      const value = fromHp >= buyer.hp ? 60 : fromHp * 1.2 + price * 0.2;
+      consider(value, {
+        type: "play_card",
+        playerId,
+        cardIndex: sell.index,
+        extraCardIndexes: [goods.index],
+        targetPlayerId: id,
+      });
+    }
   }
-  return extras;
+
+  const buy = tool("buy");
+  if (buy && actor.gold >= 12) {
+    const [seller] = getValidTargets(state, playerId, buy.card)
+      .flatMap((id) => state.players.find((p) => p.id === id) ?? [])
+      .sort((a, b) => b.hand.length - a.hand.length);
+    if (seller) {
+      consider(3, {
+        type: "play_card",
+        playerId,
+        cardIndex: buy.index,
+        targetPlayerId: seller.id,
+      });
+    }
+  }
+
+  const exchange = tool("exchange");
+  const spare = actor.mp + actor.gold;
+  if (exchange && actor.hp <= 22 && spare >= 8) {
+    const hp = Math.min(state.config.maxHpCap, actor.hp + spare);
+    consider((hp - actor.hp) * (actor.hp <= 12 ? 1 : 0.5), {
+      type: "play_card",
+      playerId,
+      cardIndex: exchange.index,
+      split: { hp, mp: 0, gold: actor.hp + spare - hp },
+    });
+  }
 }
 
-/** 武器を重ねるか。倒しきれるなら重ね、そうでなければ性格に応じて手札を残す。 */
-function pickExtraWeapons(
+function decideDefense(
+  state: MatchState,
   actor: PlayerState,
-  leadIndex: number,
-  targetHp: number,
-  profile: CpuProfile,
-  registry: EffectRegistry,
-): number[] {
-  const damageOf = (cards: readonly CardDefinition[]) =>
-    cards.reduce((sum, card) => sum + estimateCardDamage(card), 0);
-  const pick = (wantsMore: (cards: readonly CardDefinition[]) => boolean) =>
-    pickExtras(
-      actor,
-      leadIndex,
-      registry,
-      isStackableWeapon,
-      (c) => estimateCardDamage(c),
-      wantsMore,
-    );
-  const toFinish = pick((cards) => damageOf(cards) < targetHp);
-  const finishing = [leadIndex, ...toFinish].flatMap(
-    (i) => registry.cards[actor.hand[i] ?? ""] ?? [],
+  held: readonly Held[],
+  temper: Temper,
+  roll: () => number,
+): PlayerCommand {
+  const attack = state.pendingAttack;
+  const answer = (picked: readonly Held[]): PlayerCommand => ({
+    type: "defend",
+    playerId: actor.id,
+    cardIndexes: picked.map(({ index }) => index),
+  });
+  if (!attack) return answer([]);
+
+  const usable = held.filter(({ card }) => card.costMp <= actor.mp && canGuardWith(card, attack));
+  const guards = usable.filter(({ card }) => card.guardStyle === "block");
+  const special = usable.find(({ card }) => card.guardStyle !== "block");
+  const blocks = chooseBlocks(
+    guards,
+    attack.baseDamage,
+    hasStatus(actor, "flash") ? 1 : temper.guards,
   );
-  if (damageOf(finishing) >= targetHp) return toFinish;
-
-  const weapons = actor.hand.filter((id) => {
-    const card = registry.cards[id];
-    return card && isStackableWeapon(card);
-  }).length;
-  const spare = profile === "aggressive" ? 1 : profile === "balanced" ? 2 : 3;
-  return pick((cards) => weapons - cards.length >= spare);
-}
-
-/** 防具を重ねるか。1 枚目で足りないぶんが大きいときだけ加える。 */
-function pickExtraGuards(
-  actor: PlayerState,
-  leadIndex: number,
-  attack: PendingAttack,
-  profile: CpuProfile,
-  registry: EffectRegistry,
-): number[] {
-  if (attack.isPercent) return [];
-  const tolerable = profile === "aggressive" ? 14 : profile === "balanced" ? 10 : 8;
-  return pickExtras(
-    actor,
-    leadIndex,
-    registry,
-    isDefenseCard,
-    (card) => estimateDefenseValue(card, attack.element),
-    (cards) => {
-      let flat = 0;
-      let left = 1;
-      for (const node of cards.flatMap((card) => card.effectGraph.nodes)) {
-        if (node.type === "action.negate" || node.type === "action.reflect") return false;
-        if (node.type !== "action.mitigate") continue;
-        const params = node.params as { amount?: number; ratio?: number };
-        flat += params.amount ?? 0;
-        left *= 1 - (params.ratio ?? 0);
-      }
-      const rest = Math.max(0, attack.baseDamage - flat) * left;
-      return rest >= actor.hp || rest > tolerable;
-    },
+  const rest = Math.max(
+    0,
+    attack.baseDamage - blocks.reduce((sum, { card }) => sum + card.guard, 0),
   );
+  const isDark = attack.element === "dark";
+  const isDeadly = attack.instantDefeat || rest >= actor.hp || (isDark && rest > 0);
+  const wouldDie = attack.instantDefeat || isDark || attack.baseDamage >= actor.hp;
+  if (!wouldDie && roll() < temper.careless) return answer([]);
+  if (special && (isDeadly || rest >= 8)) return answer([special]);
+  // 闇は、防ぎきれなければ少しでも通った時点で終わり
+  if (isDeadly && isDark) return answer([]);
+  return answer(blocks);
 }
 
-/**
- * Pure CPU decision maker supporting "balanced", "aggressive", and "tactical" profiles
- * across both `action_select` and `defense_prompt` phases.
- */
+/** いまの局面で、コンピューターが選ぶ手。同じ局面なら、いつも同じ手になる。 */
 export function decideCpuCommand(
   state: MatchState,
   cpuPlayerId: string,
   registry: EffectRegistry,
 ): PlayerCommand {
   const actor = state.players.find((p) => p.id === cpuPlayerId);
-  if (!actor?.alive) {
-    return { type: "pray", playerId: cpuPlayerId };
-  }
-  const profile: CpuProfile = actor.cpuProfile ?? "balanced";
+  if (!actor?.alive) return { type: "pray", playerId: cpuPlayerId };
 
-  if (state.phase === "defense_prompt" && state.pendingAttack) {
-    const pending = state.pendingAttack;
-    if (pending.bypassDefense) {
-      return { type: "defend", playerId: cpuPlayerId };
-    }
-    const isLethal = pending.instantDefeat || pending.baseDamage >= actor.hp;
-    let bestIndex: number | undefined;
-    let bestScore = isLethal ? 0 : 12;
-
-    for (let i = 0; i < actor.hand.length; i++) {
-      const cardId = actor.hand[i];
-      if (!cardId) {
-        continue;
-      }
-      const cardDef = registry.cards[cardId];
-      if (!cardDef || (!cardDef.isDefense && cardDef.category !== "armor")) {
-        continue;
-      }
-      if (!canAfford(actor, cardDef)) {
-        continue;
-      }
-      const defScore = estimateDefenseValue(cardDef, pending.element);
-      const efficiency =
-        profile === "tactical"
-          ? defScore - (cardDef.costMp * 1.2 + cardDef.costGold * 0.5)
-          : profile === "aggressive"
-            ? defScore - (isLethal ? 0 : 18)
-            : defScore - cardDef.costMp * 0.7;
-
-      // Aggressive CPUs conserve armor against weak hits unless lethal or reflect.
-      const hasReflect = cardDef.effectGraph.nodes.some((n) => n.type === "action.reflect");
-      if (profile === "aggressive" && !isLethal && !hasReflect && pending.baseDamage < 8) {
-        continue;
-      }
-      if (efficiency > bestScore) {
-        bestScore = efficiency;
-        bestIndex = i;
-      }
-    }
-
-    return bestIndex !== undefined
-      ? {
-          type: "defend",
-          playerId: cpuPlayerId,
-          cardIndex: bestIndex,
-          extraCardIndexes: pickExtraGuards(actor, bestIndex, pending, profile, registry),
-        }
-      : { type: "defend", playerId: cpuPlayerId };
-  }
-
-  // action_select phase
-  let bestIndex: number | undefined;
-  let bestScore = -1;
-  let bestCard: CardDefinition | undefined;
-
-  for (let i = 0; i < actor.hand.length; i++) {
-    const cardId = actor.hand[i];
-    if (!cardId) {
-      continue;
-    }
-    const cardDef = registry.cards[cardId];
-    if (!cardDef || !isPlayableActionCard(state, actor, cardDef)) {
-      continue;
-    }
-    const score = scoreActionCard(state, actor, cardDef, profile);
-    if (score > bestScore) {
-      bestScore = score;
-      bestIndex = i;
-      bestCard = cardDef;
-    }
-  }
-
-  if (bestIndex !== undefined && bestCard) {
-    const targets = getCpuValidTargets(state, cpuPlayerId, bestCard);
-    const targetPlayerId =
-      bestCard.targetScope === "single"
-        ? pickBestTarget(state, actor, bestCard, targets, profile)
-        : undefined;
-    const target = state.players.find((p) => p.id === targetPlayerId);
-    return {
-      type: "play_card",
-      playerId: cpuPlayerId,
-      cardIndex: bestIndex,
-      extraCardIndexes: target
-        ? pickExtraWeapons(actor, bestIndex, target.hp, profile, registry)
-        : [],
-      targetPlayerId,
-    };
-  }
-
-  // No playable card: exchange gold -> mp if low on MP and holding gold, otherwise pray.
-  if (actor.mp < 4 && actor.gold >= 4) {
-    return {
-      type: "exchange",
-      playerId: cpuPlayerId,
-      direction: "gold_to_mp",
-      amount: Math.min(6, actor.gold),
-    };
-  }
-  if (actor.gold < 4 && actor.mp >= 8) {
-    return {
-      type: "exchange",
-      playerId: cpuPlayerId,
-      direction: "mp_to_gold",
-      amount: 4,
-    };
-  }
-
-  return { type: "pray", playerId: cpuPlayerId };
+  // 対戦の乱数を進めずに、気まぐれだけを別に作る
+  const dice = { prngState: (state.prngState ^ 0x5bd1e995) >>> 0 };
+  const roll = () => {
+    const sample = nextFloat(dice);
+    dice.prngState = sample.prngState;
+    return sample.value;
+  };
+  const held = actor.hand.flatMap((one, index): Held[] => {
+    const card = registry.cards[seenId(one)];
+    return card ? [{ index, card, kept: one.kept === true }] : [];
+  });
+  const temper = TEMPERS[actor.cpuProfile ?? "balanced"];
+  return state.phase === "defense_prompt"
+    ? decideDefense(state, actor, held, temper, roll)
+    : decideAction(state, actor, held, temper, roll);
 }

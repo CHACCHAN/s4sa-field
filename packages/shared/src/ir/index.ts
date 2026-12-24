@@ -72,6 +72,7 @@ export const NODE_TYPES = [
   "action.reflect",
   "action.negate",
   "action.instant_defeat",
+  "action.trade",
   "status.apply",
   "status.remove",
   "status.decrement",
@@ -202,6 +203,10 @@ export const effectNodeSchema = z.discriminatedUnion("type", [
       kind: damageKindSchema.default("flat"),
       selfDamage: z.boolean().optional(),
       ignoreDefense: z.boolean().optional(),
+      /** ほかの武器に重ねられる「＋攻」にする */
+      plus: z.boolean().optional(),
+      /** 当たる確率。相手 1 人ごとに決める */
+      hitRate: z.number().min(0.05).max(1).optional(),
     }),
   }),
   z.object({
@@ -241,14 +246,14 @@ export const effectNodeSchema = z.discriminatedUnion("type", [
     params: z.object({
       amount: z.number().min(0).optional(),
       ratio: z.number().min(0).max(1).optional(),
-      elements: z.array(elementSchema).optional(),
     }),
   }),
   z.object({
     ...baseNodeFields,
     type: z.literal("action.reflect"),
     params: z.object({
-      ratio: z.number().min(0).max(2).default(1),
+      /** はね返す先。random は、ほかのだれかへ弾く */
+      to: z.enum(["attacker", "random"]).default("attacker"),
       elements: z.array(elementSchema).optional(),
     }),
   }),
@@ -269,11 +274,18 @@ export const effectNodeSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     ...baseNodeFields,
+    type: z.literal("action.trade"),
+    params: z.object({
+      kind: z.enum(["sell", "buy", "exchange"]),
+    }),
+  }),
+  z.object({
+    ...baseNodeFields,
     type: z.literal("status.apply"),
     params: z.object({
       statusId: z.string().min(1),
-      turns: z.number().int().min(1),
-      stacks: z.number().int().min(1).optional(),
+      /** 加護が続く長さ。災いは治すまで続くので使わない */
+      turns: z.number().int().min(1).optional(),
     }),
   }),
   z.object({
@@ -472,6 +484,7 @@ export interface NodeCatalogEntry {
   exceptionOnly?: boolean;
 }
 
+/** 工房で選べる部品。売り買いと、以前の版だけの部品は載せない。 */
 export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "trigger.on_event",
@@ -531,8 +544,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "cond.has_status",
     category: "condition",
-    label: "状態異常判定",
-    description: "対象がその状態異常かどうかで進む先を変える",
+    label: "病・災いの判定",
+    description: "対象がその病や災いにかかっているかで進む先を変える",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -627,30 +640,6 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
     defaultParams: { mode: "selected" },
   },
   {
-    type: "target.redirect",
-    category: "target",
-    label: "狙いをそらす",
-    description: "攻撃の対象を別の人に差し替える",
-    inputs: [
-      { name: "flow", type: "flow" },
-      { name: "target", type: "target" },
-    ],
-    outputs: [{ name: "flow", type: "flow" }],
-    defaultParams: { newTarget: "$status.ownerId", reason: "taunt_redirect" },
-  },
-  {
-    type: "target.exclude",
-    category: "target",
-    label: "狙われなくする",
-    description: "単体攻撃の候補から外す",
-    inputs: [
-      { name: "flow", type: "flow" },
-      { name: "target", type: "target" },
-    ],
-    outputs: [{ name: "flow", type: "flow" }],
-    defaultParams: { target: "$status.ownerId", reason: "stealth_untargetable" },
-  },
-  {
     type: "action.deal_damage",
     category: "action",
     label: "ダメージ",
@@ -667,7 +656,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
     type: "action.heal",
     category: "action",
     label: "HP回復",
-    description: "対象のHPを回復する（地獄病のときはダメージになる）",
+    description: "対象のHPを回復する",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -679,8 +668,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.resource",
     category: "action",
-    label: "MP・¥・最大HP",
-    description: "対象のMP・¥・最大HPを増減する",
+    label: "MP・¥",
+    description: "対象のMPや¥を増減する",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -691,8 +680,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.draw",
     category: "action",
-    label: "カードを引く",
-    description: "山札からカードを引く",
+    label: "カードを授かる",
+    description: "新しいカードを手札に加える",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -703,8 +692,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.discard",
     category: "action",
-    label: "手札を捨てる",
-    description: "手札から指定枚数を捨て札にする",
+    label: "手札を失わせる",
+    description: "対象の手札を、でたらめに選んで捨てさせる",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
@@ -715,8 +704,8 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.mitigate",
     category: "action",
-    label: "ダメージ軽減",
-    description: "防御時に固定値または割合でダメージを軽減する",
+    label: "守",
+    description: "受けるダメージを減らす。防げる攻撃はカードの属性で決まる",
     inputs: [{ name: "flow", type: "flow" }],
     outputs: [{ name: "flow", type: "flow" }],
     defaultParams: { amount: 4 },
@@ -724,17 +713,17 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "action.reflect",
     category: "action",
-    label: "ダメージ反射",
-    description: "防御時に受けた攻撃を攻撃者へ跳ね返す",
+    label: "はね返す・弾く",
+    description: "攻撃を、攻撃した人かほかのだれかへ向ける",
     inputs: [{ name: "flow", type: "flow" }],
     outputs: [{ name: "flow", type: "flow" }],
-    defaultParams: { ratio: 1 },
+    defaultParams: { to: "attacker" },
   },
   {
     type: "action.negate",
     category: "action",
-    label: "攻撃を弾く",
-    description: "防御時に攻撃ダメージを無効化する",
+    label: "打ち消す",
+    description: "攻撃をまるごと打ち消す",
     inputs: [{ name: "flow", type: "flow" }],
     outputs: [{ name: "flow", type: "flow" }],
     defaultParams: { chance: 1 },
@@ -755,35 +744,26 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
     type: "status.apply",
     category: "status",
-    label: "状態異常にする",
-    description: "対象を選んだ状態異常にする",
+    label: "病・災い・加護",
+    description: "対象に病や災い、加護をつける",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
     ],
     outputs: [{ name: "flow", type: "flow" }],
-    defaultParams: { statusId: "poison", turns: 2 },
+    defaultParams: { statusId: "cold" },
   },
   {
     type: "status.remove",
     category: "status",
-    label: "状態異常を治す",
-    description: "対象の状態異常を解除する",
+    label: "治す",
+    description: "対象の病や災いを治す",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },
     ],
     outputs: [{ name: "flow", type: "flow" }],
-    defaultParams: { statusId: "poison", mode: "single" },
-  },
-  {
-    type: "status.decrement",
-    category: "status",
-    label: "残りターンを減らす",
-    description: "状態異常の残りターンを減らす",
-    inputs: [{ name: "flow", type: "flow" }],
-    outputs: [{ name: "flow", type: "flow" }],
-    defaultParams: { statusId: "poison", amount: 1 },
+    defaultParams: { statusId: "cold", mode: "all_negative" },
   },
   {
     type: "vfx.emit",

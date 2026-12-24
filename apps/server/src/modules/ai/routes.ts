@@ -20,7 +20,7 @@ const aiChatRequestSchema = z.object({
       category: cardCategorySchema.optional(),
       element: elementSchema.optional(),
       costMp: z.number().int().min(0).optional(),
-      costGold: z.number().int().min(0).optional(),
+      price: z.number().int().min(1).optional(),
       drawWeight: z.number().int().min(1).max(100).optional(),
       effectGraph: z.unknown().optional(),
       vfxPreset: z.unknown().optional(),

@@ -1,6 +1,6 @@
 # 画像プロンプト集
 
-標準カード36枚、対戦相手3人、場面6枚の計45枚分です。各ブロックはそのまま貼り付けて使えます。
+標準カード64枚のうち36枚と、対戦相手3人、場面6枚の計45枚分です。残りの28枚は[末尾の一覧](#まだ絵の無いカード)にあり、カードの画風が決まってから書き足します。各ブロックはそのまま貼り付けて使えます。
 
 まだ無い画像は線画で表示されるため、**1枚ずつ足しても画面は崩れません**。
 
@@ -21,7 +21,7 @@ bun run art:import
 
 - **最初に3枚だけ試す。** `iron-sword`、`flare-storm`、`balanced` で武器・景色・人物の調子を確かめてから残りを作ると、やり直しが減ります。
 - **気に入った1枚を画風の見本にする。** 参照画像の機能があれば、以降すべてに同じ1枚を添えてください。プロンプトより効きます。
-- **主題は中央に。** カードは下端中央に属性の印が重なり、対戦相手と場面は上がアーチ形に切れます。四隅と下端に大事なものを置かないでください。
+- **主題は中央に。** カードは左上に属性の印が重なり、対戦相手と場面は上がアーチ形に切れます。四隅に大事なものを置かないでください。
 - **文字が入ったら作り直す。** カード名はアプリ側で表示します。
 - 比率を指定できないツールでは、近い縦長で作れば中央を基準に切り抜かれます。
 
@@ -336,3 +336,38 @@ A broken sword planted in snow beneath a thin waning moon, a single snuffed cand
 ```text
 A dark round divination table seen directly from above, a large celestial chart with zodiac rings and orbits engraved on its surface, almost empty centre, faint candlelight at the corners. Antique alchemical manuscript illustration, fine engraving linework in pale vellum colour on near-black (#1b1a18) ground, very low contrast, solemn and mysterious. No text, no letters, no numbers, no watermark, no border, no frame, no user interface, not photorealistic, not 3D render, not anime. Aspect ratio 16:9.
 ```
+
+## まだ絵の無いカード
+
+いまは線画で表示しています。カードの画風を決めたら、上の36枚とあわせてプロンプトを書き直します。
+
+| カード | ファイル名 |
+|---|---|
+| 狩人の短刀 | `hunting-knife.png` |
+| 青銅の戦棍 | `bronze-mace.png` |
+| 騎士の大槍 | `knight-lance.png` |
+| 眠りの鎌 | `dream-sickle.png` |
+| 磨き砥石 | `whetstone.png` |
+| 戦の太鼓 | `war-drum.png` |
+| 矢の雨 | `arrow-rain.png` |
+| 古びた投石機 | `catapult.png` |
+| 革の兜 | `leather-cap.png` |
+| 鎖かたびら | `chain-mail.png` |
+| 熾火の籠手 | `ember-gauntlet.png` |
+| 炎の外套 | `flame-mantle.png` |
+| 潮の腕輪 | `tide-bracer.png` |
+| 根の長靴 | `root-boots.png` |
+| 土くれの兜 | `clay-helm.png` |
+| 火花 | `spark.png` |
+| 氷のつぶて | `ice-shard.png` |
+| 茨の芽吹き | `thorn-burst.png` |
+| 石の牙 | `stone-fang.png` |
+| 冬の吐息 | `winter-breath.png` |
+| 白霧の囁き | `white-whisper.png` |
+| 夢見の砂 | `dream-sand.png` |
+| まばゆい星 | `blinding-star.png` |
+| 嵐の兆し | `storm-omen.png` |
+| 月の薬草 | `moon-herb.png` |
+| 売る | `sell.png` |
+| 買う | `buy.png` |
+| 両替 | `exchange.png` |

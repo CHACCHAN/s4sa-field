@@ -15,6 +15,7 @@ import type {
   EffectGraphV1,
   Element,
   EventHook,
+  ExchangeSplit,
   MaskedMatchView,
   PublicConfig,
   RankingEntry,
@@ -88,7 +89,7 @@ export interface EvaluateBalancePayload {
   effectGraph: EffectGraphV1;
   category: CardCategory;
   costMp?: number;
-  costGold?: number;
+  price?: number;
   drawWeight?: number;
   element?: Element;
 }
@@ -107,7 +108,7 @@ export interface AiChatRequest {
     category?: CardCategory;
     element?: Element;
     costMp?: number;
-    costGold?: number;
+    price?: number;
     effectGraph?: EffectGraphV1;
     vfxPreset?: VfxPresetV1 | null;
   };
@@ -132,18 +133,11 @@ export type MatchActionCommandInput =
       cardIndex: number;
       extraCardIndexes?: number[];
       targetPlayerId?: string;
+      split?: ExchangeSplit;
     }
-  | {
-      type: "pray";
-    }
-  | {
-      type: "exchange";
-      direction: "mp_to_gold" | "gold_to_mp";
-      amount: number;
-    }
-  | {
-      type: "surrender";
-    };
+  | { type: "discard"; cardIndexes: number[] }
+  | { type: "pray" }
+  | { type: "surrender" };
 
 export interface CardsCatalogResponse {
   cards: Array<CardDefinition & CardSummary>;
@@ -512,15 +506,7 @@ export const api = {
       headers: {
         "Idempotency-Key": createIdempotencyKey(),
       },
-      body: JSON.stringify(
-        cardIndexes.length === 0
-          ? { expectedVersion }
-          : {
-              expectedVersion,
-              cardIndex: cardIndexes[0],
-              extraCardIndexes: cardIndexes.slice(1),
-            },
-      ),
+      body: JSON.stringify({ expectedVersion, cardIndexes }),
     });
   },
 

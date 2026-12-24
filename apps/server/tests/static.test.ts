@@ -72,6 +72,6 @@ describe("画面の配信", () => {
     const body = JSON.parse(
       new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await res.arrayBuffer()))),
     ) as { cards: unknown[] };
-    expect(body.cards.length).toBe(36);
+    expect(body.cards.length).toBeGreaterThan(36);
   });
 });

@@ -5,7 +5,7 @@ import { OFFICIAL_STATUSES } from "./statuses";
 export { OFFICIAL_CARDS, OFFICIAL_STATUSES, STANDARD_PACK };
 
 /**
- * Builds a fresh EffectRegistry populated with all 36 official cards and 8 official statuses.
+ * Builds a fresh EffectRegistry populated with all official cards and statuses.
  */
 export function createOfficialRegistry(): EffectRegistry {
   const cards: Record<string, CardDefinition> = {};

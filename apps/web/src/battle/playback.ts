@@ -9,20 +9,25 @@ import type { BattleEvent, MaskedMatchView } from "@s4sa-field/shared";
 const BEATS: Partial<Record<BattleEvent["type"], number>> = {
   "match.started": 500,
   "turn.started": 450,
-  "turn.ended": 0,
   "defense.prompted": 0,
   "action.declared": 1000,
-  "action.prayed": 750,
-  "action.exchanged": 750,
-  "action.fizzled": 900,
+  "action.prayed": 700,
+  "action.discarded": 700,
+  "action.exchanged": 900,
+  "trade.sold": 1300,
+  "trade.bought": 1300,
+  "trade.failed": 1100,
   "defense.resolved": 800,
-  "attack.dodged": 900,
+  "attack.missed": 600,
+  "attack.blocked": 900,
   "attack.negated": 900,
-  "attack.reflected": 900,
+  "attack.reflected": 1000,
   "damage.applied": 900,
   "damage.instant_defeat": 1200,
   "heal.applied": 800,
-  "heal.inverted": 800,
+  "status.worsened": 900,
+  "doom.started": 1600,
+  "doom.struck": 800,
   "player.defeated": 1000,
   "card.drawn": 200,
   "match.finished": 800,
@@ -61,11 +66,6 @@ export function planPlayback(events: readonly BattleEvent[], fast: boolean): Pla
   return events.map((event) => ({ event, holdMs: Math.round(beatOf(event) * rate) }));
 }
 
-function withoutFirst(hand: readonly string[], cardId: string): string[] {
-  const index = hand.indexOf(cardId);
-  return index < 0 ? [...hand] : hand.filter((_, i) => i !== index);
-}
-
 /** 1 つの出来事が起きた直後の画面を求める。`target` は最終的に行き着く画面。 */
 export function applyEventToView(
   view: MaskedMatchView,
@@ -73,26 +73,6 @@ export function applyEventToView(
   target: MaskedMatchView,
 ): MaskedMatchView {
   const snapshots = new Map(event.players?.map((p) => [p.id, p]));
-  const viewerId = view.viewerPlayerId;
-  const { cardId } = event;
-
-  const nextHand = (hand: string[]): string[] => {
-    if (!cardId) return hand;
-    switch (event.type) {
-      case "action.declared":
-      case "defense.resolved":
-        // 「防ぎきった」も同じ種類で届くが、カードは防御を選んだ時点で手札を離れている
-        return event.actorId === viewerId && event.amount === undefined
-          ? withoutFirst(hand, cardId)
-          : hand;
-      case "card.drawn":
-        return (event.targetId ?? event.actorId) === viewerId ? [...hand, cardId] : hand;
-      case "card.discarded":
-        return (event.targetId ?? event.actorId) === viewerId ? withoutFirst(hand, cardId) : hand;
-      default:
-        return hand;
-    }
-  };
 
   return {
     ...view,
@@ -100,10 +80,11 @@ export function applyEventToView(
     activePlayerId:
       event.type === "turn.started" && event.actorId ? event.actorId : view.activePlayerId,
     knownCards: { ...view.knownCards, ...target.knownCards },
+    doom: view.doom || event.type === "doom.started",
     players: view.players.map((player) => ({
       ...player,
+      hidden: undefined,
       ...snapshots.get(player.id),
-      ...(player.hand ? { hand: nextHand(player.hand) } : {}),
     })),
   };
 }

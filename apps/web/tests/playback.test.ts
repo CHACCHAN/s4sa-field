@@ -3,9 +3,10 @@ import {
   type BattleEvent,
   createInitialMatchState,
   createOfficialRegistry,
+  DEFAULT_MATCH_CONFIG,
   decideCpuCommand,
+  getWaitingPlayer,
   type MaskedMatchView,
-  type MatchState,
   maskEventsForPlayer,
   maskMatchStateForPlayer,
   step,
@@ -14,20 +15,6 @@ import { isReadable, subjectIdOf } from "../src/battle/headline";
 import { applyEventToView, MAX_PLAYBACK_MS, planPlayback } from "../src/battle/playback";
 
 const VIEWER = "p1";
-
-const CONFIG: MatchState["config"] = {
-  defaultHp: 40,
-  maxHpCap: 99,
-  defaultMp: 10,
-  maxMpCap: 99,
-  defaultGold: 20,
-  initialHandSize: 6,
-  maxHandSize: 9,
-  turnDraw: 1,
-  turnIncome: 1,
-  engineMaxSteps: 64,
-  engineMaxChainDepth: 8,
-};
 
 /** CPU どうしで 1 戦し、1 手ごとに見る側へ届く盤面と出来事を返す。 */
 function playMatch(seed: number, playerCount: number) {
@@ -39,16 +26,13 @@ function playMatch(seed: number, playerCount: number) {
       id: `p${i + 1}`,
       name: `P${i + 1}`,
     })),
-    config: CONFIG,
+    config: DEFAULT_MATCH_CONFIG,
     registry,
   });
   const initial = maskMatchStateForPlayer(state, VIEWER, registry);
   const turns: Array<{ view: MaskedMatchView; events: BattleEvent[] }> = [];
   for (let i = 0; i < 200 && state.phase !== "finished"; i++) {
-    const waiting =
-      state.phase === "defense_prompt" && state.pendingAttack
-        ? state.pendingAttack.targetPlayerIds[state.pendingAttack.currentDefenseIndex]
-        : state.players[state.activePlayerIndex]?.id;
+    const waiting = getWaitingPlayer(state)?.id;
     if (!waiting) break;
     const result = step(state, decideCpuCommand(state, waiting, registry), registry);
     state = result.nextState;
@@ -69,14 +53,16 @@ describe("対戦の順送り再生", () => {
       for (const { view, events } of turns) {
         for (const event of events) shown = applyEventToView(shown, event, view);
         const vitals = (v: MaskedMatchView) =>
-          v.players.map(({ id, hp, mp, gold, alive, handCount, hand }) => ({
+          v.players.map(({ id, hp, mp, gold, alive, handCount, hand, hidden, statuses }) => ({
             id,
             hp,
             mp,
             gold,
             alive,
             handCount,
-            hand: hand ? [...hand].sort() : undefined,
+            hand,
+            hidden: Boolean(hidden),
+            statuses: statuses.map((status) => status.statusId),
           }));
         expect(vitals(shown)).toEqual(vitals(view));
         shown = view;
@@ -95,7 +81,12 @@ describe("対戦の順送り再生", () => {
   test("相手の手札の中身は、状態の写しにも含まれない", () => {
     for (const { events } of playMatch(5, 2).turns) {
       for (const event of events) {
-        for (const player of event.players ?? []) expect(player).not.toHaveProperty("hand");
+        for (const player of event.players ?? []) {
+          expect({ id: player.id, open: "hand" in player }).toEqual({
+            id: player.id,
+            open: player.id === VIEWER,
+          });
+        }
       }
     }
   });

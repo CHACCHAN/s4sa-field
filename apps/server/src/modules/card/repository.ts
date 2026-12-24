@@ -25,7 +25,7 @@ export interface CardRecord {
   element: Element;
   tier: CardTier;
   costMp: number;
-  costGold: number;
+  price: number;
   drawWeight: number;
   balanceScore: number;
   imageAssetId: string | null;
@@ -60,7 +60,7 @@ export interface CreateCardRepoInput {
   element: Element;
   tier: CardTier;
   costMp: number;
-  costGold: number;
+  price: number;
   drawWeight: number;
   balanceScore: number;
   imageAssetId: string | null;
@@ -79,7 +79,7 @@ export interface UpdateCardRepoInput {
   element: Element;
   tier: CardTier;
   costMp: number;
-  costGold: number;
+  price: number;
   drawWeight: number;
   balanceScore: number;
   imageAssetId: string | null;
@@ -142,7 +142,7 @@ function toCardRecord(row: PrismaCard): CardRecord {
     element,
     tier,
     costMp: row.costMp,
-    costGold: row.costGold,
+    price: row.price,
     drawWeight: row.drawWeight,
     balanceScore: decimalToNumber(row.balanceScore),
     imageAssetId: row.imageAssetId ?? null,
@@ -249,7 +249,7 @@ export class PrismaCardRepository implements CardRepository {
           element: input.element,
           tier: input.tier,
           costMp: input.costMp,
-          costGold: input.costGold,
+          price: input.price,
           drawWeight: input.drawWeight,
           balanceScore: input.balanceScore.toFixed(2),
           imageAssetId: input.imageAssetId,
@@ -325,7 +325,7 @@ export class PrismaCardRepository implements CardRepository {
           element: input.element,
           tier: input.tier,
           costMp: input.costMp,
-          costGold: input.costGold,
+          price: input.price,
           drawWeight: input.drawWeight,
           balanceScore: input.balanceScore.toFixed(2),
           imageAssetId: input.imageAssetId,
@@ -428,7 +428,7 @@ export class InMemoryCardRepository implements CardRepository {
       element: input.element,
       tier: input.tier,
       costMp: input.costMp,
-      costGold: input.costGold,
+      price: input.price,
       drawWeight: input.drawWeight,
       balanceScore: Math.round(input.balanceScore * 100) / 100,
       imageAssetId: input.imageAssetId,
@@ -478,7 +478,7 @@ export class InMemoryCardRepository implements CardRepository {
       element: input.element,
       tier: input.tier,
       costMp: input.costMp,
-      costGold: input.costGold,
+      price: input.price,
       drawWeight: input.drawWeight,
       balanceScore: Math.round(input.balanceScore * 100) / 100,
       imageAssetId: input.imageAssetId,

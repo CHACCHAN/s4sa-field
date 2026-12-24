@@ -296,8 +296,8 @@ describe("online rooms, locks, timers, and WebSocket hub", () => {
     const started = await matchService.startOnlineMatch({
       mode: "online",
       players: [
-        { id: p1.userId, name: "T1", isCpu: false, element: "none" },
-        { id: p2.userId, name: "T2", isCpu: false, element: "none" },
+        { id: p1.userId, name: "T1", isCpu: false },
+        { id: p2.userId, name: "T2", isCpu: false },
       ],
     });
     const before = assertPresent(await matchStore.getMatch(started.matchId), "match record");

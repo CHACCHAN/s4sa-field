@@ -1,6 +1,15 @@
 import { decideCpuCommand } from "./cpu";
-import { createInitialMatchState, step } from "./reducer";
-import type { BattleEvent, CardDefinition, EffectRegistry, MatchConfig, MatchState } from "./types";
+import { createInitialMatchState, getValidTargets, getWaitingPlayer, step } from "./reducer";
+import { canGuardWith } from "./rules";
+import type {
+  BattleEvent,
+  CardDefinition,
+  CpuProfile,
+  EffectRegistry,
+  MatchConfig,
+  MatchState,
+  PlayerCommand,
+} from "./types";
 
 export interface SimulateCardTrialsInput {
   candidateCard: CardDefinition;
@@ -20,271 +29,152 @@ export interface SimulateCardTrialsResult {
   sampleLogs: string[];
 }
 
-function round3(value: number): number {
-  return Math.round(value * 1000) / 1000;
+const TESTER = "sim_p0";
+const PROFILES: readonly CpuProfile[] = ["tactical", "balanced", "aggressive", "balanced"];
+const MAX_ACTIONS = { "1v1": 400, "4p": 800 } as const;
+const SAMPLE_LOG_LINES = 12;
+
+/** 本人が 1 枚目に持っている試作カードを、使えるようになったらすぐ使う。 */
+function tryCandidate(state: MatchState, card: CardDefinition): PlayerCommand | null {
+  const player = state.players[0];
+  const cardIndex = player?.hand.findIndex((held) => held.id === card.id) ?? -1;
+  if (!player || cardIndex < 0 || player.mp < card.costMp) return null;
+  if (state.phase === "defense_prompt") {
+    const attack = state.pendingAttack;
+    return attack && canGuardWith(card, attack)
+      ? { type: "defend", playerId: TESTER, cardIndexes: [cardIndex] }
+      : null;
+  }
+  if (card.category === "armor" || card.trade) return null;
+  const targets = getValidTargets(state, TESTER, card);
+  if (targets.length === 0) return null;
+  return { type: "play_card", playerId: TESTER, cardIndex, targetPlayerId: targets[0] };
 }
 
-function getWaitingPlayerId(state: MatchState): string | undefined {
-  if (state.phase === "defense_prompt" && state.pendingAttack) {
-    return state.pendingAttack.targetPlayerIds[state.pendingAttack.currentDefenseIndex];
+/** その出来事が、試作カードのいちばんの見せ場か。確率で決まる効果は、当たりだけを数える。 */
+function createProcCheck(card: CardDefinition): (event: BattleEvent) => boolean {
+  const { nodes } = card.effectGraph;
+  const has = (type: string) => nodes.some((node) => node.type === type);
+  if (has("action.instant_defeat")) {
+    return (event) => event.type === "damage.instant_defeat" && event.cardId === card.id;
   }
-  return state.players[state.activePlayerIndex]?.id;
+  if (has("cond.chance")) {
+    const amounts = nodes.flatMap((node) =>
+      node.type === "action.deal_damage" && !node.params.selfDamage ? [node.params.amount] : [],
+    );
+    if (amounts.length > 1) {
+      const small = Math.min(...amounts);
+      return (event) =>
+        event.type === "damage.applied" && event.reason === card.id && (event.amount ?? 0) > small;
+    }
+    if (has("status.apply")) return (event) => event.type === "status.applied";
+  }
+  const effects = new Set<BattleEvent["type"]>([
+    "damage.applied",
+    "damage.instant_defeat",
+    "defense.resolved",
+    "heal.applied",
+    "resource.changed",
+    "status.applied",
+    "status.worsened",
+    "status.removed",
+    "card.drawn",
+    "card.discarded",
+  ]);
+  return (event) => effects.has(event.type) && event.actorId === TESTER;
 }
+
+const round3 = (value: number) => Math.round(value * 1000) / 1000;
 
 /**
- * Runs deterministic headless CPU-assisted trials where player 0 starts with `candidateCard`
- * in hand (with sufficient initial MP/Gold to cast it when played) and measures average damage
- * dealt by `candidateCard`, observed trigger/proc rate, win rate, and concise sample logs.
+ * 試作カードを 1 枚目に持たせた対戦を、コンピューター同士で何度も行い、手ごたえを測る。
+ * 同じ seed なら、いつも同じ結果になる。
  */
 export function simulateCardTrials(input: SimulateCardTrialsInput): SimulateCardTrialsResult {
-  const trialCount = Math.max(1, Math.min(200, Math.floor(input.trials)));
-  const playerCount = input.mode === "4p" ? 4 : 2;
-  const baseSeed = input.seed ?? 20260401;
-  const maxActionsPerTrial = input.mode === "4p" ? 300 : 180;
-
-  const candidateId = input.candidateCard.id;
-  const mergedRegistry: EffectRegistry = {
-    cards: {
-      ...input.registry.cards,
-      [candidateId]: input.candidateCard,
-    },
+  const { candidateCard, mode, config } = input;
+  const trials = Math.max(1, Math.min(200, Math.floor(input.trials)));
+  const registry: EffectRegistry = {
+    cards: { ...input.registry.cards, [candidateCard.id]: candidateCard },
     statuses: input.registry.statuses,
   };
+  const isProc = createProcCheck(candidateCard);
 
-  const hasInstantDefeat = input.candidateCard.effectGraph.nodes.some(
-    (n) => n.type === "action.instant_defeat",
-  );
-  const hasChanceNode = input.candidateCard.effectGraph.nodes.some((n) => n.type === "cond.chance");
-  const hasBigDamageNode = input.candidateCard.effectGraph.nodes.some((n) => {
-    if (n.type !== "action.deal_damage" || n.params.selfDamage === true) return false;
-    return n.params.amount >= 20;
-  });
-
-  const profiles = ["tactical", "balanced", "aggressive", "balanced"] as const;
-  const elements = ["none", "fire", "water", "wood"] as const;
-
-  let totalDamageDealt = 0;
-  let totalProcs = 0;
-  let totalPlays = 0;
+  let damage = 0;
+  let procs = 0;
+  let plays = 0;
   let wins = 0;
   const sampleLogs: string[] = [];
 
-  for (let t = 0; t < trialCount; t++) {
-    const trialSeed = (baseSeed + Math.imul(t + 1, 2654435761)) >>> 0;
+  for (let trial = 0; trial < trials; trial++) {
+    const seed = ((input.seed ?? 20260401) + Math.imul(trial + 1, 2654435761)) >>> 0;
     let state = createInitialMatchState({
-      matchId: `sim-${trialSeed}`,
-      seed: trialSeed,
-      players: Array.from({ length: playerCount }, (_, idx) => ({
-        id: `sim_p${idx}`,
-        name: idx === 0 ? "検証プレイヤー" : `CPU ${idx}`,
+      matchId: `sim-${seed}`,
+      seed,
+      players: Array.from({ length: mode === "4p" ? 4 : 2 }, (_, index) => ({
+        id: `sim_p${index}`,
+        name: index === 0 ? "試し手" : `相手${index}`,
         isCpu: true,
-        cpuProfile: profiles[idx % profiles.length],
-        element: elements[idx % elements.length],
+        cpuProfile: PROFILES[index],
       })),
-      config: input.config,
-      registry: mergedRegistry,
+      config,
+      registry,
     });
-
-    const p0 = state.players[0];
-    if (p0) {
-      // Ensure player 0 holds the candidate card in slot 0 and can afford to cast it.
-      if (p0.hand.length > 0) {
-        p0.hand[0] = candidateId;
-      } else {
-        p0.hand.push(candidateId);
-      }
-      p0.mp = Math.min(p0.maxMp, Math.max(p0.mp, input.candidateCard.costMp));
-      p0.gold = Math.max(p0.gold, input.candidateCard.costGold);
+    const tester = state.players[0];
+    if (tester) {
+      tester.hand[0] = { id: candidateCard.id };
+      tester.mp = Math.max(tester.mp, candidateCard.costMp);
     }
 
-    let trialDamage = 0;
-    let trialPlayed = false;
-    let trialProcced = false;
-    let candidatePlayedThisTurn = false;
-    let actions = 0;
-
-    while (state.phase !== "finished" && actions < maxActionsPerTrial) {
-      const actorId = getWaitingPlayerId(state);
-      if (!actorId) break;
-
-      const isP0Turn = actorId === "sim_p0" && state.phase === "action_select";
-      const isP0Defense = actorId === "sim_p0" && state.phase === "defense_prompt";
-      const activeP0 = state.players[0];
-      const candidateIdx = activeP0 ? activeP0.hand.indexOf(candidateId) : -1;
-
-      let command = decideCpuCommand(state, actorId, mergedRegistry);
-
-      // Force player 0 to test the candidate card as soon as legally playable.
-      if (
-        !trialPlayed &&
-        candidateIdx >= 0 &&
-        activeP0 &&
-        activeP0.mp >= input.candidateCard.costMp &&
-        activeP0.gold >= input.candidateCard.costGold
-      ) {
-        if (isP0Turn && input.candidateCard.category !== "armor") {
-          const enemies = state.players.filter((p) => p.alive && p.id !== "sim_p0");
-          const nonStealthed = enemies.filter(
-            (p) =>
-              !p.statuses.some(
-                (s) => s.statusId === "stealth_untargetable" && s.remainingTurns > 0,
-              ),
-          );
-          const targetId =
-            input.candidateCard.targetScope === "single"
-              ? (nonStealthed[0]?.id ?? enemies[0]?.id)
-              : undefined;
-          if (
-            input.candidateCard.targetScope !== "single" ||
-            (targetId !== undefined && nonStealthed.length > 0)
-          ) {
-            command = {
-              type: "play_card",
-              playerId: "sim_p0",
-              cardIndex: candidateIdx,
-              targetPlayerId: targetId,
-            };
-            trialPlayed = true;
-            candidatePlayedThisTurn = true;
-          }
-        } else if (
-          isP0Defense &&
-          (input.candidateCard.category === "armor" || input.candidateCard.isDefense) &&
-          !state.pendingAttack?.bypassDefense
-        ) {
-          command = {
-            type: "defend",
-            playerId: "sim_p0",
-            cardIndex: candidateIdx,
-          };
-          trialPlayed = true;
-          candidatePlayedThisTurn = true;
-        }
+    let played = false;
+    let proc = false;
+    for (let actions = 0; state.phase !== "finished" && actions < MAX_ACTIONS[mode]; actions++) {
+      const waiting = getWaitingPlayer(state);
+      if (!waiting) break;
+      const forced = !played && waiting.id === TESTER ? tryCandidate(state, candidateCard) : null;
+      if (forced) {
+        played = true;
+        plays += 1;
       }
-
-      const result = step(state, command, mergedRegistry);
-      state = result.nextState;
-      actions += 1;
-
-      if (candidatePlayedThisTurn) {
-        collectEventsMetrics(result.events);
-        if (state.phase !== "defense_prompt") {
-          candidatePlayedThisTurn = false;
-        }
-      } else {
-        // Also track delayed damage from the candidate card (e.g., pending attack resolved after defender acts).
-        for (const ev of result.events) {
-          if (
-            ev.type === "damage.applied" &&
-            ev.actorId === "sim_p0" &&
-            ev.targetId !== "sim_p0" &&
-            ev.reason === candidateId
-          ) {
-            trialDamage += ev.amount ?? 0;
-            if (hasBigDamageNode && (ev.amount ?? 0) >= 20) {
-              trialProcced = true;
-            }
-          }
-          if (
-            ev.type === "damage.instant_defeat" &&
-            ev.actorId === "sim_p0" &&
-            ev.cardId === candidateId
-          ) {
-            trialProcced = true;
-          }
-          if (
-            ev.type === "status.applied" &&
-            ev.actorId === "sim_p0" &&
-            !hasInstantDefeat &&
-            !hasBigDamageNode &&
-            hasChanceNode
-          ) {
-            trialProcced = true;
-          }
-        }
-      }
-
-      if (t === 0 && sampleLogs.length < 12) {
-        for (const ev of result.events) {
-          if (sampleLogs.length >= 12) break;
-          if (ev.type === "turn.started" || ev.type === "vfx.emitted") continue;
-          sampleLogs.push(`[T${ev.turn}] ${ev.message}`);
-        }
-      }
-    }
-
-    function collectEventsMetrics(events: BattleEvent[]): void {
-      for (const ev of events) {
+      const { nextState, events } = step(
+        state,
+        forced ?? decideCpuCommand(state, waiting.id, registry),
+        registry,
+      );
+      state = nextState;
+      // 試作カードの攻撃は、相手が防いだあとで届く
+      const fromCandidate = (event: BattleEvent) =>
+        event.reason === candidateCard.id || event.cardId === candidateCard.id;
+      for (const event of events) {
         if (
-          ev.type === "damage.applied" &&
-          ev.actorId === "sim_p0" &&
-          ev.targetId !== "sim_p0" &&
-          (ev.reason === candidateId || ev.reason === "damage_split")
+          event.type === "damage.applied" &&
+          event.actorId === TESTER &&
+          event.targetId !== TESTER &&
+          fromCandidate(event)
         ) {
-          trialDamage += ev.amount ?? 0;
-          if (hasBigDamageNode && (ev.amount ?? 0) >= 20) {
-            trialProcced = true;
-          }
-        } else if (
-          ev.type === "damage.instant_defeat" &&
-          ev.actorId === "sim_p0" &&
-          ev.cardId === candidateId
+          damage += event.amount ?? 0;
+        }
+        if (played && !proc && (forced || fromCandidate(event)) && isProc(event)) proc = true;
+        if (
+          trial === 0 &&
+          sampleLogs.length < SAMPLE_LOG_LINES &&
+          event.type !== "vfx.emitted" &&
+          event.type !== "card.drawn"
         ) {
-          trialProcced = true;
-        } else if (
-          ev.type === "heal.applied" &&
-          ev.actorId === "sim_p0" &&
-          input.candidateCard.category !== "weapon"
-        ) {
-          trialProcced = true;
-        } else if (
-          (ev.type === "attack.negated" || ev.type === "attack.reflected") &&
-          ev.actorId === "sim_p0" &&
-          ev.cardId === candidateId
-        ) {
-          trialProcced = true;
-        } else if (
-          ev.type === "defense.resolved" &&
-          ev.actorId === "sim_p0" &&
-          ev.cardId === candidateId
-        ) {
-          trialProcced = true;
-        } else if (
-          ev.type === "status.applied" &&
-          ev.actorId === "sim_p0" &&
-          !hasInstantDefeat &&
-          !hasBigDamageNode
-        ) {
-          trialProcced = true;
-        } else if (
-          (ev.type === "resource.changed" || ev.type === "card.drawn") &&
-          ev.actorId === "sim_p0" &&
-          !hasChanceNode
-        ) {
-          trialProcced = true;
+          sampleLogs.push(event.message);
         }
       }
     }
-
-    if (trialPlayed) {
-      totalPlays += 1;
-      totalDamageDealt += trialDamage;
-      if (trialProcced || (!hasChanceNode && trialDamage > 0)) {
-        totalProcs += 1;
-      }
-    }
-    if (state.winnerId === "sim_p0") {
-      wins += 1;
-    }
+    if (proc) procs += 1;
+    if (state.winnerId === TESTER) wins += 1;
   }
 
-  const denom = Math.max(1, totalPlays);
+  const perPlay = Math.max(1, plays);
   return {
-    trials: trialCount,
-    mode: input.mode,
-    avgDamageDealt: round3(totalDamageDealt / denom),
-    procRateObserved: round3(totalProcs / denom),
-    winRate: round3(wins / trialCount),
+    trials,
+    mode,
+    avgDamageDealt: round3(damage / perPlay),
+    procRateObserved: round3(procs / perPlay),
+    winRate: round3(wins / trials),
     sampleLogs,
   };
 }

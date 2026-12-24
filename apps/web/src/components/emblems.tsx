@@ -100,6 +100,13 @@ const CATEGORY_SHAPES: Record<CardCategory, ReactNode> = {
       <circle cx="57" cy="70" r="2" />
     </>
   ),
+  trade: (
+    <>
+      <path d="M50 8V86M30 90H70M18 26H82M50 8a5 5 0 1 0 .1 0" />
+      <path d="M18 26 6 58H30ZM82 26 70 58H94Z" />
+      <path d="M6 58a12 10 0 0 0 24 0ZM70 58a12 10 0 0 0 24 0Z" />
+    </>
+  ),
   status: (
     <>
       <path d="M50 10 88 78H12Z" />
@@ -108,8 +115,8 @@ const CATEGORY_SHAPES: Record<CardCategory, ReactNode> = {
   ),
 };
 
-/** 絵がまだ無いカードに使う版画風の図版。属性の色で刷る。 */
-export function CardPlate({ category, element }: { category: CardCategory; element: Element }) {
+/** 絵がまだ無いカードに使う版画風の図版。色は親の card-print が決める。 */
+export function CardPlate({ category }: { category: CardCategory }) {
   return (
     <svg
       viewBox="0 0 160 200"
@@ -127,16 +134,10 @@ export function CardPlate({ category, element }: { category: CardCategory; eleme
         strokeWidth="0.6"
         opacity="0.65"
       />
-      <circle cx="80" cy="96" r="54" fill="var(--color-paper)" strokeWidth="1.2" />
+      <circle cx="80" cy="96" r="54" fill="var(--print)" strokeWidth="1.2" />
       <circle cx="80" cy="96" r="50" strokeWidth="0.5" />
       <g transform="translate(44 60) scale(0.72)" strokeWidth="2">
         {CATEGORY_SHAPES[category]}
-      </g>
-      <g transform="translate(8 8) scale(0.542)" strokeWidth="2">
-        {ELEMENT_PATHS[element]}
-      </g>
-      <g transform="translate(139 8) scale(0.542)" strokeWidth="2">
-        {ELEMENT_PATHS[element]}
       </g>
     </svg>
   );

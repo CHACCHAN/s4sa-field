@@ -188,7 +188,7 @@ describe("editor module", () => {
       body: JSON.stringify({
         effectGraph: SAMPLE_GRAPH,
         costMp: 3,
-        costGold: 0,
+        price: 5,
         category: "weapon",
       }),
     });
@@ -196,7 +196,7 @@ describe("editor module", () => {
     const bal = (await balRes.json()) as { tier: string; valid: boolean; netPower: number };
     expect(bal.tier).toBe("standard");
     expect(bal.valid).toBe(true);
-    expect(bal.netPower).toBe(12);
+    expect(bal.netPower).toBe(14.4);
 
     const payload = {
       candidateCard: {
@@ -206,7 +206,7 @@ describe("editor module", () => {
         category: "weapon",
         element: "fire",
         costMp: 3,
-        costGold: 0,
+        price: 5,
         effectGraph: SAMPLE_GRAPH,
         vfxPreset: VFX_TEMPLATES.fire,
       },

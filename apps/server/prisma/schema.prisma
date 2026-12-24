@@ -61,7 +61,7 @@ model Card {
   element           String   @default("none")
   tier              String
   costMp            Int      @default(0) @map("cost_mp")
-  costGold          Int      @default(0) @map("cost_gold")
+  price             Int      @default(1)
   drawWeight        Int      @map("draw_weight")
   balanceScore      Decimal  @map("balance_score") @db.Decimal(6, 2)
   imageAssetId      String?  @map("image_asset_id") @db.Uuid

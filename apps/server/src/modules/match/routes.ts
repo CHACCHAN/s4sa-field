@@ -1,4 +1,4 @@
-import { type ApiError, MAX_STACK_CARDS } from "@s4sa-field/shared";
+import type { ApiError } from "@s4sa-field/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { type Logger, serializeError } from "../../infra/logger";
@@ -13,26 +13,25 @@ const startPracticeSchema = z
   })
   .optional();
 
-/** 重ねて出すカード。最初の 1 枚は cardIndex で受け取る */
-const extraCardIndexesSchema = z
-  .array(z.number().int().nonnegative())
-  .max(MAX_STACK_CARDS - 1)
-  .optional();
+const cardIndexSchema = z.number().int().nonnegative();
+const cardIndexesSchema = z.array(cardIndexSchema).max(99);
+const amountSchema = z.number().int().nonnegative();
 
 const actionCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("play_card"),
-    cardIndex: z.number().int().nonnegative(),
-    extraCardIndexes: extraCardIndexesSchema,
+    cardIndex: cardIndexSchema,
+    /** 一緒に出すカード（重ねる＋攻、または売るカード） */
+    extraCardIndexes: cardIndexesSchema.optional(),
     targetPlayerId: z.string().min(1).optional(),
+    split: z.object({ hp: amountSchema, mp: amountSchema, gold: amountSchema }).optional(),
+  }),
+  z.object({
+    type: z.literal("discard"),
+    cardIndexes: cardIndexesSchema.min(1),
   }),
   z.object({
     type: z.literal("pray"),
-  }),
-  z.object({
-    type: z.literal("exchange"),
-    direction: z.enum(["mp_to_gold", "gold_to_mp"]),
-    amount: z.number().int().positive(),
   }),
   z.object({
     type: z.literal("surrender"),
@@ -46,8 +45,7 @@ const submitActionSchema = z.object({
 
 const submitDefenseSchema = z.object({
   expectedVersion: z.number().int().nonnegative(),
-  cardIndex: z.number().int().nonnegative().optional(),
-  extraCardIndexes: extraCardIndexesSchema,
+  cardIndexes: cardIndexesSchema.default([]),
 });
 
 function apiError(code: string, message: string, details?: unknown): ApiError {
@@ -202,8 +200,7 @@ export function createMatchRoutes(matchService: MatchService, logger: Logger) {
         matchId,
         idempotencyKey,
         parsed.data.expectedVersion,
-        parsed.data.cardIndex,
-        parsed.data.extraCardIndexes,
+        parsed.data.cardIndexes,
       );
       return c.json(response, 200);
     } catch (err) {

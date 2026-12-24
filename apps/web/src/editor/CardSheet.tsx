@@ -23,14 +23,14 @@ export function CardSheet({
   onUploadSuccess: (assetId: string, url: string) => void;
   onError: (message: string) => void;
 }) {
-  const costInput = (id: string, label: string, key: "costMp" | "costGold") => (
+  const numberInput = (id: string, label: string, key: "costMp" | "price", min: number) => (
     <Field label={label} htmlFor={id}>
       <input
         id={id}
         type="number"
-        min={0}
+        min={min}
         value={draft[key]}
-        onChange={(e) => onMetaChange({ [key]: Math.max(0, Number(e.target.value) || 0) })}
+        onChange={(e) => onMetaChange({ [key]: Math.max(min, Number(e.target.value) || min) })}
         className={INPUT_CLASS}
       />
     </Field>
@@ -97,8 +97,8 @@ export function CardSheet({
               ))}
             </select>
           </Field>
-          {costInput("card-mp", "MP", "costMp")}
-          {costInput("card-gold", "¥", "costGold")}
+          {draft.category === "miracle" ? numberInput("card-mp", "MP", "costMp", 0) : null}
+          {numberInput("card-price", "値段（¥）", "price", 1)}
         </div>
       </div>
     </div>

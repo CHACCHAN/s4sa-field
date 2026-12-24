@@ -1,13 +1,15 @@
 import {
   type BattleEvent,
   type CardDefinition,
+  combineElements,
+  type Element,
+  guardElementFor,
   type MaskedMatchView,
   OFFICIAL_REGISTRY,
-  stackElement,
 } from "@s4sa-field/shared";
+import { damageAfter, stackEventsFrom } from "./hand";
 import { headlineOf, isReadable } from "./headline";
 import { ELEMENT_META } from "./labels";
-import { stackDamage, stackEventsFrom } from "./stack";
 
 /** 盤面の中央に出すもの。カードと大きな 1 行だけで、いま何が起きているかを伝える。 */
 export interface Stage {
@@ -15,6 +17,10 @@ export interface Stage {
   key: string;
   cards: CardDefinition[];
   title: string;
+  /** 攻撃の属性。大きな 1 行の横に印を出す */
+  element?: Element;
+  /** 防いだ結果の見込み */
+  outcome?: { text: string; safe: boolean };
   detail?: string;
   /** だれの一手か。相手のある一手では、だれへかも示す */
   route?: { from: string; to?: string };
@@ -29,11 +35,36 @@ export interface StagePicks {
   targetId?: string;
   /** 狙う相手を選べるか */
   choosesTarget: boolean;
-  /** まだ重ねられる札があるか */
-  canStackMore: boolean;
+  /** まだ一緒に出せる札があるか */
+  canAddMore: boolean;
   /** 使える札が 1 枚でもあるか */
   anyUsable: boolean;
 }
+
+/** その攻撃を、何で防げるか */
+export function guardHint(attack: {
+  element: Element;
+  unblockable: boolean;
+  instantDefeat: boolean;
+}): string {
+  if (attack.instantDefeat) return "当たれば倒れます。守では防げません。";
+  const needed = guardElementFor(attack.element);
+  if (needed === null || attack.unblockable) {
+    return `${attack.element === "light" ? "光" : "この攻撃"}は、守では防げません。`;
+  }
+  if (attack.element === "dark") return "少しでも通ると倒れます。どの防具でも防げます。";
+  if (needed === "any") return "どの防具でも防げます。";
+  return `${ELEMENT_META[needed].label}か光の防具で防げます。`;
+}
+
+const SPECIAL_GUARDS = {
+  reflect: "攻撃した人へはね返す",
+  deflect: "ほかのだれかへ弾く",
+  stop: "打ち消す",
+} as const;
+
+const elementName = (element: Element) =>
+  element === "none" ? "" : `${ELEMENT_META[element].label}の`;
 
 export function describeStage(
   view: MaskedMatchView,
@@ -42,68 +73,69 @@ export function describeStage(
   picks: StagePicks,
 ): Stage {
   const selfId = view.viewerPlayerId;
-  const selfName = view.players.find((p) => p.id === selfId)?.name;
+  const self = view.players.find((p) => p.id === selfId);
   const callName = (id: string) =>
     id === selfId
       ? "あなた"
-      : (view.players.find((p) => p.id === id && p.name !== selfName)?.name ?? "相手");
+      : (view.players.find((p) => p.id === id && p.name !== self?.name)?.name ?? "相手");
   const cardsOf = (ids: readonly (string | undefined)[]) =>
     ids.flatMap((id) => (id && (view.knownCards[id] ?? OFFICIAL_REGISTRY.cards[id])) || []);
-  const routeOf = (
-    from: string | undefined,
-    to: string | undefined,
-    lead: CardDefinition | undefined,
-  ): Stage["route"] => {
-    if (!from) return undefined;
-    if (view.players.length > 2 && lead?.targetScope === "aoe") {
-      return { from: callName(from), to: "敵全員" };
-    }
-    return { from: callName(from), to: to && from !== to ? callName(to) : undefined };
-  };
-
-  // 最後に使われた札と、それを受けた札
-  const played = stackEventsFrom(
-    events,
-    events.findLast((e) => e.type === "action.declared" && e.cardId && e.reason !== "stack"),
-  );
 
   if (moment === "playing") {
-    const playedSeq = played[0]?.seq ?? Number.POSITIVE_INFINITY;
-    const guards = stackEventsFrom(
-      events,
-      events.find((e) => e.seq > playedSeq && e.type === "defense.resolved" && e.cardId),
+    // 最後に出されたカード。攻撃・防御・取引のどれでもよい
+    const lead = events.findLast(
+      (e) =>
+        e.cardId &&
+        e.reason !== "stack" &&
+        (e.type === "action.declared" ||
+          e.type === "action.exchanged" ||
+          e.type === "defense.resolved" ||
+          e.type === "trade.sold" ||
+          e.type === "trade.bought"),
     );
-    const shown = guards.length > 0 ? guards : played;
+    const cards = cardsOf(stackEventsFrom(events, lead).map((e) => e.cardId));
     const last = events.findLast(isReadable);
-    const lead = cardsOf([played[0]?.cardId])[0];
+    const isDeclared = last?.type === "action.declared" && last.cardId;
+    const toAll = view.players.length > 2 && cards[0]?.targetScope === "aoe";
+    const showsTarget = lead?.type !== "defense.resolved" && lead?.targetId !== lead?.actorId;
     return {
-      key: `play-${shown[0]?.seq}`,
-      cards: cardsOf(shown.map((e) => e.cardId)),
+      key: `play-${lead?.seq}`,
+      cards,
       // 札を出した直後は、だれの一手かが上に出ているので、札の名前だけでよい
-      title:
-        last?.type === "action.declared" && last.cardId
-          ? (cardsOf([last.cardId])[0]?.name ?? "")
-          : last
-            ? headlineOf(last, view.players, selfId)
-            : "",
-      route: routeOf(played[0]?.actorId, played[0]?.targetId, lead),
+      title: isDeclared
+        ? (cardsOf([last.cardId])[0]?.name ?? "")
+        : last
+          ? headlineOf(last, view.players, selfId)
+          : "",
+      route: lead?.actorId
+        ? {
+            from: callName(lead.actorId),
+            to: !showsTarget
+              ? undefined
+              : toAll
+                ? "敵全員"
+                : lead.targetId && callName(lead.targetId),
+          }
+        : undefined,
     };
   }
 
-  const lead = picks.cards[0];
+  const [lead] = picks.cards;
 
   if (moment === "defense" && view.pendingAttack) {
     const attack = view.pendingAttack;
     return {
-      key: `incoming-${played[0]?.seq}`,
-      cards: cardsOf([attack.sourceCardId, ...(attack.extraCardIds ?? [])]),
-      title: attack.instantDefeat ? "一撃必殺！" : `攻撃 ${attack.baseDamage}`,
-      detail: lead
-        ? `${picks.cards.length > 1 ? picks.cards.map((c) => c.name).join("＋") : lead.description}${picks.canStackMore ? "ほかの防具も重ねられます。" : ""}`
-        : picks.anyUsable
-          ? "防ぐカードを選べます。"
-          : "防げるカードがありません。",
-      route: routeOf(attack.sourcePlayerId, selfId, undefined),
+      key: `incoming-${view.version}`,
+      cards: cardsOf([attack.sourceCardId, ...attack.extraCardIds]),
+      title: attack.instantDefeat
+        ? "一撃必殺！"
+        : `${elementName(attack.element)}攻撃 ${attack.baseDamage}`,
+      element: attack.element,
+      outcome: outcomeOf(picks.cards, attack, Boolean(self?.statuses.some(isTaunt))),
+      detail: `${guardHint(attack)}${
+        self?.statuses.some((s) => s.statusId === "flash") ? "閃光で、1枚しか使えません。" : ""
+      }`,
+      route: { from: callName(attack.sourcePlayerId), to: "あなた" },
     };
   }
 
@@ -113,29 +145,51 @@ export function describeStage(
         key: "choose",
         cards: [],
         title: "あなたの番",
-        detail: picks.anyUsable
-          ? "カードを選んでください。"
-          : "使えるカードがありません。祈って、次に備えます。",
+        detail: picks.anyUsable ? "カードを選んでください。" : "使えるカードがありません。",
       };
     }
-    const count = picks.cards.length;
-    const mixed = new Set(picks.cards.map((c) => c.element).filter((e) => e !== "none")).size > 1;
-    const effect =
-      count === 1
-        ? lead.description
-        : mixed
-          ? "属性が混ざるので、無属性になります。"
-          : `${count}枚を重ねた${ELEMENT_META[stackElement(picks.cards)].label}属性の攻撃。`;
-    return {
+    const base = {
       key: `select-${lead.id}`,
       cards: [...picks.cards],
-      title: count > 1 ? `攻撃 ${stackDamage(picks.cards)}` : lead.name,
-      detail: `${effect}${picks.canStackMore ? "ほかの武器も重ねられます。" : ""}`,
       // 1 対 1 では狙いが決まっているので、わざわざ示さない
       route:
         picks.choosesTarget && picks.targetId
           ? { from: `狙い: ${callName(picks.targetId)}（絵を押して変更）` }
           : undefined,
+    };
+    if (lead.category === "armor") {
+      return {
+        ...base,
+        title: "捨てて引き直す",
+        detail: "防具は攻撃されたときに使います。いらなければ捨てて、同じ枚数を授かれます。",
+      };
+    }
+    if (lead.trade === "sell") {
+      const goods = picks.cards[1];
+      return {
+        ...base,
+        title: goods ? `¥${goods.price}で売る` : "売る",
+        detail: goods
+          ? `「${goods.name}」を売りつけます。¥が足りない相手は、MPやHPで払います。`
+          : "売るカードを選んでください。",
+      };
+    }
+    const damage = picks.cards.reduce((sum, card) => sum + card.attack, 0);
+    const element = combineElements(picks.cards);
+    const mixed = new Set(picks.cards.map((c) => c.element).filter((e) => e !== "none")).size > 1;
+    const stacked = picks.cards.length > 1;
+    const canName = lead.category === "weapon" && lead.tier !== "exception" && damage > 0;
+    return {
+      ...base,
+      title: canName ? `${elementName(element)}攻撃 ${damage}` : lead.name,
+      element: canName ? element : undefined,
+      detail: [
+        stacked ? picks.cards.map((c) => c.name).join("＋") : lead.description,
+        stacked && mixed && element === "none" ? "属性が混ざり、無属性になりました。" : "",
+        picks.canAddMore ? "＋攻のカードを重ねられます。" : "",
+      ]
+        .filter(Boolean)
+        .join(stacked ? "。" : ""),
     };
   }
 
@@ -146,4 +200,23 @@ export function describeStage(
     title:
       view.phase === "finished" ? "決着" : `${waiting ? callName(waiting) : "相手"}が考えています…`,
   };
+}
+
+const isTaunt = (status: { statusId: string }) => status.statusId === "taunt";
+
+/** 選んだ防具で、どうなるか。確かなことだけを出す。 */
+function outcomeOf(
+  cards: readonly CardDefinition[],
+  attack: NonNullable<MaskedMatchView["pendingAttack"]>,
+  halved: boolean,
+): Stage["outcome"] {
+  const [lead] = cards;
+  if (lead?.guardStyle && lead.guardStyle !== "block") {
+    return { text: SPECIAL_GUARDS[lead.guardStyle], safe: true };
+  }
+  const passed = attack.instantDefeat ? null : damageAfter(cards, attack.baseDamage);
+  if (passed === null) return undefined;
+  if (passed === 0) return { text: "防ぎきれる", safe: true };
+  if (attack.element === "dark") return { text: "このままでは倒れる", safe: false };
+  return { text: `${halved ? Math.ceil(passed / 2) : passed}ダメージ受ける`, safe: false };
 }

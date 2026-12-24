@@ -13,7 +13,12 @@ import type {
 import { buildCard, IR_VERSION, OFFICIAL_CARDS, VFX_TEMPLATES } from "@s4sa-field/shared";
 import { CATEGORY_LABELS, ELEMENT_META } from "../battle/labels";
 
-export type EditableCardCategory = Exclude<CardCategory, "status">;
+export type EditableCardCategory = Exclude<CardCategory, "status" | "trade">;
+/** 工房でつくれる種類に直す。取引は標準カードだけのもの */
+function editableCategory(category: CardCategory): EditableCardCategory {
+  return category === "status" || category === "trade" ? "item" : category;
+}
+
 export type EditableCardStatus = "draft" | "published" | "archived";
 
 export interface EditorCardDraft {
@@ -28,7 +33,7 @@ export interface EditorCardDraft {
   category: EditableCardCategory;
   element: Element;
   costMp: number;
-  costGold: number;
+  price: number;
   drawWeight: number;
   imageAssetId: string | null;
   imageUrl: string | null;
@@ -50,7 +55,7 @@ export interface CardPatchProposalData {
   category?: EditableCardCategory;
   element?: Element;
   costMp?: number;
-  costGold?: number;
+  price?: number;
   drawWeight?: number;
   effectGraph?: EffectGraphV1;
   vfxPreset?: VfxPresetV1;
@@ -77,7 +82,7 @@ export const NODE_CATEGORY_META: Record<NodeCatalogCategory, NodeCategoryVisual>
   math: { label: "計算", color: "#4a7a7a" },
   target: { label: "対象", color: "#55753f" },
   action: { label: "効果", color: "#a34a2c" },
-  status: { label: "状態異常", color: "#7d4468" },
+  status: { label: "病・災い・加護", color: "#7d4468" },
   vfx: { label: "演出", color: "#94702a" },
 };
 
@@ -128,12 +133,12 @@ export function createStarterDraft(): EditorCardDraft {
     revision: 0,
     status: "draft",
     name: "名もなきカード",
-    description: "相手1人に火の8ダメージ。",
+    description: "火の8ダメージを与える。",
     category: "weapon",
     element: "fire",
-    costMp: 2,
-    costGold: 0,
-    drawWeight: 68,
+    costMp: 0,
+    price: 12,
+    drawWeight: 69,
     imageAssetId: null,
     imageUrl: null,
     effectGraph: {
@@ -196,10 +201,10 @@ export function cardDefinitionToDraft(
     status: options?.status ?? "draft",
     name: card.name,
     description: card.description,
-    category: card.category,
+    category: editableCategory(card.category),
     element: card.element,
     costMp: card.costMp,
-    costGold: card.costGold,
+    price: card.price,
     drawWeight: card.drawWeight,
     imageAssetId: options?.imageAssetId ?? null,
     imageUrl: options?.imageUrl ?? null,
@@ -212,7 +217,6 @@ export function cardDefinitionToDraft(
 }
 
 export function cardSummaryToDraft(card: CardSummary): EditorCardDraft {
-  const category: EditableCardCategory = card.category === "status" ? "item" : card.category;
   return {
     persistedId: card.id,
     graphId: card.effectGraph.id,
@@ -220,10 +224,10 @@ export function cardSummaryToDraft(card: CardSummary): EditorCardDraft {
     status: card.status,
     name: card.name,
     description: card.description,
-    category,
+    category: editableCategory(card.category),
     element: card.element,
     costMp: card.costMp,
-    costGold: card.costGold,
+    price: card.price,
     drawWeight: card.drawWeight,
     imageAssetId: card.imageAssetId,
     imageUrl: card.imageAssetId ? `/api/assets/${encodeURIComponent(card.imageAssetId)}` : null,
@@ -235,23 +239,22 @@ export function cardSummaryToDraft(card: CardSummary): EditorCardDraft {
 }
 
 export function normalizeAiProposal(proposal: CardPatchProposal): CardPatchProposalData {
-  const category =
-    proposal.category && proposal.category !== "status" ? proposal.category : undefined;
   return {
     name: proposal.name,
     description: proposal.description,
-    category,
+    category: proposal.category && editableCategory(proposal.category),
     element: proposal.element,
     costMp: proposal.costMp,
-    costGold: proposal.costGold,
+    price: proposal.price,
     effectGraph: proposal.effectGraph,
     vfxPreset: proposal.vfxPreset ?? undefined,
     summary: proposal.summary,
   };
 }
 
+/** ひな形に使える標準カード。取引は工房ではつくれない */
 export function getOfficialCardTemplates(): readonly CardDefinition[] {
-  return OFFICIAL_CARDS;
+  return OFFICIAL_CARDS.filter((card) => !card.trade);
 }
 
 export function draftToCandidateCard(
@@ -266,7 +269,7 @@ export function draftToCandidateCard(
     element: draft.element,
     tier,
     costMp: draft.costMp,
-    costGold: draft.costGold,
+    price: draft.price,
     drawWeight: draft.drawWeight,
     effectGraph: {
       ...draft.effectGraph,
@@ -295,7 +298,7 @@ export function applyProposalToDraft(
     category: proposal.category ?? current.category,
     element: proposal.element ?? current.element,
     costMp: proposal.costMp ?? current.costMp,
-    costGold: proposal.costGold ?? current.costGold,
+    price: proposal.price ?? current.price,
     drawWeight: proposal.drawWeight ?? current.drawWeight,
     effectGraph: nextGraph,
     vfxPreset: proposal.vfxPreset ? structuredClone(proposal.vfxPreset) : current.vfxPreset,
@@ -343,12 +346,12 @@ export function computeProposalDiff(
       after: String(proposal.costMp),
     });
   }
-  if (proposal.costGold !== undefined && proposal.costGold !== current.costGold) {
+  if (proposal.price !== undefined && proposal.price !== current.price) {
     diffs.push({
-      field: "costGold",
-      label: "¥",
-      before: String(current.costGold),
-      after: String(proposal.costGold),
+      field: "price",
+      label: "値段",
+      before: String(current.price),
+      after: String(proposal.price),
     });
   }
   if (proposal.effectGraph) {

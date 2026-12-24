@@ -357,8 +357,8 @@ export class TournamentService {
     const started = await this.deps.matchService.startOnlineMatch({
       mode: "tournament",
       players: [
-        { id: match.playerAId, name: nameA, isCpu: false, element: "none" },
-        { id: match.playerBId, name: nameB, isCpu: false, element: "none" },
+        { id: match.playerAId, name: nameA, isCpu: false },
+        { id: match.playerBId, name: nameB, isCpu: false },
       ],
       tournamentContext: {
         tournamentId,

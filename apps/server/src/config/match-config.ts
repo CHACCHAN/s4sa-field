@@ -11,8 +11,7 @@ export function buildMatchConfig(env: Env): MatchConfig {
     defaultGold: env.GAME_DEFAULT_GOLD,
     initialHandSize: env.GAME_INITIAL_HAND_SIZE,
     maxHandSize: env.GAME_MAX_HAND_SIZE,
-    turnDraw: env.GAME_TURN_DRAW,
-    turnIncome: env.GAME_TURN_INCOME,
+    doomRound: env.GAME_DOOM_ROUND,
     engineMaxSteps: env.GAME_ENGINE_MAX_STEPS,
     engineMaxChainDepth: env.GAME_ENGINE_MAX_CHAIN_DEPTH,
   };

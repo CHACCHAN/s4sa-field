@@ -1,611 +1,801 @@
-import { doesDefenseCounter, getElementMultiplier } from "./elements";
+import type { Element } from "../types";
 import {
   applyDirectDamage,
+  applyResourceChange,
   applyStatusToPlayer,
-  createBaseContext,
+  createContext,
   createStepBudget,
   drawCardsForPlayer,
   evaluateEffectGraph,
+  getEnemyPlayers,
+  giveCard,
+  isAlly,
+  isDoom,
   markPlayerDefeated,
+  pickRandom,
   pushEvent,
-  runStatusesHookForPlayer,
+  rollChance,
+  seenId,
+  tickBlessings,
+  tickDisease,
 } from "./interpreter";
-import { nextInt, normalizeSeed } from "./prng";
-import { isDefenseCard, isStackableWeapon, MAX_STACK_CARDS, stackElement } from "./stack";
+import { normalizeSeed } from "./prng";
+import {
+  canCombineGuards,
+  canCombineWeapons,
+  canGuardWith,
+  combineElements,
+  type IncomingAttack,
+} from "./rules";
+import { hasStatus } from "./statuses";
 import type {
   BattleEvent,
   CardDefinition,
   CreateInitialMatchStateInput,
   EffectRegistry,
+  ExchangeSplit,
+  HandCard,
   MaskedMatchView,
   MatchState,
   PendingAttack,
   PlayerCommand,
+  PlayerSnapshot,
   PlayerState,
   StatusDefinition,
   StepResult,
 } from "./types";
+
+function cloneAttack(attack: PendingAttack): PendingAttack {
+  return {
+    ...attack,
+    extraCardIds: [...attack.extraCardIds],
+    targetPlayerIds: [...attack.targetPlayerIds],
+    statuses: attack.statuses.map((status) => ({ ...status })),
+  };
+}
 
 function cloneState(state: MatchState): MatchState {
   return {
     ...state,
     players: state.players.map((p) => ({
       ...p,
-      hand: [...p.hand],
-      statuses: p.statuses.map((s) => ({ ...s })),
+      hand: p.hand.map((held) => ({ ...held })),
+      statuses: p.statuses.map((status) => ({ ...status })),
     })),
-    pendingAttack: state.pendingAttack
-      ? {
-          ...state.pendingAttack,
-          targetPlayerIds: [...state.pendingAttack.targetPlayerIds],
-          pendingStatuses: state.pendingAttack.pendingStatuses.map((s) => ({ ...s })),
-          defenseChoices: Object.fromEntries(
-            Object.entries(state.pendingAttack.defenseChoices).map(([k, v]) => [k, { ...v }]),
-          ),
-        }
-      : null,
+    pendingAttack: state.pendingAttack ? cloneAttack(state.pendingAttack) : null,
+    attackQueue: state.attackQueue.map(cloneAttack),
     config: { ...state.config },
   };
 }
 
-function getAlivePlayers(state: MatchState): PlayerState[] {
-  return state.players.filter((p) => p.alive);
-}
-
 function getActivePlayer(state: MatchState): PlayerState {
-  const active = state.players[state.activePlayerIndex];
-  if (active) return active;
-  return state.players[0] as PlayerState;
+  return (state.players[state.activePlayerIndex] ?? state.players[0]) as PlayerState;
 }
 
-/**
- * Checks whether the match has reached a winning condition.
- * Supports FFA (1 survivor) and team mode (all survivors share one teamId).
- */
+/** いま選ぶのを待たれている人 */
+export function getWaitingPlayer(state: MatchState): PlayerState | null {
+  if (state.phase === "defense_prompt" && state.pendingAttack) {
+    const { targetPlayerIds, currentDefenseIndex } = state.pendingAttack;
+    return state.players.find((p) => p.id === targetPlayerIds[currentDefenseIndex]) ?? null;
+  }
+  return state.phase === "action_select" ? getActivePlayer(state) : null;
+}
+
+/** 決着がついたか。最後の 1 人か、最後の 1 チームが勝つ。 */
 function checkWinner(state: MatchState, events: BattleEvent[]): boolean {
   if (state.phase === "finished") return true;
-  const alive = getAlivePlayers(state);
-  if (alive.length === 0) {
-    state.phase = "finished";
-    state.winnerId = null;
-    state.winnerTeamId = null;
-    pushEvent(state, events, {
-      type: "match.finished",
-      message: "全員が倒れ、引き分けになった",
-    });
-    return true;
-  }
-  if (alive.length === 1) {
-    const winner = alive[0];
-    if (!winner) return false;
-    state.phase = "finished";
-    state.winnerId = winner.id;
-    state.winnerTeamId = winner.teamId ?? null;
-    pushEvent(state, events, {
-      type: "match.finished",
-      targetId: winner.id,
-      message: `${winner.name}の勝利！`,
-    });
-    return true;
-  }
-  const firstTeam = alive[0]?.teamId;
-  if (firstTeam && alive.every((p) => p.teamId === firstTeam)) {
-    state.phase = "finished";
-    state.winnerId = alive[0]?.id ?? null;
-    state.winnerTeamId = firstTeam;
-    pushEvent(state, events, {
-      type: "match.finished",
-      message: `チーム「${firstTeam}」の勝利！`,
-    });
-    return true;
-  }
-  return false;
+  const alive = state.players.filter((p) => p.alive);
+  const [first] = alive;
+  if (first && !alive.every((p) => isAlly(first, p))) return false;
+
+  state.phase = "finished";
+  state.pendingAttack = null;
+  state.attackQueue = [];
+  state.winnerId = first?.id ?? null;
+  state.winnerTeamId = first?.teamId ?? null;
+  pushEvent(state, events, {
+    type: "match.finished",
+    targetId: first?.id,
+    message: !first
+      ? "全員が倒れ、引き分けになった"
+      : first.teamId && alive.length > 1
+        ? `チーム「${first.teamId}」の勝利！`
+        : `${first.name}の勝利！`,
+  });
+  return true;
 }
 
-/** 祈ったときに増える MP と¥ */
-const PRAY_INCOME = 2;
-
-/**
- * Returns valid target player IDs for a given card and actor.
- * Excludes `stealth_untargetable` targets for single-target cards while leaving AoE valid.
- */
+/** そのカードで狙える相手。1 人を狙うカードは、隠れている人を狙えない。 */
 export function getValidTargets(
   state: MatchState,
   actorId: string,
-  cardDef: CardDefinition,
+  card: CardDefinition,
 ): string[] {
   const actor = state.players.find((p) => p.id === actorId);
   if (!actor?.alive) return [];
-
-  if (cardDef.targetScope === "self" || cardDef.targetScope === "none") {
-    return [actorId];
-  }
-
-  const enemies = state.players.filter((p) => {
-    if (!p.alive || p.id === actorId) return false;
-    if (actor.teamId && p.teamId && actor.teamId === p.teamId) return false;
-    return true;
-  });
-
-  if (cardDef.targetScope === "aoe") {
-    return enemies.map((p) => p.id);
-  }
-
-  return enemies
-    .filter(
-      (p) => !p.statuses.some((s) => s.statusId === "stealth_untargetable" && s.remainingTurns > 0),
-    )
-    .map((p) => p.id);
+  if (card.targetScope === "self" || card.targetScope === "none") return [actorId];
+  const enemies = getEnemyPlayers(state, actor);
+  const reachable =
+    card.targetScope === "aoe" ? enemies : enemies.filter((p) => !hasStatus(p, "stealth"));
+  return reachable.map((p) => p.id);
 }
 
-/**
- * Creates a deterministic initial MatchState with weighted opening hands.
- */
 export function createInitialMatchState(input: CreateInitialMatchStateInput): MatchState {
-  const { matchId, seed, players: playerInputs, config, registry } = input;
-  const players: PlayerState[] = playerInputs.map((p) => ({
-    id: p.id,
-    name: p.name,
-    isCpu: p.isCpu ?? false,
-    cpuProfile: p.cpuProfile,
-    teamId: p.teamId,
-    hp: config.defaultHp,
-    maxHp: Math.min(config.defaultHp, config.maxHpCap),
-    mp: config.defaultMp,
-    maxMp: config.maxMpCap,
-    gold: config.defaultGold,
-    hand: [],
-    statuses: [],
-    alive: true,
-    element: p.element ?? "none",
-  }));
-
+  const { matchId, seed, config, registry } = input;
   const state: MatchState = {
     matchId,
     version: 1,
     lastEventSeq: 0,
     turn: 1,
+    doomTurn: config.doomRound * input.players.length + 1,
     activePlayerIndex: 0,
     phase: "action_select",
     prngState: normalizeSeed(seed),
-    players,
+    players: input.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      isCpu: p.isCpu ?? false,
+      cpuProfile: p.cpuProfile,
+      teamId: p.teamId,
+      hp: config.defaultHp,
+      mp: config.defaultMp,
+      gold: config.defaultGold,
+      hand: [],
+      owed: 0,
+      statuses: [],
+      alive: true,
+    })),
     pendingAttack: null,
+    attackQueue: [],
     winnerId: null,
     winnerTeamId: null,
     config: { ...config },
   };
-
-  const initEvents: BattleEvent[] = [];
   for (const player of state.players) {
-    drawCardsForPlayer(state, initEvents, registry, player.id, config.initialHandSize, "initial");
+    drawCardsForPlayer(state, [], registry, player.id, config.initialHandSize, "initial");
   }
-
   return state;
 }
 
-function advanceToNextTurn(
-  state: MatchState,
-  events: BattleEvent[],
-  registry: EffectRegistry,
-): void {
-  const stepBudget = createStepBudget(state.config.engineMaxSteps);
+/* ------------------------------------------------------------------ 番の進行 */
+
+/** 使った分を授かり、病が働いて、次の人の番になる。 */
+function finishTurn(state: MatchState, events: BattleEvent[], registry: EffectRegistry): void {
   const current = getActivePlayer(state);
-
-  // turn.end phase for current active player
-  state.phase = "turn_end";
-  runStatusesHookForPlayer(state, events, registry, stepBudget, current.id, "turn.end");
-  pushEvent(state, events, {
-    type: "turn.ended",
-    actorId: current.id,
-    message: `${current.name}のターンが終了した`,
-  });
-
-  if (checkWinner(state, events)) {
-    return;
+  for (const player of state.players) {
+    const count = player.owed;
+    player.owed = 0;
+    drawCardsForPlayer(state, events, registry, player.id, count, "refill");
   }
+  tickDisease(state, events, registry, current);
+  if (checkWinner(state, events)) return;
 
-  // Advance to next alive player
   const count = state.players.length;
   for (let offset = 1; offset <= count; offset++) {
-    const nextIdx = (state.activePlayerIndex + offset) % count;
-    const candidate = state.players[nextIdx];
-    if (candidate?.alive) {
-      state.activePlayerIndex = nextIdx;
+    const index = (state.activePlayerIndex + offset) % count;
+    if (state.players[index]?.alive) {
+      state.activePlayerIndex = index;
       break;
     }
   }
+  const wasDoom = isDoom(state);
   state.turn += 1;
-
-  // 番のはじめ。MP と¥が少し増え、1 枚引いてから、かかっている状態が働く
-  const nextActive = getActivePlayer(state);
-  state.phase = "turn_start";
-  nextActive.mp = Math.min(nextActive.maxMp, nextActive.mp + state.config.turnIncome);
-  nextActive.gold += state.config.turnIncome;
+  if (!wasDoom && isDoom(state)) {
+    pushEvent(state, events, {
+      type: "doom.started",
+      message: "終末が訪れた。授かるのは武器だけになり、影が忍び寄る…",
+    });
+  }
+  const next = getActivePlayer(state);
+  state.phase = "action_select";
   pushEvent(state, events, {
     type: "turn.started",
-    actorId: nextActive.id,
-    message: `ターン ${state.turn}: ${nextActive.name}の番`,
+    actorId: next.id,
+    message: `${next.name}の番`,
   });
-  drawCardsForPlayer(state, events, registry, nextActive.id, state.config.turnDraw, "turn");
-  runStatusesHookForPlayer(state, events, registry, stepBudget, nextActive.id, "turn.start");
-
-  if (checkWinner(state, events)) {
-    return;
-  }
-
-  state.phase = "action_select";
+  tickBlessings(state, events, registry, next);
 }
 
-function promptNextDefenderOrResolve(
+/** 残っている攻撃を順に届け、だれかの選択が要るところで止まる。 */
+function proceed(state: MatchState, events: BattleEvent[], registry: EffectRegistry): void {
+  while (!checkWinner(state, events)) {
+    const attack = state.pendingAttack;
+    if (!attack) {
+      state.pendingAttack = state.attackQueue.shift() ?? null;
+      if (state.pendingAttack) continue;
+      finishTurn(state, events, registry);
+      return;
+    }
+    const targetId = attack.targetPlayerIds[attack.currentDefenseIndex];
+    if (targetId === undefined) {
+      state.pendingAttack = null;
+      continue;
+    }
+    const target = state.players.find((p) => p.id === targetId);
+    if (!target?.alive) {
+      attack.currentDefenseIndex += 1;
+      continue;
+    }
+    // 防げるカードが 1 枚も無ければ、選ばせずにそのまま当てる
+    if (attack.bypassDefense || !hasUsableGuard(target, attack, registry)) {
+      strike(state, events, registry, attack, target, null);
+      attack.currentDefenseIndex += 1;
+      continue;
+    }
+    state.phase = "defense_prompt";
+    pushEvent(state, events, {
+      type: "defense.prompted",
+      actorId: attack.sourcePlayerId,
+      targetId: target.id,
+      cardId: attack.sourceCardId,
+      element: attack.element,
+      amount: attack.baseDamage,
+      message: `${target.name}は、どう防ぐか考えている`,
+    });
+    return;
+  }
+}
+
+function hasUsableGuard(
+  player: PlayerState,
+  attack: IncomingAttack,
+  registry: EffectRegistry,
+): boolean {
+  return player.hand.some((held) => {
+    const card = registry.cards[seenId(held)];
+    return card !== undefined && card.costMp <= player.mp && canGuardWith(card, attack);
+  });
+}
+
+/* ------------------------------------------------------------------ 攻撃の結果 */
+
+interface Guard {
+  cardId?: string;
+  flat: number;
+  ratio: number;
+  negated: boolean;
+  reflected: "attacker" | "random" | null;
+}
+
+/** 攻撃を 1 人に当てる。 */
+function strike(
   state: MatchState,
   events: BattleEvent[],
   registry: EffectRegistry,
+  attack: PendingAttack,
+  target: PlayerState,
+  guard: Guard | null,
 ): void {
-  const pending = state.pendingAttack;
-  if (!pending) {
-    advanceToNextTurn(state, events, registry);
+  if (guard?.reflected && bounce(state, events, attack, target, guard)) return;
+  if (guard?.negated) {
+    pushEvent(state, events, {
+      type: "attack.negated",
+      actorId: target.id,
+      targetId: attack.sourcePlayerId,
+      cardId: guard.cardId,
+      element: attack.element,
+      message: `${target.name}は攻撃を打ち消した！`,
+    });
     return;
   }
 
-  // Bypass defense or instant defeat with bypass skips defense_prompt
-  if (!pending.bypassDefense) {
-    while (pending.currentDefenseIndex < pending.targetPlayerIds.length) {
-      const targetId = pending.targetPlayerIds[pending.currentDefenseIndex];
-      const target = state.players.find((p) => p.id === targetId);
-      if (target?.alive) {
-        state.phase = "defense_prompt";
-        pushEvent(state, events, {
-          type: "defense.prompted",
-          actorId: pending.sourcePlayerId,
-          targetId: target.id,
-          cardId: pending.sourceCardId,
-          element: pending.element,
-          amount: pending.baseDamage,
-          message: `${target.name}の防御選択`,
-        });
-        return;
-      }
-      pending.currentDefenseIndex += 1;
-    }
+  const mitigated = guard ? (attack.baseDamage - guard.flat) * (1 - guard.ratio) : null;
+  let damage = Math.max(0, Math.round(mitigated ?? attack.baseDamage));
+  if (!attack.instantDefeat && damage === 0) {
+    pushEvent(state, events, {
+      type: "attack.blocked",
+      actorId: target.id,
+      targetId: attack.sourcePlayerId,
+      cardId: guard?.cardId,
+      message: `${target.name}は攻撃を防ぎきった！`,
+    });
+    return;
   }
 
-  resolvePendingAttack(state, events, registry);
+  // 闇の攻撃は、わずかでも通れば命を奪う
+  if (attack.instantDefeat || attack.element === "dark") {
+    pushEvent(state, events, {
+      type: "damage.instant_defeat",
+      actorId: attack.sourcePlayerId,
+      targetId: target.id,
+      cardId: attack.sourceCardId,
+      element: attack.element,
+      message:
+        attack.element === "dark" && !attack.instantDefeat
+          ? `${target.name}は闇に呑まれた！`
+          : `${target.name}に一撃必殺が決まった！`,
+    });
+    markPlayerDefeated(state, events, target, attack.sourcePlayerId, "instant_defeat");
+    return;
+  }
+
+  if (hasStatus(target, "taunt")) damage = Math.ceil(damage / 2);
+  applyDamageWithSplit(state, events, attack, target, damage);
+  for (const { statusId, turns } of attack.statuses) {
+    applyStatusToPlayer(state, events, registry, target.id, statusId, turns, attack.sourcePlayerId);
+  }
+}
+
+/** 攻撃をはね返す。届け先がないときや、何度もはね返ったときは false を返す。 */
+function bounce(
+  state: MatchState,
+  events: BattleEvent[],
+  attack: PendingAttack,
+  defender: PlayerState,
+  guard: Guard,
+): boolean {
+  const others = state.players.filter((p) => p.alive && !isAlly(defender, p));
+  const next =
+    guard.reflected === "random"
+      ? pickRandom(state, others)
+      : others.find((p) => p.id === attack.sourcePlayerId);
+  if (!next) return false;
+  if (attack.chainDepth + 1 >= state.config.engineMaxChainDepth) {
+    pushEvent(state, events, {
+      type: "engine.limit_hit",
+      actorId: defender.id,
+      reason: "max_chain_depth",
+      message: "何度もはね返った攻撃は、力を失って消えた",
+    });
+    return true;
+  }
+  pushEvent(state, events, {
+    type: "attack.reflected",
+    actorId: defender.id,
+    targetId: next.id,
+    cardId: guard.cardId,
+    element: attack.element,
+    message:
+      guard.reflected === "random"
+        ? `${defender.name}が弾いた攻撃は、${next.name}へ飛んだ！`
+        : `${defender.name}は攻撃をはね返した！`,
+  });
+  state.attackQueue.push({
+    ...cloneAttack(attack),
+    sourcePlayerId: defender.id,
+    targetPlayerIds: [next.id],
+    currentDefenseIndex: 0,
+    chainDepth: attack.chainDepth + 1,
+  });
+  return true;
 }
 
 function applyDamageWithSplit(
   state: MatchState,
   events: BattleEvent[],
-  actorId: string,
+  attack: PendingAttack,
   target: PlayerState,
   amount: number,
-  element: PendingAttack["element"],
-  kind: PendingAttack["kind"],
-  reason: string,
 ): void {
-  if (amount <= 0 || !target.alive) return;
-
-  const hasSplit = target.statuses.some(
-    (s) => s.statusId === "damage_split" && s.remainingTurns > 0,
-  );
-  if (hasSplit) {
-    const splitRecipients = target.teamId
-      ? state.players.filter((p) => p.alive && p.teamId === target.teamId)
-      : getAlivePlayers(state);
-    if (splitRecipients.length > 1) {
-      const perPlayer = Math.floor(amount / splitRecipients.length);
-      const remainder = amount - perPlayer * splitRecipients.length;
-      pushEvent(state, events, {
-        type: "damage.split",
-        actorId,
-        targetId: target.id,
-        amount,
-        statusId: "damage_split",
-        message: target.teamId
-          ? `${amount}ダメージを、味方${splitRecipients.length}人で分け合った！`
-          : `${amount}ダメージを、残っている${splitRecipients.length}人で分け合った！`,
-      });
-      for (const recipient of splitRecipients) {
-        const share = perPlayer + (recipient.id === target.id ? remainder : 0);
-        if (share > 0) {
-          applyDirectDamage(
-            state,
-            events,
-            actorId,
-            recipient.id,
-            share,
-            element,
-            "flat",
-            "damage_split",
-          );
-        }
-      }
-      return;
-    }
+  const { sourcePlayerId, sourceCardId, element } = attack;
+  const sharers = !hasStatus(target, "split")
+    ? []
+    : state.players.filter((p) => p.alive && (!target.teamId || isAlly(target, p)));
+  if (sharers.length < 2) {
+    applyDirectDamage(state, events, sourcePlayerId, target.id, amount, element, sourceCardId);
+    return;
   }
-
-  applyDirectDamage(state, events, actorId, target.id, amount, element, kind, reason);
+  pushEvent(state, events, {
+    type: "damage.split",
+    actorId: sourcePlayerId,
+    targetId: target.id,
+    amount,
+    statusId: "split",
+    message: `${amount}ダメージを、${target.teamId ? "味方" : "残っている"}${sharers.length}人で分け合った！`,
+  });
+  const share = Math.floor(amount / sharers.length);
+  for (const sharer of sharers) {
+    const extra = sharer.id === target.id ? amount - share * sharers.length : 0;
+    applyDirectDamage(state, events, sourcePlayerId, sharer.id, share + extra, element, "split");
+  }
 }
 
-function resolvePendingAttack(
-  state: MatchState,
-  events: BattleEvent[],
-  registry: EffectRegistry,
-): void {
-  state.phase = "resolution";
-  const stepBudget = createStepBudget(state.config.engineMaxSteps);
-  const queue: PendingAttack[] = [];
-  if (state.pendingAttack) {
-    queue.push(state.pendingAttack);
-    state.pendingAttack = null;
-  }
+/* ------------------------------------------------------------------ 手札を使う */
 
-  while (queue.length > 0) {
-    const pending = queue.shift();
-    if (!pending) break;
-    const attacker = state.players.find((p) => p.id === pending.sourcePlayerId);
-    const cardDef = registry.cards[pending.sourceCardId];
-
-    // Emit attack VFX once for the originating attack
-    if (!pending.vfxEmitted && cardDef?.vfxPreset) {
-      pending.vfxEmitted = true;
-      pushEvent(state, events, {
-        type: "vfx.emitted",
-        actorId: pending.sourcePlayerId,
-        targetId: pending.targetPlayerIds[0],
-        cardId: pending.sourceCardId,
-        element: pending.element,
-        vfxPreset: cardDef.vfxPreset,
-        message: `${cardDef.name}のエフェクトが発動した`,
-      });
-    }
-
-    for (const targetId of pending.targetPlayerIds) {
-      const target = state.players.find((p) => p.id === targetId);
-      if (!target?.alive) continue;
-
-      const defense: PendingAttack["defenseChoices"][string] = pending.defenseChoices[targetId] ?? {
-        cardId: undefined,
-        mitigateFlat: 0,
-        mitigateRatio: 0,
-        negated: false,
-        reflected: false,
-        dodged: false,
-      };
-
-      // Check attacker's fog status for dodge chance on non-bypassed attacks
-      if (!pending.bypassDefense && attacker?.alive) {
-        const fogCtx = runStatusesHookForPlayer(
-          state,
-          events,
-          registry,
-          stepBudget,
-          attacker.id,
-          "defense.resolve",
-          {
-            actorId: attacker.id,
-            selectedTargetId: target.id,
-            attackElement: pending.element,
-          },
-        );
-        if (fogCtx.defenseResult.dodged) {
-          defense.dodged = true;
-        }
-      }
-
-      if (defense.dodged) {
-        pushEvent(state, events, {
-          type: "attack.dodged",
-          actorId: pending.sourcePlayerId,
-          targetId: target.id,
-          statusId: "fog",
-          message: `霧にまぎれ、${target.name}は攻撃をかわした！`,
-        });
-        continue;
-      }
-
-      if (defense.reflected) {
-        pushEvent(state, events, {
-          type: "attack.reflected",
-          actorId: target.id,
-          targetId: pending.sourcePlayerId,
-          cardId: defense.cardId,
-          element: pending.element,
-          message: `${target.name}は攻撃をはね返した！`,
-        });
-
-        const nextDepth = pending.chainDepth + 1;
-        if (nextDepth >= state.config.engineMaxChainDepth) {
-          pushEvent(state, events, {
-            type: "engine.limit_hit",
-            actorId: target.id,
-            targetId: pending.sourcePlayerId,
-            reason: "max_chain_depth",
-            message: "はね返しは、ここで止まった",
-          });
-        } else if (attacker?.alive) {
-          // Reflect attack back at the attacker.
-          // If the attacker has a reflect-capable armor/status, simulate guard check to guarantee loop guard works.
-          const attackerReflectCardIdx = attacker.hand.findIndex((cid) => {
-            const c = registry.cards[cid];
-            return c?.isDefense && c.effectGraph.nodes.some((n) => n.type === "action.reflect");
-          });
-          const reflected: PendingAttack = {
-            sourcePlayerId: target.id,
-            sourceCardId: pending.sourceCardId,
-            extraCardIds: pending.extraCardIds,
-            targetPlayerIds: [attacker.id],
-            currentDefenseIndex: 0,
-            element: pending.element,
-            kind: pending.kind,
-            baseDamage: pending.baseDamage,
-            isPercent: pending.isPercent,
-            targetScope: "single",
-            instantDefeat: pending.instantDefeat,
-            bypassDefense: false,
-            pendingStatuses: pending.pendingStatuses.map((s) => ({
-              ...s,
-              ownerId: target.id,
-            })),
-            defenseChoices: {},
-            chainDepth: nextDepth,
-            vfxEmitted: true,
-          };
-          if (attackerReflectCardIdx >= 0) {
-            const rcId = attacker.hand[attackerReflectCardIdx];
-            const rcDef = rcId ? registry.cards[rcId] : undefined;
-            if (rcDef) {
-              const defCtx = createBaseContext(state, events, registry, stepBudget, {
-                hook: "defense.resolve",
-                actorId: target.id,
-                ownerId: attacker.id,
-                cardDef: rcDef,
-                selectedTargetId: attacker.id,
-                attackElement: pending.element,
-                defenseElement: rcDef.element,
-                chainDepth: nextDepth,
-              });
-              evaluateEffectGraph(rcDef.effectGraph, defCtx);
-              if (defCtx.defenseResult.reflected) {
-                reflected.defenseChoices[attacker.id] = {
-                  cardId: rcDef.id,
-                  mitigateFlat: defCtx.defenseResult.mitigateFlat,
-                  mitigateRatio: defCtx.defenseResult.mitigateRatio,
-                  negated: defCtx.defenseResult.negated,
-                  reflected: true,
-                  dodged: false,
-                };
-              }
-            }
-          }
-          queue.push(reflected);
-        }
-        continue;
-      }
-
-      if (defense.negated) {
-        pushEvent(state, events, {
-          type: "attack.negated",
-          actorId: target.id,
-          targetId: pending.sourcePlayerId,
-          cardId: defense.cardId,
-          element: pending.element,
-          message: `${target.name}は攻撃を弾いた！`,
-        });
-        continue;
-      }
-
-      if (pending.instantDefeat) {
-        pushEvent(state, events, {
-          type: "damage.instant_defeat",
-          actorId: pending.sourcePlayerId,
-          targetId: target.id,
-          cardId: pending.sourceCardId,
-          element: pending.element,
-          message: `${target.name}に一撃必殺が決まった！`,
-        });
-        markPlayerDefeated(state, events, target, pending.sourcePlayerId, "instant_defeat");
-        continue;
-      }
-
-      // Compute damage with elemental multiplier and defense mitigation
-      let dmg = pending.isPercent ? target.maxHp * pending.baseDamage : pending.baseDamage;
-      const elemMult = getElementMultiplier(pending.element, target.element);
-      dmg *= elemMult;
-
-      if (pending.kind !== "pierce" && !pending.bypassDefense) {
-        const guards = [defense.cardId, ...(defense.extraCardIds ?? [])];
-        const flat = defense.mitigateFlat;
-        let ratio = defense.mitigateRatio;
-        const counters = guards.some((id) => {
-          const guard = id ? registry.cards[id] : undefined;
-          return guard !== undefined && doesDefenseCounter(pending.element, guard.element);
-        });
-        if (counters) {
-          ratio = Math.min(1, ratio + 0.15);
-        }
-        dmg = Math.max(0, (dmg - flat) * (1 - ratio));
-      }
-
-      const finalDamage = Math.max(0, Math.round(dmg));
-      if (finalDamage > 0) {
-        applyDamageWithSplit(
-          state,
-          events,
-          pending.sourcePlayerId,
-          target,
-          finalDamage,
-          pending.element,
-          "flat",
-          pending.sourceCardId,
-        );
-      } else {
-        pushEvent(state, events, {
-          type: "defense.resolved",
-          actorId: target.id,
-          targetId: pending.sourcePlayerId,
-          cardId: defense.cardId,
-          amount: 0,
-          message: `${target.name}は攻撃を防ぎきった！`,
-        });
-      }
-
-      if (target.alive) {
-        for (const st of pending.pendingStatuses) {
-          applyStatusToPlayer(
-            state,
-            events,
-            registry,
-            target.id,
-            st.statusId,
-            st.turns,
-            st.ownerId,
-            st.stacks,
-          );
-        }
-      }
-    }
-
-    if (checkWinner(state, events)) {
-      return;
-    }
-  }
-
-  advanceToNextTurn(state, events, registry);
+/** 手札から選んだ 1 枚。夢の中では、見えているカード（seen）と本当のカード（card）が違う */
+interface Picked {
+  held: HandCard;
+  card: CardDefinition;
+  seen: CardDefinition;
 }
 
-/** 重ねて出す手札を確かめ、費用を払って手札から抜く。1 枚目が主になる。 */
-function takeStackFromHand(
+function pickFromHand(
   player: PlayerState,
   indexes: readonly number[],
   registry: EffectRegistry,
-  canStack: (card: CardDefinition) => boolean,
-): CardDefinition[] {
-  if (indexes.length > MAX_STACK_CARDS) {
-    throw new Error(`Cannot stack more than ${MAX_STACK_CARDS} cards`);
-  }
+): Picked[] {
   if (new Set(indexes).size !== indexes.length) {
-    throw new Error("Cannot stack the same hand card twice");
+    throw new Error("Cannot use the same hand card twice");
   }
-  const cards = indexes.map((index) => {
-    const cardId = player.hand[index];
-    if (!cardId) throw new Error(`Invalid cardIndex: ${index}`);
-    const card = registry.cards[cardId];
-    if (!card) throw new Error(`Unknown cardId: ${cardId}`);
-    return card;
+  return indexes.map((index) => {
+    const held = player.hand[index];
+    const card = held && registry.cards[held.id];
+    const seen = held && registry.cards[seenId(held)];
+    if (!held || !card || !seen) throw new Error(`Invalid cardIndex: ${index}`);
+    return { held, card, seen };
   });
-  if (cards.length > 1 && !cards.every(canStack)) {
+}
+
+/** MP を払い、使った手札を片づける。奇跡は手元に残る。使った分は、番の終わりに授かる。 */
+function spend(player: PlayerState, picked: readonly Picked[]): void {
+  const cost = picked.reduce((sum, { card }) => sum + card.costMp, 0);
+  if (player.mp < cost) throw new Error("Not enough MP");
+  player.mp -= cost;
+  player.owed += picked.length;
+  for (const { held, card } of picked) {
+    if (card.category === "miracle") held.kept = true;
+    else player.hand = player.hand.filter((other) => other !== held);
+  }
+}
+
+function takeTurn(
+  state: MatchState,
+  events: BattleEvent[],
+  registry: EffectRegistry,
+  actor: PlayerState,
+  command: Extract<PlayerCommand, { type: "play_card" }>,
+): void {
+  const picked = pickFromHand(
+    actor,
+    [command.cardIndex, ...(command.extraCardIndexes ?? [])],
+    registry,
+  );
+  const [first, second] = picked;
+  if (!first) throw new Error("No card selected");
+  if (first.seen.trade) {
+    trade(state, events, registry, actor, first, second, command);
+    return;
+  }
+  if (first.seen.category === "armor") {
+    throw new Error("Armor cards can only be used during defense_prompt");
+  }
+  if (!canCombineWeapons(picked.map(({ seen }) => seen))) {
     throw new Error("These cards cannot be stacked together");
   }
-  const costMp = cards.reduce((sum, card) => sum + card.costMp, 0);
-  const costGold = cards.reduce((sum, card) => sum + card.costGold, 0);
-  if (player.mp < costMp || player.gold < costGold) {
-    throw new Error(`Insufficient resources for card "${cards.map((c) => c.id).join('", "')}"`);
+  // ＋攻より先に、主になる武器を置く
+  const ordered = [...picked].sort((a, b) => Number(a.seen.isPlus) - Number(b.seen.isPlus));
+  const lead = ordered[0] ?? first;
+  const targets = aim(state, events, actor, lead.seen, command.targetPlayerId);
+  spend(actor, ordered);
+
+  const cards = ordered.map(({ card }) => card);
+  for (const [nth, card] of cards.entries()) {
+    pushEvent(state, events, {
+      type: "action.declared",
+      actorId: actor.id,
+      targetId: targets[0],
+      cardId: card.id,
+      element: card.element,
+      ...(nth > 0 ? { reason: "stack" } : {}),
+      message:
+        nth > 0
+          ? `${actor.name}は「${card.name}」を重ねた！`
+          : `${actor.name}は「${card.name}」を使った！`,
+    });
   }
-  player.mp -= costMp;
-  player.gold -= costGold;
-  player.hand = player.hand.filter((_, index) => !indexes.includes(index));
-  return cards;
+
+  const reached = redirectAndRoll(state, events, actor, lead.card, targets);
+  const stepBudget = createStepBudget(state.config.engineMaxSteps);
+  const contexts = cards.map((card) => {
+    const ctx = createContext({
+      state,
+      events,
+      registry,
+      stepBudget,
+      hook: "action.declared",
+      actorId: actor.id,
+      ownerId: actor.id,
+      cardDef: card,
+      targetIds: reached,
+      targetScope: card.targetScope,
+      attackElement: card.element,
+      stageOffensiveActions: card.isAttack,
+    });
+    evaluateEffectGraph(card.effectGraph, ctx);
+    return ctx;
+  });
+
+  const damages = contexts.flatMap((ctx) => ctx.stagedDamages);
+  // 反動は先に受ける。とどめの一撃が相打ちにならないよう、反動では倒れない
+  for (const { amount, element } of damages.filter((damage) => damage.isSelfDamage)) {
+    applyDirectDamage(state, events, actor.id, actor.id, amount, element, "drawback", 1);
+  }
+
+  const hits = damages.filter((damage) => !damage.isSelfDamage);
+  const instant = contexts.find((ctx) => ctx.stagedInstantDefeat)?.stagedInstantDefeat ?? null;
+  if (reached.length === 0 || (hits.length === 0 && !instant)) return;
+  const element: Element =
+    cards.length > 1 ? combineElements(cards) : (hits[0]?.element ?? lead.card.element);
+  state.pendingAttack = {
+    sourcePlayerId: actor.id,
+    sourceCardId: lead.card.id,
+    extraCardIds: cards.slice(1).map((card) => card.id),
+    targetPlayerIds: reached,
+    currentDefenseIndex: 0,
+    element,
+    baseDamage: Math.round(
+      hits.reduce(
+        (sum, hit) =>
+          sum + (hit.kind === "percent" ? state.config.defaultHp * hit.amount : hit.amount),
+        0,
+      ),
+    ),
+    unblockable: hits.length > 0 && hits.every((hit) => hit.kind === "pierce"),
+    instantDefeat: instant !== null,
+    bypassDefense: instant
+      ? instant.bypassDefense
+      : hits.length > 0 && hits.every((hit) => hit.ignoreDefense),
+    statuses: contexts.flatMap((ctx) => ctx.stagedStatuses),
+    chainDepth: 0,
+  };
 }
+
+/** 狙う相手を決める。霧の中では、だれに当たるか分からない。 */
+function aim(
+  state: MatchState,
+  events: BattleEvent[],
+  actor: PlayerState,
+  card: CardDefinition,
+  wantedId: string | undefined,
+): string[] {
+  const valid = getValidTargets(state, actor.id, card);
+  if (card.targetScope !== "single") return valid;
+  const wanted = valid.find((id) => id === wantedId) ?? valid[0];
+  if (!wanted) throw new Error("No valid target available for this card");
+  if (!hasStatus(actor, "fog")) return [wanted];
+
+  const hit = pickRandom(state, valid) ?? wanted;
+  if (hit !== wanted) {
+    pushEvent(state, events, {
+      type: "target.randomized",
+      actorId: actor.id,
+      targetId: hit,
+      statusId: "fog",
+      message: `霧で狙いが${state.players.find((p) => p.id === hit)?.name}にそれた！`,
+    });
+  }
+  return [hit];
+}
+
+/** 挑発している人へ狙いを引き寄せ、当たるかどうかを 1 人ずつ決める。 */
+function redirectAndRoll(
+  state: MatchState,
+  events: BattleEvent[],
+  actor: PlayerState,
+  card: CardDefinition,
+  targets: readonly string[],
+): string[] {
+  let reached = [...targets];
+  if (card.targetScope === "single") {
+    const taunter = getEnemyPlayers(state, actor).find((p) => hasStatus(p, "taunt"));
+    if (taunter && !reached.includes(taunter.id)) {
+      reached = [taunter.id];
+      pushEvent(state, events, {
+        type: "target.redirected",
+        actorId: actor.id,
+        targetId: taunter.id,
+        statusId: "taunt",
+        message: `挑発で、狙いが${taunter.name}に引き寄せられた！`,
+      });
+    }
+  }
+  if (!card.isAttack || card.hitRate >= 1) return reached;
+  return reached.filter((id) => {
+    const target = state.players.find((p) => p.id === id);
+    if (!target) return false;
+    // 暗雲の下では、当たりはずれのある攻撃が必ず当たる
+    if (hasStatus(target, "gloom") || rollChance(state, card.hitRate)) return true;
+    pushEvent(state, events, {
+      type: "attack.missed",
+      actorId: actor.id,
+      targetId: id,
+      message: `${target.name}には当たらなかった`,
+    });
+    return false;
+  });
+}
+
+/* ------------------------------------------------------------------ 取引 */
+
+function trade(
+  state: MatchState,
+  events: BattleEvent[],
+  registry: EffectRegistry,
+  actor: PlayerState,
+  tool: Picked,
+  goods: Picked | undefined,
+  command: Extract<PlayerCommand, { type: "play_card" }>,
+): void {
+  if (tool.card.trade === "exchange") {
+    exchange(state, events, actor, tool, command.split);
+    return;
+  }
+  if (tool.card.trade === "sell" && (!goods || goods.held.kept)) {
+    throw new Error("Choose a card to sell");
+  }
+  const [partnerId] = aim(state, events, actor, tool.card, command.targetPlayerId);
+  const partner = state.players.find((p) => p.id === partnerId);
+  if (!partner) throw new Error("No valid target available for this card");
+  spend(actor, [tool]);
+  pushEvent(state, events, {
+    type: "action.declared",
+    actorId: actor.id,
+    targetId: partner.id,
+    cardId: tool.card.id,
+    element: tool.card.element,
+    message: `${actor.name}は「${tool.card.name}」を使った！`,
+  });
+
+  if (tool.card.trade === "sell" && goods) {
+    actor.hand = actor.hand.filter((held) => held !== goods.held);
+    giveCard(state, events, partner, goods.card.id);
+    const { price } = goods.card;
+    pushEvent(state, events, {
+      type: "trade.sold",
+      actorId: actor.id,
+      targetId: partner.id,
+      cardId: goods.card.id,
+      amount: price,
+      message: `${actor.name}は「${goods.card.name}」を¥${price}で${partner.name}に売りつけた！`,
+    });
+    collect(state, events, actor, partner, price);
+    return;
+  }
+
+  const wanted = pickRandom(
+    state,
+    partner.hand.filter((held) => !held.kept),
+  );
+  const card = wanted && registry.cards[wanted.id];
+  if (!wanted || !card || card.price > actor.gold) {
+    pushEvent(state, events, {
+      type: "trade.failed",
+      actorId: actor.id,
+      targetId: partner.id,
+      cardId: card?.id,
+      message: card
+        ? `「${card.name}」は¥${card.price}。${actor.name}には買えなかった`
+        : `${partner.name}は、売るものを持っていなかった`,
+    });
+    return;
+  }
+  partner.hand = partner.hand.filter((held) => held !== wanted);
+  giveCard(state, events, actor, card.id);
+  pushEvent(state, events, {
+    type: "trade.bought",
+    actorId: actor.id,
+    targetId: partner.id,
+    cardId: card.id,
+    amount: card.price,
+    message: `${actor.name}は${partner.name}の「${card.name}」を¥${card.price}で買った！`,
+  });
+  applyResourceChange(state, events, actor.id, actor.id, "gold", -card.price);
+  applyResourceChange(state, events, actor.id, partner.id, "gold", card.price);
+}
+
+/** 代金を取り立てる。¥が足りなければ MP から、それも足りなければ HP から払わせる。 */
+function collect(
+  state: MatchState,
+  events: BattleEvent[],
+  seller: PlayerState,
+  buyer: PlayerState,
+  price: number,
+): void {
+  const fromGold = Math.min(buyer.gold, price);
+  const fromMp = Math.min(buyer.mp, price - fromGold);
+  const fromHp = price - fromGold - fromMp;
+  applyResourceChange(state, events, seller.id, buyer.id, "gold", -fromGold);
+  applyResourceChange(state, events, seller.id, buyer.id, "mp", -fromMp);
+  applyResourceChange(state, events, seller.id, seller.id, "gold", price);
+  applyDirectDamage(state, events, seller.id, buyer.id, fromHp, "none", "sold");
+}
+
+function exchange(
+  state: MatchState,
+  events: BattleEvent[],
+  actor: PlayerState,
+  tool: Picked,
+  split: ExchangeSplit | undefined,
+): void {
+  if (!split) throw new Error("Exchange needs a split");
+  const { hp, mp, gold } = split;
+  const valid =
+    [hp, mp, gold].every((value) => Number.isInteger(value) && value >= 0) &&
+    hp >= 1 &&
+    hp <= state.config.maxHpCap &&
+    Math.max(mp, gold) <= state.config.maxMpCap &&
+    hp + mp + gold === actor.hp + actor.mp + actor.gold;
+  if (!valid) throw new Error("Invalid exchange split");
+  spend(actor, [tool]);
+  Object.assign(actor, { hp, mp, gold });
+  pushEvent(state, events, {
+    type: "action.exchanged",
+    actorId: actor.id,
+    cardId: tool.card.id,
+    message: `${actor.name}は両替した（HP${hp}・MP${mp}・¥${gold}）`,
+  });
+}
+
+/* ------------------------------------------------------------------ 防ぐ */
+
+function defend(
+  state: MatchState,
+  events: BattleEvent[],
+  registry: EffectRegistry,
+  defender: PlayerState,
+  attack: PendingAttack,
+  cardIndexes: readonly number[],
+): void {
+  const picked = pickFromHand(defender, cardIndexes, registry);
+  const seen = picked.map((pick) => pick.seen);
+  if (!seen.every((card) => canGuardWith(card, attack)) || !canCombineGuards(seen)) {
+    throw new Error("These cards cannot be used for this defense");
+  }
+  if (picked.length > 1 && hasStatus(defender, "flash")) {
+    throw new Error("Only one card can be used while dazzled");
+  }
+
+  const guard: Guard = {
+    cardId: picked[0]?.card.id,
+    flat: 0,
+    ratio: 0,
+    negated: false,
+    reflected: null,
+  };
+  if (picked.length === 0) {
+    pushEvent(state, events, {
+      type: "defense.resolved",
+      actorId: defender.id,
+      targetId: attack.sourcePlayerId,
+      message: `${defender.name}はそのまま受けた`,
+    });
+  } else {
+    spend(defender, picked);
+  }
+
+  const stepBudget = createStepBudget(state.config.engineMaxSteps);
+  for (const [nth, { card }] of picked.entries()) {
+    pushEvent(state, events, {
+      type: "defense.resolved",
+      actorId: defender.id,
+      targetId: attack.sourcePlayerId,
+      cardId: card.id,
+      element: card.element,
+      ...(nth > 0 ? { reason: "stack" } : {}),
+      message:
+        nth > 0
+          ? `${defender.name}は「${card.name}」を重ねた`
+          : `${defender.name}は「${card.name}」で防いだ`,
+    });
+    // 夢で見まちがえた防具は、属性が合わなければ役に立たない
+    if (!canGuardWith(card, attack)) continue;
+    const ctx = createContext({
+      state,
+      events,
+      registry,
+      stepBudget,
+      hook: "defense.resolve",
+      actorId: attack.sourcePlayerId,
+      ownerId: defender.id,
+      cardDef: card,
+      targetIds: [defender.id],
+      attackElement: attack.element,
+      damageAmount: attack.baseDamage,
+      chainDepth: attack.chainDepth,
+    });
+    evaluateEffectGraph(card.effectGraph, ctx);
+    const { mitigateFlat, mitigateRatio, negated, reflected } = ctx.defenseResult;
+    guard.flat += mitigateFlat;
+    guard.ratio = 1 - (1 - guard.ratio) * (1 - mitigateRatio);
+    guard.negated ||= negated;
+    guard.reflected ??= reflected;
+  }
+
+  if (defender.alive) strike(state, events, registry, attack, defender, guard);
+  attack.currentDefenseIndex += 1;
+}
+
+/* ------------------------------------------------------------------ 1 手 */
 
 /**
  * Pure deterministic match reducer implementing the full phase state machine.
@@ -615,510 +805,118 @@ export function step(
   command: PlayerCommand,
   registry: EffectRegistry,
 ): StepResult {
+  if (state.phase === "finished") throw new Error("Match is already finished");
   const nextState = cloneState(state);
   const events: BattleEvent[] = [];
+  const player = nextState.players.find((p) => p.id === command.playerId);
+  if (!player?.alive) throw new Error(`Player "${command.playerId}" is not in this match`);
 
-  if (nextState.phase === "finished") {
-    throw new Error("Match is already finished");
-  }
-
-  // Surrender is valid in any active phase for an alive player
   if (command.type === "surrender") {
-    const player = nextState.players.find((p) => p.id === command.playerId);
-    if (!player?.alive) {
-      throw new Error(`Player "${command.playerId}" cannot surrender`);
+    surrender(nextState, events, registry, player);
+  } else {
+    if (getWaitingPlayer(nextState)?.id !== player.id) {
+      throw new Error(`Not "${command.playerId}"'s turn`);
     }
-    pushEvent(nextState, events, {
-      type: "action.surrendered",
-      actorId: player.id,
-      message: `${player.name}は降参した`,
-    });
-    markPlayerDefeated(nextState, events, player, player.id, "surrender");
-    if (checkWinner(nextState, events)) {
-      nextState.pendingAttack = null;
-    } else if (getActivePlayer(nextState).id === player.id) {
-      nextState.pendingAttack = null;
-      advanceToNextTurn(nextState, events, registry);
-    } else if (nextState.phase === "defense_prompt") {
-      // 攻撃を受けている途中で抜けた人をとばし、残りの人の防御と結果へ進める
-      promptNextDefenderOrResolve(nextState, events, registry);
+    const attack = nextState.phase === "defense_prompt" ? nextState.pendingAttack : null;
+    if (attack) {
+      if (command.type !== "defend") throw new Error(`Cannot "${command.type}" while defending`);
+      defend(nextState, events, registry, player, attack, command.cardIndexes);
+    } else {
+      act(nextState, events, registry, player, command);
     }
-    nextState.version += 1;
-    return { nextState, events };
+    proceed(nextState, events, registry);
   }
+  nextState.version += 1;
+  return { nextState, events };
+}
 
-  if (command.type === "defend") {
-    if (nextState.phase !== "defense_prompt" || !nextState.pendingAttack) {
+function act(
+  state: MatchState,
+  events: BattleEvent[],
+  registry: EffectRegistry,
+  actor: PlayerState,
+  command: Exclude<PlayerCommand, { type: "surrender" }>,
+): void {
+  switch (command.type) {
+    case "play_card":
+      takeTurn(state, events, registry, actor, command);
+      return;
+    case "discard": {
+      const picked = pickFromHand(actor, command.cardIndexes, registry);
+      if (picked.length === 0 || !picked.every(({ seen }) => seen.category === "armor")) {
+        throw new Error("Only armor cards can be discarded");
+      }
+      const dropped = new Set(picked.map(({ held }) => held));
+      actor.hand = actor.hand.filter((held) => !dropped.has(held));
+      actor.owed += picked.length;
+      pushEvent(state, events, {
+        type: "action.discarded",
+        actorId: actor.id,
+        amount: picked.length,
+        message: `${actor.name}は防具を${picked.length}枚捨てた`,
+      });
+      return;
+    }
+    case "pray": {
+      const hasWeapon = actor.hand.some((held) => registry.cards[held.id]?.category === "weapon");
+      if (!hasWeapon) actor.owed += 1;
+      pushEvent(state, events, {
+        type: "action.prayed",
+        actorId: actor.id,
+        message: hasWeapon ? `${actor.name}は、なにもしなかった` : `${actor.name}は祈った`,
+      });
+      return;
+    }
+    case "defend":
       throw new Error("Cannot defend outside defense_prompt phase");
-    }
-    const pending = nextState.pendingAttack;
-    const expectedDefenderId = pending.targetPlayerIds[pending.currentDefenseIndex];
-    if (command.playerId !== expectedDefenderId) {
-      throw new Error(`Expected defense from "${expectedDefenderId}", got "${command.playerId}"`);
-    }
-    const defender = nextState.players.find((p) => p.id === command.playerId);
-    if (!defender?.alive) {
-      throw new Error(`Defender "${command.playerId}" not found or defeated`);
-    }
-
-    const stepBudget = createStepBudget(nextState.config.engineMaxSteps);
-    let mitigateFlat = 0;
-    let mitigateRatio = 0;
-    let negated = false;
-    let reflected = false;
-    let usedCardId: string | undefined;
-
-    let extraCardIds: string[] = [];
-
-    if (command.cardIndex !== undefined) {
-      const lead = registry.cards[defender.hand[command.cardIndex] ?? ""];
-      if (lead && !isDefenseCard(lead)) {
-        throw new Error(`Card "${lead.id}" cannot be used for defense`);
-      }
-      const cards = takeStackFromHand(
-        defender,
-        [command.cardIndex, ...(command.extraCardIndexes ?? [])],
-        registry,
-        isDefenseCard,
-      );
-      usedCardId = cards[0]?.id;
-      extraCardIds = cards.slice(1).map((card) => card.id);
-
-      for (const [nth, card] of cards.entries()) {
-        const ctx = createBaseContext(nextState, events, registry, stepBudget, {
-          hook: "defense.resolve",
-          actorId: pending.sourcePlayerId,
-          ownerId: defender.id,
-          cardDef: card,
-          selectedTargetId: defender.id,
-          targetIds: [defender.id],
-          attackElement: pending.element,
-          defenseElement: card.element,
-          damageAmount: pending.baseDamage,
-          chainDepth: pending.chainDepth,
-        });
-        evaluateEffectGraph(card.effectGraph, ctx);
-
-        // 軽減は足し、割合は残ったダメージに順に掛ける
-        mitigateFlat += ctx.defenseResult.mitigateFlat;
-        mitigateRatio = 1 - (1 - mitigateRatio) * (1 - ctx.defenseResult.mitigateRatio);
-        negated ||= ctx.defenseResult.negated;
-        reflected ||= ctx.defenseResult.reflected;
-
-        pushEvent(nextState, events, {
-          type: "defense.resolved",
-          actorId: defender.id,
-          targetId: pending.sourcePlayerId,
-          cardId: card.id,
-          element: card.element,
-          ...(nth > 0 ? { reason: "stack" } : {}),
-          message:
-            nth > 0
-              ? `${defender.name}は「${card.name}」を重ねた`
-              : `${defender.name}は「${card.name}」で防いだ`,
-        });
-      }
-    } else {
-      pushEvent(nextState, events, {
-        type: "defense.resolved",
-        actorId: defender.id,
-        targetId: pending.sourcePlayerId,
-        message: `${defender.name}はそのまま受けた`,
-      });
-    }
-
-    pending.defenseChoices[defender.id] = {
-      cardInstanceIndex: command.cardIndex,
-      cardId: usedCardId,
-      extraCardIds,
-      mitigateFlat,
-      mitigateRatio,
-      negated,
-      reflected,
-      dodged: false,
-    };
-    pending.currentDefenseIndex += 1;
-    promptNextDefenderOrResolve(nextState, events, registry);
-    nextState.version += 1;
-    return { nextState, events };
   }
+}
 
-  // Remaining commands require action_select phase and active player
-  if (nextState.phase !== "action_select") {
-    throw new Error(`Cannot perform "${command.type}" during phase "${nextState.phase}"`);
+function surrender(
+  state: MatchState,
+  events: BattleEvent[],
+  registry: EffectRegistry,
+  player: PlayerState,
+): void {
+  const wasActive = getActivePlayer(state).id === player.id;
+  pushEvent(state, events, {
+    type: "action.surrendered",
+    actorId: player.id,
+    message: `${player.name}は降参した`,
+  });
+  markPlayerDefeated(state, events, player, player.id, "surrender");
+  if (checkWinner(state, events)) return;
+  if (wasActive) {
+    state.pendingAttack = null;
+    state.attackQueue = [];
+    proceed(state, events, registry);
+  } else if (state.phase === "defense_prompt") {
+    // 攻撃を受けている途中で抜けた人をとばし、残りの人の防御と結果へ進める
+    proceed(state, events, registry);
   }
-  const actor = getActivePlayer(nextState);
-  if (command.playerId !== actor.id) {
-    throw new Error(`Not "${command.playerId}"'s turn (active: "${actor.id}")`);
-  }
+}
 
-  if (command.type === "pray") {
-    actor.mp = Math.min(actor.maxMp, actor.mp + PRAY_INCOME);
-    actor.gold += PRAY_INCOME;
-    pushEvent(nextState, events, {
-      type: "action.prayed",
-      actorId: actor.id,
-      amount: PRAY_INCOME,
-      message: `${actor.name}は祈った（MP+${PRAY_INCOME}・¥+${PRAY_INCOME}）`,
-    });
-    // 防具だけで手札が埋まると、攻める札を引けず対戦が終わらない。古い札と取り替えて流れを保つ
-    if (actor.hand.length >= nextState.config.maxHandSize) {
-      const oldest = actor.hand.shift();
-      if (oldest) {
-        pushEvent(nextState, events, {
-          type: "card.discarded",
-          actorId: actor.id,
-          targetId: actor.id,
-          cardId: oldest,
-          reason: "pray",
-          message: `${actor.name}は手札を1枚捨てた`,
-        });
-      }
-    }
-    drawCardsForPlayer(nextState, events, registry, actor.id, 1, "pray");
-    advanceToNextTurn(nextState, events, registry);
-    nextState.version += 1;
-    return { nextState, events };
-  }
+/* ------------------------------------------------------------------ 見せる範囲 */
 
-  if (command.type === "exchange") {
-    const amt = Math.floor(command.amount);
-    if (amt <= 0) {
-      throw new Error("Exchange amount must be positive");
-    }
-    if (command.direction === "mp_to_gold") {
-      if (actor.mp < amt) {
-        throw new Error("Not enough MP to exchange");
-      }
-      actor.mp -= amt;
-      actor.gold += amt;
-      pushEvent(nextState, events, {
-        type: "action.exchanged",
-        actorId: actor.id,
-        amount: amt,
-        message: `${actor.name}はMP${amt}を¥${amt}に両替した`,
-      });
-    } else {
-      if (actor.gold < amt) {
-        throw new Error("Not enough Gold to exchange");
-      }
-      actor.gold -= amt;
-      actor.mp = Math.min(actor.maxMp, actor.mp + amt);
-      pushEvent(nextState, events, {
-        type: "action.exchanged",
-        actorId: actor.id,
-        amount: amt,
-        message: `${actor.name}は¥${amt}をMP${amt}に両替した`,
-      });
-    }
-    advanceToNextTurn(nextState, events, registry);
-    nextState.version += 1;
-    return { nextState, events };
-  }
-
-  if (command.type === "play_card") {
-    const cardId = actor.hand[command.cardIndex];
-    if (!cardId) {
-      throw new Error(`Invalid cardIndex: ${command.cardIndex}`);
-    }
-    const cardDef = registry.cards[cardId];
-    if (!cardDef) {
-      throw new Error(`Unknown cardId: ${cardId}`);
-    }
-    if (cardDef.category === "armor") {
-      throw new Error("Armor cards can only be used during defense_prompt");
-    }
-    if (actor.mp < cardDef.costMp || actor.gold < cardDef.costGold) {
-      throw new Error(`Insufficient resources for card "${cardId}"`);
-    }
-
-    const validTargets = getValidTargets(nextState, actor.id, cardDef);
-    let initialTargets: string[] = [];
-    if (cardDef.targetScope === "self" || cardDef.targetScope === "none") {
-      initialTargets = [actor.id];
-    } else if (cardDef.targetScope === "aoe") {
-      initialTargets = validTargets;
-    } else {
-      if (validTargets.length === 0) {
-        throw new Error("No valid target available for this card");
-      }
-      if (command.targetPlayerId && validTargets.includes(command.targetPlayerId)) {
-        initialTargets = [command.targetPlayerId];
-      } else {
-        initialTargets = [validTargets[0] as string];
-      }
-    }
-
-    // Consume cost and cards from hand
-    const cards = takeStackFromHand(
-      actor,
-      [command.cardIndex, ...(command.extraCardIndexes ?? [])],
-      registry,
-      isStackableWeapon,
-    );
-    const isStack = cards.length > 1;
-    const attackElement = isStack ? stackElement(cards) : cardDef.element;
-
-    const stepBudget = createStepBudget(nextState.config.engineMaxSteps);
-    pushEvent(nextState, events, {
-      type: "action.declared",
-      actorId: actor.id,
-      targetId: initialTargets[0],
-      cardId: cardDef.id,
-      element: cardDef.element,
-      message: `${actor.name}は「${cardDef.name}」を使った！`,
-    });
-    for (const extra of cards.slice(1)) {
-      pushEvent(nextState, events, {
-        type: "action.declared",
-        actorId: actor.id,
-        targetId: initialTargets[0],
-        cardId: extra.id,
-        element: extra.element,
-        reason: "stack",
-        message: `${actor.name}は「${extra.name}」を重ねた！`,
-      });
-    }
-
-    // Check actor status hooks on action.declared (e.g., cold fizzle)
-    const preCtx = runStatusesHookForPlayer(
-      nextState,
-      events,
-      registry,
-      stepBudget,
-      actor.id,
-      "action.declared",
-      {
-        actorId: actor.id,
-        selectedTargetId: initialTargets[0],
-        targetIds: [...initialTargets],
-        targetScope: cardDef.targetScope,
-        attackElement,
-        cardDef,
-      },
-    );
-    if (preCtx.actionCanceled || preCtx.actionFizzled) {
-      advanceToNextTurn(nextState, events, registry);
-      nextState.version += 1;
-      return { nextState, events };
-    }
-
-    // target_resolve phase: evaluate taunt_redirect, stealth_untargetable, flash
-    nextState.phase = "target_resolve";
-    let resolvedTargets = [...initialTargets];
-    if (cardDef.targetScope === "single") {
-      // Flash status on actor randomizes single target
-      const hasFlash = actor.statuses.some((s) => s.statusId === "flash" && s.remainingTurns > 0);
-      if (hasFlash) {
-        const enemies = nextState.players.filter((p) => {
-          if (!p.alive || p.id === actor.id) return false;
-          if (actor.teamId && p.teamId && actor.teamId === p.teamId) return false;
-          return true;
-        });
-        if (enemies.length > 0) {
-          const pick = nextInt(nextState, enemies.length);
-          nextState.prngState = pick.prngState;
-          const chosen = enemies[pick.value];
-          if (chosen && chosen.id !== resolvedTargets[0]) {
-            resolvedTargets = [chosen.id];
-            pushEvent(nextState, events, {
-              type: "target.randomized",
-              actorId: actor.id,
-              targetId: chosen.id,
-              statusId: "flash",
-              reason: "flash",
-              message: `閃光で目がくらみ、狙いが${chosen.name}にそれた！`,
-            });
-          }
-        }
-      }
-
-      // Stealth untargetable check on current targets
-      for (const tid of [...resolvedTargets]) {
-        const stealthCtx = runStatusesHookForPlayer(
-          nextState,
-          events,
-          registry,
-          stepBudget,
-          tid,
-          "target.resolve",
-          {
-            actorId: actor.id,
-            selectedTargetId: tid,
-            targetIds: [...resolvedTargets],
-            targetScope: "single",
-            attackElement,
-            cardDef,
-          },
-        );
-        resolvedTargets = stealthCtx.targetIds;
-      }
-
-      // Taunt redirect check on alive non-actor enemies
-      const potentialTaunters = nextState.players.filter((p) => {
-        if (!p.alive || p.id === actor.id) return false;
-        if (actor.teamId && p.teamId && actor.teamId === p.teamId) return false;
-        return p.statuses.some((s) => s.statusId === "taunt_redirect" && s.remainingTurns > 0);
-      });
-      for (const taunter of potentialTaunters) {
-        const tauntCtx = runStatusesHookForPlayer(
-          nextState,
-          events,
-          registry,
-          stepBudget,
-          taunter.id,
-          "target.resolve",
-          {
-            actorId: actor.id,
-            selectedTargetId: resolvedTargets[0],
-            targetIds: [...resolvedTargets],
-            targetScope: "single",
-            attackElement,
-            cardDef,
-          },
-        );
-        if (tauntCtx.targetIds.length > 0 && tauntCtx.targetIds[0] === taunter.id) {
-          resolvedTargets = [taunter.id];
-          break;
-        }
-      }
-    }
-
-    // Evaluate card effectGraph
-    const shouldStageAttack =
-      Boolean(cardDef.isAttack) ||
-      cardDef.category === "weapon" ||
-      (cardDef.targetScope !== "self" &&
-        cardDef.effectGraph.nodes.some(
-          (n) =>
-            (n.type === "action.deal_damage" && n.params.selfDamage !== true) ||
-            n.type === "action.instant_defeat",
-        ));
-
-    const contexts = cards.map((card) => {
-      const ctx = createBaseContext(nextState, events, registry, stepBudget, {
-        hook: "action.declared",
-        actorId: actor.id,
-        ownerId: actor.id,
-        cardDef: card,
-        selectedTargetId: resolvedTargets[0],
-        targetIds: [...resolvedTargets],
-        targetScope: card.targetScope,
-        attackElement: card.element,
-        stageOffensiveActions: shouldStageAttack,
-      });
-      evaluateEffectGraph(card.effectGraph, ctx);
-      return ctx;
-    });
-    const stagedDamages = contexts.flatMap((ctx) => ctx.stagedDamages);
-    const stagedStatuses = contexts.flatMap((ctx) => ctx.stagedStatuses);
-    const stagedInstantDefeat = contexts[0]?.stagedInstantDefeat ?? null;
-
-    // 反動は先に受ける。とどめの一撃が相打ちにならないよう、反動では倒れない
-    for (const dmg of stagedDamages) {
-      if (dmg.isSelfDamage) {
-        for (const tid of dmg.targetIds) {
-          applyDirectDamage(
-            nextState,
-            events,
-            actor.id,
-            tid,
-            dmg.amount,
-            dmg.element,
-            dmg.kind,
-            "drawback",
-            1,
-          );
-        }
-      }
-    }
-
-    const offensiveDamages = stagedDamages.filter((d) => !d.isSelfDamage);
-    const hasInstantDefeat = stagedInstantDefeat !== null;
-    const hasStagedAttack = offensiveDamages.length > 0 || hasInstantDefeat;
-
-    if (shouldStageAttack && hasStagedAttack && resolvedTargets.length > 0) {
-      const primary = offensiveDamages[0];
-      const totalFlat = offensiveDamages.reduce(
-        (sum, d) => (d.kind === "percent" ? sum : sum + d.amount),
-        0,
-      );
-      const isPercent = !hasInstantDefeat && primary?.kind === "percent";
-      const baseDamage = isPercent ? primary.amount : totalFlat;
-      const pendingTargets = hasInstantDefeat
-        ? (stagedInstantDefeat?.targetIds ?? resolvedTargets)
-        : resolvedTargets;
-      const bypassDefense = hasInstantDefeat
-        ? Boolean(stagedInstantDefeat?.bypassDefense)
-        : offensiveDamages.length > 0 &&
-          (isStack
-            ? offensiveDamages.every((d) => d.ignoreDefense)
-            : Boolean(primary?.ignoreDefense));
-
-      nextState.pendingAttack = {
-        sourcePlayerId: actor.id,
-        sourceCardId: cardDef.id,
-        extraCardIds: cards.slice(1).map((card) => card.id),
-        targetPlayerIds: pendingTargets.filter((id) =>
-          nextState.players.some((p) => p.id === id && p.alive),
-        ),
-        currentDefenseIndex: 0,
-        element: isStack ? attackElement : (primary?.element ?? cardDef.element),
-        // 重ねたときは、全部が貫通のときだけ貫通する
-        kind:
-          isStack && offensiveDamages.some((d) => d.kind !== "pierce")
-            ? "flat"
-            : (primary?.kind ?? "flat"),
-        baseDamage,
-        isPercent,
-        targetScope: cardDef.targetScope,
-        instantDefeat: hasInstantDefeat,
-        bypassDefense,
-        pendingStatuses: stagedStatuses.map((s) => ({
-          statusId: s.statusId,
-          turns: s.turns,
-          stacks: s.stacks,
-          ownerId: s.ownerId,
+/** 本人にだけ手札を残し、霧の中では、ほかの人の数字を隠す。 */
+function maskSnapshots<T extends PlayerSnapshot>(players: readonly T[], viewerId: string): T[] {
+  const viewer = players.find((p) => p.id === viewerId);
+  const foggy = viewer ? viewer.alive && hasStatus(viewer, "fog") : false;
+  return players.map((p) => {
+    if (p.id === viewerId) {
+      return {
+        ...p,
+        hand: p.hand?.map((held) => ({
+          id: seenId(held),
+          ...(held.kept ? { kept: true } : {}),
         })),
-        defenseChoices: {},
-        chainDepth: 0,
-        vfxEmitted: contexts.some((ctx) => ctx.vfxEmitted),
       };
-
-      if (nextState.pendingAttack.targetPlayerIds.length === 0) {
-        nextState.pendingAttack = null;
-        advanceToNextTurn(nextState, events, registry);
-      } else {
-        promptNextDefenderOrResolve(nextState, events, registry);
-      }
-      nextState.version += 1;
-      return { nextState, events };
     }
-
-    // Non-attack card: apply any staged statuses & skip defense_prompt
-    for (const st of stagedStatuses) {
-      for (const tid of st.targetIds) {
-        applyStatusToPlayer(
-          nextState,
-          events,
-          registry,
-          tid,
-          st.statusId,
-          st.turns,
-          st.ownerId,
-          st.stacks,
-        );
-      }
-    }
-
-    if (!checkWinner(nextState, events)) {
-      advanceToNextTurn(nextState, events, registry);
-    }
-    nextState.version += 1;
-    return { nextState, events };
-  }
-
-  throw new Error(`Unsupported command type`);
+    const { hand: _hand, ...open } = p;
+    return (
+      foggy ? { ...open, hp: 0, mp: 0, gold: 0, handCount: 0, statuses: [], hidden: true } : open
+    ) as T;
+  });
 }
 
 /**
@@ -1131,49 +929,32 @@ export function maskMatchStateForPlayer(
   registry: EffectRegistry,
 ): MaskedMatchView {
   const activePlayer = getActivePlayer(state);
-  const currentDefensePlayerId =
-    state.phase === "defense_prompt" && state.pendingAttack
-      ? (state.pendingAttack.targetPlayerIds[state.pendingAttack.currentDefenseIndex] ?? null)
-      : null;
-
-  const waitingForPlayerId =
-    state.phase === "finished"
-      ? null
-      : state.phase === "defense_prompt"
-        ? currentDefensePlayerId
-        : activePlayer.id;
+  const waiting = getWaitingPlayer(state);
+  const attack = state.pendingAttack;
+  const viewer = state.players.find((p) => p.id === viewerPlayerId);
 
   const knownCards: Record<string, CardDefinition> = {};
+  const cardIds = [
+    ...(viewer?.hand.map(seenId) ?? []),
+    ...(attack ? [attack.sourceCardId, ...attack.extraCardIds] : []),
+  ];
+  for (const id of cardIds) {
+    const card = registry.cards[id];
+    if (card) knownCards[id] = card;
+  }
   const knownStatuses: Record<string, StatusDefinition> = {};
-
-  const viewer = state.players.find((p) => p.id === viewerPlayerId);
-  if (viewer) {
-    for (const cardId of viewer.hand) {
-      const def = registry.cards[cardId];
-      if (def) knownCards[cardId] = def;
-    }
-  }
-  if (state.pendingAttack) {
-    const { sourceCardId, extraCardIds = [] } = state.pendingAttack;
-    for (const cardId of [sourceCardId, ...extraCardIds]) {
-      const def = registry.cards[cardId];
-      if (def) knownCards[def.id] = def;
-    }
-  }
-  for (const p of state.players) {
-    for (const s of p.statuses) {
-      const def = registry.statuses[s.statusId];
-      if (def) knownStatuses[s.statusId] = def;
-    }
+  for (const { statusId } of state.players.flatMap((p) => p.statuses)) {
+    const def = registry.statuses[statusId];
+    if (def) knownStatuses[statusId] = def;
   }
 
   const validTargetsByCardIndex: Record<number, string[]> = {};
-  if (viewer?.alive && state.phase === "action_select" && activePlayer.id === viewerPlayerId) {
-    for (let i = 0; i < viewer.hand.length; i++) {
-      const cardId = viewer.hand[i];
-      const def = cardId ? registry.cards[cardId] : undefined;
-      if (!def || def.category === "armor") continue;
-      validTargetsByCardIndex[i] = getValidTargets(state, viewer.id, def);
+  if (viewer && state.phase === "action_select" && waiting?.id === viewerPlayerId) {
+    for (const [index, held] of viewer.hand.entries()) {
+      const card = registry.cards[seenId(held)];
+      if (card && card.category !== "armor") {
+        validTargetsByCardIndex[index] = getValidTargets(state, viewer.id, card);
+      }
     }
   }
 
@@ -1182,38 +963,38 @@ export function maskMatchStateForPlayer(
     version: state.version,
     lastEventSeq: state.lastEventSeq,
     turn: state.turn,
+    doom: isDoom(state),
     activePlayerId: activePlayer.id,
-    waitingForPlayerId,
+    waitingForPlayerId: waiting?.id ?? null,
     phase: state.phase,
-    players: state.players.map((p) => ({
-      id: p.id,
-      name: p.name,
-      isCpu: p.isCpu,
-      cpuProfile: p.cpuProfile,
-      teamId: p.teamId,
-      hp: p.hp,
-      maxHp: p.maxHp,
-      mp: p.mp,
-      maxMp: p.maxMp,
-      gold: p.gold,
-      handCount: p.hand.length,
-      hand: p.id === viewerPlayerId ? [...p.hand] : undefined,
-      statuses: p.statuses.map((s) => ({ ...s })),
-      alive: p.alive,
-      element: p.element,
-    })),
-    pendingAttack: state.pendingAttack
+    players: maskSnapshots(
+      state.players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        isCpu: p.isCpu,
+        cpuProfile: p.cpuProfile,
+        teamId: p.teamId,
+        hp: p.hp,
+        mp: p.mp,
+        gold: p.gold,
+        handCount: p.hand.length,
+        hand: p.hand,
+        statuses: p.statuses.map((status) => ({ ...status })),
+        alive: p.alive,
+      })),
+      viewerPlayerId,
+    ),
+    pendingAttack: attack
       ? {
-          sourcePlayerId: state.pendingAttack.sourcePlayerId,
-          sourceCardId: state.pendingAttack.sourceCardId,
-          extraCardIds: [...(state.pendingAttack.extraCardIds ?? [])],
-          targetPlayerIds: [...state.pendingAttack.targetPlayerIds],
-          currentDefensePlayerId,
-          element: state.pendingAttack.element,
-          kind: state.pendingAttack.kind,
-          baseDamage: state.pendingAttack.baseDamage,
-          instantDefeat: state.pendingAttack.instantDefeat,
-          bypassDefense: state.pendingAttack.bypassDefense,
+          sourcePlayerId: attack.sourcePlayerId,
+          sourceCardId: attack.sourceCardId,
+          extraCardIds: [...attack.extraCardIds],
+          targetPlayerIds: [...attack.targetPlayerIds],
+          currentDefensePlayerId: state.phase === "defense_prompt" ? (waiting?.id ?? null) : null,
+          element: attack.element,
+          baseDamage: attack.baseDamage,
+          unblockable: attack.unblockable,
+          instantDefeat: attack.instantDefeat,
         }
       : null,
     validTargetsByCardIndex,
@@ -1228,20 +1009,21 @@ export function maskMatchStateForPlayer(
 
 /**
  * 相手の手札が分かる情報をイベントから取り除く。
- * ドローと捨札は「何枚か」は公開情報だが「どのカードか」は本人だけが知ってよい。
+ * 授かった・失ったのが「何枚か」は公開情報だが、「どのカードか」は本人だけが知ってよい。
  */
 export function maskEventsForPlayer(
   events: readonly BattleEvent[],
   viewerPlayerId: string,
 ): BattleEvent[] {
   return events.map((event) => {
-    if (event.type !== "card.drawn" && event.type !== "card.discarded") return event;
-    const handOwnerId = event.targetId ?? event.actorId;
-    if (handOwnerId === viewerPlayerId) return event;
-
+    const players = event.players && maskSnapshots(event.players, viewerPlayerId);
+    const isSecret = event.type === "card.drawn" || event.type === "card.discarded";
+    if (!isSecret || event.targetId === viewerPlayerId) return { ...event, players };
     const { cardId: _cardId, meta: _meta, ...visible } = event;
-    return event.type === "card.drawn"
-      ? { ...visible, message: event.message.replace(/「[^」]*」を引いた$/, "カードを1枚引いた") }
-      : visible;
+    return {
+      ...visible,
+      players,
+      message: event.message.replace(/「[^」]*」を授かった$/, "カードを1枚授かった"),
+    };
   });
 }

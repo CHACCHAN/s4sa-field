@@ -19,7 +19,7 @@ export interface CardBlueprint {
   category: CardDefinition["category"];
   element: Element;
   costMp: number;
-  costGold: number;
+  price: number;
   drawWeight: number;
   tier: CardTier;
   effectGraph: EffectGraphV1;
@@ -32,17 +32,22 @@ export interface CardBlueprint {
 export function buildCard(blueprint: CardBlueprint): CardDefinition {
   return {
     ...blueprint,
+    costMp: blueprint.category === "miracle" ? blueprint.costMp : 0,
     ...inferCardMechanics(blueprint.effectGraph, blueprint.category),
   };
 }
 
-/** 標準カードの記述形式。id の重複記述や自動判定できる項目は書かない。 */
-export type StandardCardSource = Omit<
+/**
+ * 標準カードの記述形式。id の重複記述や自動判定できる項目は書かない。
+ * MP・値段・引きやすさは、書かなければ強さに見合った目安になる。
+ */
+export type StandardCardSource = Pick<
   CardBlueprint,
-  "tier" | "effectGraph" | "imageUrl" | "tags"
-> & {
-  effectGraph: Omit<EffectGraphV1, "id">;
-};
+  "id" | "name" | "description" | "category" | "element" | "vfxPreset"
+> &
+  Partial<Pick<CardBlueprint, "costMp" | "price" | "drawWeight">> & {
+    effectGraph: Omit<EffectGraphV1, "id">;
+  };
 
 export interface CardPack {
   id: string;
@@ -76,7 +81,14 @@ export function defineCardPack(input: {
     const report = evaluateCardBalance({ ...source, effectGraph }, DEFAULT_BALANCE_CONFIG);
     if (!report.valid) fail(report.violations.map((v) => v.message).join(" / "));
 
-    return buildCard({ ...source, effectGraph, tier: report.tier });
+    return buildCard({
+      ...source,
+      effectGraph,
+      tier: report.tier,
+      costMp: source.costMp ?? report.recommendedMp,
+      price: source.price ?? report.recommendedPrice,
+      drawWeight: source.drawWeight ?? report.recommendedDrawWeight,
+    });
   });
   return { id: input.id, name: input.name, cards };
 }

@@ -89,7 +89,7 @@ export interface CurrentCardContext {
   category?: CardCategory;
   element?: Element;
   costMp?: number;
-  costGold?: number;
+  price?: number;
   drawWeight?: number;
   effectGraph?: EffectGraphV1;
   vfxPreset?: VfxPresetV1 | null;
@@ -155,18 +155,18 @@ const OPENAI_TOOLS = [
     function: {
       name: "evaluate_balance",
       description:
-        "Evaluates a card effect graph with the shared S4SA Field balance engine (80% HP cap, NetPower, tier classification, recommended cost & drawWeight).",
+        "Evaluates a card effect graph with the shared S4SA Field balance engine (80% HP cap, NetPower, tier classification, recommended MP, price & drawWeight).",
       parameters: {
         type: "object",
         required: ["effectGraph"],
         properties: {
           effectGraph: { type: "object", description: "EffectGraphV1 JSON object" },
           costMp: { type: "integer", minimum: 0 },
-          costGold: { type: "integer", minimum: 0 },
+          price: { type: "integer", minimum: 1 },
           drawWeight: { type: "integer", minimum: 1, maximum: 100 },
           category: {
             type: "string",
-            enum: ["weapon", "armor", "miracle", "item", "status"],
+            enum: ["weapon", "armor", "miracle", "item"],
           },
         },
       },
@@ -204,14 +204,14 @@ const OPENAI_TOOLS = [
           description: { type: "string" },
           category: {
             type: "string",
-            enum: ["weapon", "armor", "miracle", "item", "status"],
+            enum: ["weapon", "armor", "miracle", "item"],
           },
           element: {
             type: "string",
             enum: ["none", "fire", "water", "wood", "earth", "light", "dark"],
           },
           costMp: { type: "integer", minimum: 0 },
-          costGold: { type: "integer", minimum: 0 },
+          price: { type: "integer", minimum: 1 },
           effectGraph: { type: "object" },
           vfxPreset: { type: ["object", "null"] },
           summary: { type: "string" },
@@ -223,7 +223,8 @@ const OPENAI_TOOLS = [
 
 const SYSTEM_PROMPT = [
   "You help players of S4SA Field design a card inside its card workshop. Reply in plain, short Japanese without technical terms.",
-  "The game: every player starts with 40 HP and wins by bringing the others to 0. Cards cost MP and gold (¥). Each turn a player draws one card, gains 1 MP and 1 ¥, then uses cards or prays (draw one more, +2 MP, +2 ¥).",
+  "The game: every player starts with 40 HP and 9 cards, and wins by bringing the others to 0. On their turn a player uses one weapon, item, or miracle; every used card is replaced at the end of the turn. Weapons, armor and items are free. Only miracles cost MP, and they stay in hand. Every card has a price (¥) used only for trading.",
+  "Attacks are blocked by armor of the matching element: fire by water, water by fire, wood by earth, earth by wood, none by anything. Light attacks cannot be blocked by armor. Dark attacks defeat the target if any damage gets through. A weapon damage node with plus=true can be stacked on another weapon; hitRate below 1 is used for attacks that target everyone.",
   "A finished card goes into everyone's deck, so keep it fun for both sides: one clear idea per card, a short evocative Japanese name, and a one-sentence description that states exactly what happens.",
   "Effects are EffectGraphV1 JSON and visuals are VfxPresetV1 JSON (at most 3 layers). Call get_editor_catalog when unsure which parts exist.",
   "Call evaluate_balance before proposing. Use simulate_card when the card is unusual.",
@@ -290,9 +291,8 @@ export class AiService {
       case "evaluate_balance": {
         const report = editorService.evaluateBalance({
           effectGraph: rawArgs.effectGraph ?? currentCard?.effectGraph,
-          costMp: typeof rawArgs.costMp === "number" ? rawArgs.costMp : (currentCard?.costMp ?? 0),
-          costGold:
-            typeof rawArgs.costGold === "number" ? rawArgs.costGold : (currentCard?.costGold ?? 0),
+          costMp: typeof rawArgs.costMp === "number" ? rawArgs.costMp : currentCard?.costMp,
+          price: typeof rawArgs.price === "number" ? rawArgs.price : currentCard?.price,
           drawWeight:
             typeof rawArgs.drawWeight === "number" ? rawArgs.drawWeight : currentCard?.drawWeight,
           category:
@@ -336,13 +336,8 @@ export class AiService {
                 ? (candidateRaw.element as Element)
                 : (currentCard?.element ?? "none"),
             costMp:
-              typeof candidateRaw.costMp === "number"
-                ? candidateRaw.costMp
-                : (currentCard?.costMp ?? 0),
-            costGold:
-              typeof candidateRaw.costGold === "number"
-                ? candidateRaw.costGold
-                : (currentCard?.costGold ?? 0),
+              typeof candidateRaw.costMp === "number" ? candidateRaw.costMp : currentCard?.costMp,
+            price: typeof candidateRaw.price === "number" ? candidateRaw.price : currentCard?.price,
             drawWeight:
               typeof candidateRaw.drawWeight === "number"
                 ? candidateRaw.drawWeight
@@ -401,9 +396,10 @@ export class AiService {
         const balanceReport = effectiveGraph
           ? editorService.evaluateBalance({
               effectGraph: effectiveGraph,
-              costMp: proposal.costMp ?? currentCard?.costMp ?? 0,
-              costGold: proposal.costGold ?? currentCard?.costGold ?? 0,
+              costMp: proposal.costMp ?? currentCard?.costMp,
+              price: proposal.price ?? currentCard?.price,
               category: proposal.category ?? currentCard?.category ?? "weapon",
+              element: proposal.element ?? currentCard?.element,
             })
           : undefined;
 
@@ -452,8 +448,8 @@ export class AiService {
     const balanceCallId = `call_${randomUUID().slice(0, 8)}`;
     const balanceArgs = {
       effectGraph: proposal.effectGraph,
-      costMp: proposal.costMp ?? 0,
-      costGold: proposal.costGold ?? 0,
+      costMp: proposal.costMp,
+      price: proposal.price,
       category: proposal.category ?? "weapon",
     };
     emit({
@@ -479,8 +475,8 @@ export class AiService {
         description: proposal.description ?? "",
         category: proposal.category ?? "weapon",
         element: proposal.element ?? "none",
-        costMp: proposal.costMp ?? 0,
-        costGold: proposal.costGold ?? 0,
+        costMp: proposal.costMp,
+        price: proposal.price,
         effectGraph: proposal.effectGraph,
         vfxPreset: proposal.vfxPreset,
       },

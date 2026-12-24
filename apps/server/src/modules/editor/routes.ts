@@ -1,4 +1,9 @@
-import { type ApiError, cardCategorySchema, simulateCardRequestSchema } from "@s4sa-field/shared";
+import {
+  type ApiError,
+  cardCategorySchema,
+  elementSchema,
+  simulateCardRequestSchema,
+} from "@s4sa-field/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { type Logger, serializeError } from "../../infra/logger";
@@ -13,9 +18,10 @@ const validateBodySchema = z.object({
 const evaluateBalanceBodySchema = z.object({
   effectGraph: z.unknown(),
   costMp: z.number().int().min(0).max(99).optional(),
-  costGold: z.number().int().min(0).max(999).optional(),
+  price: z.number().int().min(1).max(99).optional(),
   drawWeight: z.number().int().min(1).max(100).optional(),
   category: cardCategorySchema.optional(),
+  element: elementSchema.optional(),
 });
 
 function apiError(code: string, message: string, details?: unknown): ApiError {

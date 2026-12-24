@@ -4,16 +4,16 @@ import type { CompareOp, EventHook, MathOp } from "@s4sa-field/shared";
 
 export const EVENT_LABELS: Record<EventHook, string> = {
   "action.declared": "カードを使ったとき",
-  "turn.start": "ターンの始め",
-  "turn.end": "ターンの終わり",
+  "turn.start": "番の始め",
+  "turn.end": "番の終わり",
   "target.resolve": "狙いが決まるとき",
   "damage.calculate": "ダメージを計算するとき",
   "defense.prompt": "防御を選ぶとき",
   "defense.resolve": "防御したとき",
   "damage.before_apply": "ダメージを受ける直前",
   "damage.after_apply": "ダメージを受けた後",
-  "status.apply": "状態異常になったとき",
-  "status.tick": "状態異常が進むとき",
+  "status.apply": "病や災いがついたとき",
+  "status.tick": "病が進むとき",
   "resource.change": "MPや¥が変わったとき",
   "player.defeated": "誰かが倒れたとき",
 };

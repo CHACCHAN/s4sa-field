@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { ApiError, MaskedMatchView } from "@s4sa-field/shared";
+import {
+  type ApiError,
+  type MaskedMatchView,
+  NODE_CATALOG,
+  OFFICIAL_CARDS,
+  OFFICIAL_STATUSES,
+} from "@s4sa-field/shared";
 import { createApp } from "../src/app";
 import { parseEnv } from "../src/config/env";
 import { SESSION_COOKIE_NAME } from "../src/modules/auth";
@@ -56,8 +62,8 @@ describe("practice match & catalog endpoints", () => {
       cards: unknown[];
       statuses: unknown[];
     };
-    expect(body.cards.length).toBe(36);
-    expect(body.statuses.length).toBe(8);
+    expect(body.cards).toHaveLength(OFFICIAL_CARDS.length);
+    expect(body.statuses).toHaveLength(OFFICIAL_STATUSES.length);
   });
 
   test("GET /api/editor/catalog returns live nodeCatalog, vfxEmitters, and eventHooks", async () => {
@@ -81,7 +87,7 @@ describe("practice match & catalog endpoints", () => {
     };
     expect(body.irVersion).toBe(1);
     expect(body.vfxVersion).toBe(1);
-    expect(body.nodeCatalog.length).toBeGreaterThanOrEqual(24);
+    expect(body.nodeCatalog).toHaveLength(NODE_CATALOG.length);
     expect(body.vfxEmitters.length).toBe(6);
     expect(body.eventHooks.length).toBe(13);
   });
@@ -314,27 +320,24 @@ describe("match service", () => {
     expect(longest).toBeGreaterThan(200);
   });
 
-  test("古い形で保存された対戦も、足りない設定を補って続けられる", async () => {
+  test("前のルールで始まった対戦は、見つからないものとして片づける", async () => {
     const { store, service } = makeService();
     const { matchId } = await service.startOnlineMatch({
       mode: "online",
       players: [
-        { id: "a", name: "A", isCpu: false, element: "none" },
-        { id: "b", name: "B", isCpu: false, element: "none" },
+        { id: "a", name: "A", isCpu: false },
+        { id: "b", name: "B", isCpu: false },
       ],
     });
     const record = assertPresent(await store.getMatch(matchId), "record");
-    const config: Partial<typeof record.state.config> = record.state.config;
-    delete config.turnDraw;
-    delete config.turnIncome;
-    record.turnDeadlineAt = new Date(0).toISOString();
+    const state: Partial<typeof record.state> = record.state;
+    delete state.doomTurn;
     await store.saveMatch(record, []);
 
-    expect(await service.tickExpiredMatches()).toBe(1);
-    const { view } = await service.getMatchState("a", matchId);
-    for (const player of view.players) {
-      expect(Number.isFinite(player.mp) && Number.isFinite(player.gold)).toBe(true);
-    }
+    expect(await service.getProgress(matchId)).toEqual({ status: "missing" });
+    expect(service.getMatchState("a", matchId)).rejects.toMatchObject({ status: 404 });
+    expect(await service.tickExpiredMatches()).toBe(0);
+    expect(await store.listTimedMatchIds()).toEqual([]);
   });
 
   test("保存期限の切れた対戦は、見張りから外す", async () => {
@@ -342,8 +345,8 @@ describe("match service", () => {
     const { matchId } = await service.startOnlineMatch({
       mode: "online",
       players: [
-        { id: "a", name: "A", isCpu: false, element: "none" },
-        { id: "b", name: "B", isCpu: false, element: "none" },
+        { id: "a", name: "A", isCpu: false },
+        { id: "b", name: "B", isCpu: false },
       ],
     });
     expect(await store.listTimedMatchIds()).toEqual([matchId]);

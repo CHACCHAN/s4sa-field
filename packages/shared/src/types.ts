@@ -4,7 +4,7 @@ export const ELEMENTS = ["none", "fire", "water", "wood", "earth", "light", "dar
 export const elementSchema = z.enum(ELEMENTS);
 export type Element = z.infer<typeof elementSchema>;
 
-export const CARD_CATEGORIES = ["weapon", "armor", "miracle", "item", "status"] as const;
+export const CARD_CATEGORIES = ["weapon", "armor", "miracle", "item", "trade", "status"] as const;
 export const cardCategorySchema = z.enum(CARD_CATEGORIES);
 export type CardCategory = z.infer<typeof cardCategorySchema>;
 

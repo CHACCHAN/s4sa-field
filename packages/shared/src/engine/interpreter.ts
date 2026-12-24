@@ -9,14 +9,27 @@ import {
   type TargetSelectMode,
   validateEffectGraph,
 } from "../ir";
-import type { Element } from "../types";
+import type { CardCategory, Element } from "../types";
 import { nextFloat, nextInt, nextWeightedIndex } from "./prng";
+import {
+  currentStatusId,
+  DEFAULT_BLESSING_TURNS,
+  DISEASE_HP,
+  DISEASE_WORSEN_RATE,
+  diseaseOf,
+  hasStatus,
+  isBlessing,
+  isDisease,
+  nextDisease,
+  withoutStatus,
+} from "./statuses";
 import type {
   BattleEvent,
   CardDefinition,
   EffectRegistry,
+  HandCard,
   MatchState,
-  PendingStatusApplication,
+  PlayerSnapshot,
   PlayerState,
   TargetScope,
 } from "./types";
@@ -31,9 +44,7 @@ export interface DefenseEvalResult {
   mitigateFlat: number;
   mitigateRatio: number;
   negated: boolean;
-  reflected: boolean;
-  reflectRatio: number;
-  dodged: boolean;
+  reflected: "attacker" | "random" | null;
 }
 
 export interface StagedDamageEffect {
@@ -41,7 +52,6 @@ export interface StagedDamageEffect {
   element: Element;
   kind: DamageKind;
   ignoreDefense: boolean;
-  targetIds: string[];
   isSelfDamage: boolean;
 }
 
@@ -50,28 +60,23 @@ export interface ExecutionContext {
   events: BattleEvent[];
   registry: EffectRegistry;
   hook: EventHook;
+  /** 使った人。防いでいるときは、攻撃してきた人 */
   actorId: string;
+  /** 効果の持ち主。防いでいるときは、防いだ人 */
   ownerId: string;
-  statusId?: string;
-  cardDef?: CardDefinition;
-  selectedTargetId?: string;
+  cardDef: CardDefinition;
   targetIds: string[];
   targetScope: TargetScope;
   attackElement: Element;
-  defenseElement: Element;
   damageAmount: number;
   stepBudget: StepBudget;
   chainDepth: number;
-  /** True when evaluating a card during action_select that may stage a PendingAttack. */
-  stageOffensiveActions?: boolean;
+  /** 攻撃を、相手が防いでから当てるために溜めておくか */
+  stageOffensiveActions: boolean;
   stagedDamages: StagedDamageEffect[];
-  stagedInstantDefeat: { targetIds: string[]; bypassDefense: boolean } | null;
-  stagedStatuses: Array<PendingStatusApplication & { targetIds: string[] }>;
+  stagedInstantDefeat: { bypassDefense: boolean } | null;
+  stagedStatuses: Array<{ statusId: string; turns?: number }>;
   defenseResult: DefenseEvalResult;
-  actionCanceled: boolean;
-  actionFizzled: boolean;
-  targetRandomized: boolean;
-  damageSplitTriggered: boolean;
   vfxEmitted: boolean;
 }
 
@@ -79,46 +84,162 @@ export function createStepBudget(maxSteps: number): StepBudget {
   return { used: 0, max: Math.max(1, maxSteps), limitHit: false };
 }
 
+function snapshotOf(player: PlayerState): PlayerSnapshot {
+  return {
+    id: player.id,
+    hp: player.hp,
+    mp: player.mp,
+    gold: player.gold,
+    handCount: player.hand.length,
+    alive: player.alive,
+    statuses: player.statuses.map((status) => ({ ...status })),
+    hand: player.hand.map((held) => ({ ...held })),
+  };
+}
+
 export function pushEvent(
   state: MatchState,
   events: BattleEvent[],
-  partial: Omit<BattleEvent, "seq" | "turn">,
+  partial: Omit<BattleEvent, "seq" | "turn" | "players">,
 ): BattleEvent {
   state.lastEventSeq += 1;
   const event: BattleEvent = {
     seq: state.lastEventSeq,
     turn: state.turn,
     ...partial,
-    players: state.players.map((p) => ({
-      id: p.id,
-      hp: p.hp,
-      maxHp: p.maxHp,
-      mp: p.mp,
-      gold: p.gold,
-      handCount: p.hand.length,
-      alive: p.alive,
-      statuses: p.statuses.map((status) => ({ ...status })),
-    })),
+    players: state.players.map(snapshotOf),
   };
   events.push(event);
   return event;
 }
 
 function getPlayer(state: MatchState, id: string | undefined): PlayerState | undefined {
-  if (!id) return undefined;
-  return state.players.find((p) => p.id === id);
+  return id ? state.players.find((p) => p.id === id) : undefined;
 }
 
-function getEnemyPlayers(state: MatchState, actor: PlayerState): PlayerState[] {
-  return state.players.filter((p) => {
-    if (!p.alive || p.id === actor.id) return false;
-    if (actor.teamId && p.teamId && actor.teamId === p.teamId) return false;
-    return true;
+export function isAlly(a: PlayerState, b: PlayerState): boolean {
+  return a.id === b.id || Boolean(a.teamId && a.teamId === b.teamId);
+}
+
+export function getEnemyPlayers(state: MatchState, actor: PlayerState): PlayerState[] {
+  return state.players.filter((p) => p.alive && !isAlly(actor, p));
+}
+
+/** 乱数を 1 つ進めて、確率どおりに起きたかを返す */
+export function rollChance(state: MatchState, probability: number): boolean {
+  if (probability >= 1) return true;
+  if (probability <= 0) return false;
+  const sample = nextFloat(state);
+  state.prngState = sample.prngState;
+  return sample.value < probability;
+}
+
+export function pickRandom<T>(state: MatchState, items: readonly T[]): T | undefined {
+  if (items.length === 0) return undefined;
+  const pick = nextInt(state, items.length);
+  state.prngState = pick.prngState;
+  return items[pick.value];
+}
+
+/* ------------------------------------------------------------------ 手札 */
+
+/**
+ * 授かるカードの種類の割合。種類を先に決めるので、工房でどの種類のカードが増えても、
+ * 武器と防具の釣り合いは変わらない。
+ */
+export const CATEGORY_RATE: Record<Exclude<CardCategory, "status">, number> = {
+  weapon: 42,
+  armor: 32,
+  miracle: 8,
+  item: 10,
+  trade: 8,
+};
+
+/** 終末に、カードの代わりに影が現れる確率と、受けるダメージ（弱い順） */
+export const DOOM_SHADOW_RATE = 0.25;
+const DOOM_SHADOWS = [
+  { damage: 10, weight: 6 },
+  { damage: 20, weight: 3 },
+  { damage: 30, weight: 1 },
+] as const;
+
+export function isDoom(state: Pick<MatchState, "turn" | "doomTurn">): boolean {
+  return state.turn >= state.doomTurn;
+}
+
+function pickCard(state: MatchState, registry: EffectRegistry): CardDefinition | undefined {
+  const cards = Object.values(registry.cards);
+  const inDeck = (category: CardCategory) =>
+    cards.filter((card) => card.category === category && card.drawWeight > 0);
+  const kinds = (Object.keys(CATEGORY_RATE) as Array<keyof typeof CATEGORY_RATE>)
+    // 終末は早く決着させるため、武器だけになる
+    .filter((category) => !isDoom(state) || category === "weapon")
+    .map((category) => ({ rate: CATEGORY_RATE[category], pool: inDeck(category) }))
+    .filter((kind) => kind.pool.length > 0);
+  if (kinds.length === 0) return pickRandom(state, cards);
+
+  const kind = nextWeightedIndex(
+    state,
+    kinds.map(({ rate }) => rate),
+  );
+  state.prngState = kind.prngState;
+  const pool = kinds[kind.value]?.pool ?? [];
+  const pick = nextWeightedIndex(
+    state,
+    pool.map((card) => card.drawWeight),
+  );
+  state.prngState = pick.prngState;
+  return pool[pick.value];
+}
+
+/** 夢の中では、同じ使い方の別のカードに見えることがある */
+function dreamOf(
+  state: MatchState,
+  registry: EffectRegistry,
+  card: CardDefinition,
+): string | undefined {
+  if (card.category === "miracle" || card.category === "trade") return undefined;
+  if (!rollChance(state, 0.5)) return undefined;
+  const lookalikes = Object.values(registry.cards).filter(
+    (other) =>
+      other.id !== card.id &&
+      other.category === card.category &&
+      other.tier === card.tier &&
+      other.targetScope === card.targetScope &&
+      other.isPlus === card.isPlus &&
+      (other.guardStyle === "block") === (card.guardStyle === "block"),
+  );
+  return pickRandom(state, lookalikes)?.id;
+}
+
+/** 本人に見えているカード */
+export function seenId(held: HandCard): string {
+  return held.seenAs ?? held.id;
+}
+
+/**
+ * 手札がいっぱいなら、いちばん古い奇跡を手放す。
+ * 使っても減らない奇跡だけで手札が埋まり、何も授かれなくなるのを防ぐ。
+ */
+function makeRoom(
+  state: MatchState,
+  events: BattleEvent[],
+  registry: EffectRegistry,
+  player: PlayerState,
+): boolean {
+  if (player.hand.length < state.config.maxHandSize) return true;
+  // 終末は必ず決着がつくように、いっぱいでも武器か影が届く
+  const oldest = player.hand.find((held) => held.kept) ?? (isDoom(state) ? player.hand[0] : null);
+  if (!oldest) return false;
+  player.hand = player.hand.filter((held) => held !== oldest);
+  pushEvent(state, events, {
+    type: "card.discarded",
+    actorId: player.id,
+    targetId: player.id,
+    cardId: seenId(oldest),
+    message: `${player.name}の「${registry.cards[seenId(oldest)]?.name ?? "カード"}」は、力を失って消えた`,
   });
-}
-
-function getCardPoolIds(registry: EffectRegistry): string[] {
-  return Object.keys(registry.cards);
+  return true;
 }
 
 export function drawCardsForPlayer(
@@ -128,76 +249,142 @@ export function drawCardsForPlayer(
   playerId: string,
   count: number,
   reason = "draw",
-): string[] {
+): void {
   const player = getPlayer(state, playerId);
-  if (!player?.alive || count <= 0) return [];
-  const poolIds = getCardPoolIds(registry);
-  if (poolIds.length === 0) return [];
-  const weights = poolIds.map((id) => Math.max(0, registry.cards[id]?.drawWeight ?? 1));
-  const drawn: string[] = [];
+  if (!player) return;
 
-  for (let i = 0; i < count; i++) {
-    if (player.hand.length >= state.config.maxHandSize) {
-      break;
+  for (let i = 0; i < count && player.alive; i++) {
+    if (!makeRoom(state, events, registry, player)) return;
+    if (isDoom(state) && rollChance(state, DOOM_SHADOW_RATE)) {
+      const size = nextWeightedIndex(
+        state,
+        DOOM_SHADOWS.map((shadow) => shadow.weight),
+      );
+      state.prngState = size.prngState;
+      const damage = DOOM_SHADOWS[size.value]?.damage ?? 10;
+      pushEvent(state, events, {
+        type: "doom.struck",
+        targetId: player.id,
+        amount: damage,
+        message: `終末の影が、${player.name}に忍び寄る！`,
+      });
+      applyDirectDamage(state, events, player.id, player.id, damage, "none", "doom");
+      continue;
     }
-    const pick = nextWeightedIndex(state, weights);
-    state.prngState = pick.prngState;
-    const cardId = poolIds[pick.value];
-    if (!cardId) continue;
-    player.hand.push(cardId);
-    drawn.push(cardId);
-    const cardName = registry.cards[cardId]?.name ?? cardId;
+    const card = pickCard(state, registry);
+    if (!card) return;
+    const seenAs = hasStatus(player, "dream") ? dreamOf(state, registry, card) : undefined;
+    const held: HandCard = { id: card.id, ...(seenAs ? { seenAs } : {}) };
+    player.hand.push(held);
+    const seen = registry.cards[seenId(held)] ?? card;
     pushEvent(state, events, {
       type: "card.drawn",
       actorId: player.id,
       targetId: player.id,
-      cardId,
+      cardId: seen.id,
       reason,
-      message: `${player.name}は「${cardName}」を引いた`,
+      message: `${player.name}は「${seen.name}」を授かった`,
     });
   }
-  return drawn;
 }
+
+/** 手札にカードを加える。いっぱいなら、ほかの 1 枚が押し出される。 */
+export function giveCard(
+  state: MatchState,
+  events: BattleEvent[],
+  player: PlayerState,
+  cardId: string,
+): void {
+  if (player.hand.length >= state.config.maxHandSize) discardRandomCard(state, events, player);
+  player.hand.push({ id: cardId });
+}
+
+export function discardRandomCard(
+  state: MatchState,
+  events: BattleEvent[],
+  player: PlayerState,
+): void {
+  const loose = player.hand.filter((held) => !held.kept);
+  const lost = pickRandom(state, loose);
+  if (!lost) return;
+  player.hand = player.hand.filter((held) => held !== lost);
+  pushEvent(state, events, {
+    type: "card.discarded",
+    actorId: player.id,
+    targetId: player.id,
+    cardId: seenId(lost),
+    message: `${player.name}は手札を1枚失った`,
+  });
+}
+
+/* ------------------------------------------------------------------ 状態 */
 
 export function applyStatusToPlayer(
   state: MatchState,
   events: BattleEvent[],
   registry: EffectRegistry,
   targetId: string,
-  statusId: string,
-  turns: number,
-  ownerId: string,
-  stacks = 1,
+  rawStatusId: string,
+  turns: number | undefined,
+  actorId: string,
 ): void {
   const target = getPlayer(state, targetId);
-  if (!target?.alive || turns <= 0) return;
+  const statusId = currentStatusId(rawStatusId);
+  const def = registry.statuses[statusId];
+  if (!target?.alive || !def) return;
 
-  const statusDef = registry.statuses[statusId];
-  const maxStacks = statusDef?.maxStacks ?? 3;
-  const existing = target.statuses.find((s) => s.statusId === statusId);
-  if (existing) {
-    existing.remainingTurns = Math.max(existing.remainingTurns, turns);
-    existing.stacks = Math.min(maxStacks, existing.stacks + stacks);
-    existing.ownerId = ownerId;
-  } else {
-    target.statuses.push({
-      statusId,
-      remainingTurns: turns,
-      stacks: Math.min(maxStacks, stacks),
-      ownerId,
-    });
+  // 病にかかっている人が病を受けると、いまの病が 1 つ先へ進む
+  if (isDisease(statusId) && diseaseOf(target)) {
+    worsenDisease(state, events, registry, target, actorId);
+    return;
   }
 
-  const label = statusDef?.name ?? statusId;
+  const remainingTurns = isBlessing(statusId) ? (turns ?? DEFAULT_BLESSING_TURNS) : null;
+  target.statuses = [...withoutStatus(target.statuses, statusId), { statusId, remainingTurns }];
   pushEvent(state, events, {
     type: "status.applied",
-    actorId: ownerId,
+    actorId,
     targetId: target.id,
     statusId,
-    amount: turns,
-    element: statusDef?.element ?? "none",
-    vfxPreset: statusDef?.vfxPreset,
-    message: `${target.name}に「${label}」がついた（${turns}ターン）`,
+    element: def.element,
+    vfxPreset: def.vfxPreset,
+    message: `${target.name}に「${def.name}」がついた`,
+  });
+}
+
+export function worsenDisease(
+  state: MatchState,
+  events: BattleEvent[],
+  registry: EffectRegistry,
+  target: PlayerState,
+  actorId?: string,
+): void {
+  const stage = diseaseOf(target);
+  if (!stage || !target.alive) return;
+  const next = nextDisease(stage);
+  const label = registry.statuses[next ?? stage]?.name ?? "病";
+  if (!next) {
+    pushEvent(state, events, {
+      type: "status.worsened",
+      actorId,
+      targetId: target.id,
+      statusId: stage,
+      message: `${target.name}は「${label}」に召された`,
+    });
+    markPlayerDefeated(state, events, target, actorId, stage);
+    return;
+  }
+  target.statuses = [
+    ...withoutStatus(target.statuses, stage),
+    { statusId: next, remainingTurns: null },
+  ];
+  pushEvent(state, events, {
+    type: "status.worsened",
+    actorId,
+    targetId: target.id,
+    statusId: next,
+    vfxPreset: registry.statuses[next]?.vfxPreset,
+    message: `${target.name}の病が「${label}」に進んだ`,
   });
 }
 
@@ -210,75 +397,63 @@ export function removeStatusFromPlayer(
   mode: "single" | "all_negative" | "all" = "single",
 ): void {
   const target = getPlayer(state, targetId);
-  if (!target || target.statuses.length === 0) return;
+  if (!target) return;
+  const wanted = currentStatusId(statusId);
+  const matches = (id: string) =>
+    mode === "all" ||
+    (mode === "all_negative"
+      ? !isBlessing(id)
+      : // 病はどの段階でも、同じ薬で治る
+        id === wanted || (isDisease(wanted) && isDisease(id)));
 
-  const positiveIds = new Set(["taunt_redirect", "stealth_untargetable", "damage_split"]);
-  const removedIds: string[] = [];
-
-  if (mode === "all") {
-    for (const s of target.statuses) removedIds.push(s.statusId);
-    target.statuses = [];
-  } else if (mode === "all_negative") {
-    const keep: typeof target.statuses = [];
-    for (const s of target.statuses) {
-      if (positiveIds.has(s.statusId)) {
-        keep.push(s);
-      } else {
-        removedIds.push(s.statusId);
-      }
-    }
-    target.statuses = keep;
-  } else {
-    const keep: typeof target.statuses = [];
-    let removedOne = false;
-    for (const s of target.statuses) {
-      if (!removedOne && s.statusId === statusId) {
-        removedIds.push(s.statusId);
-        removedOne = true;
-      } else {
-        keep.push(s);
-      }
-    }
-    target.statuses = keep;
-  }
-
-  for (const id of removedIds) {
-    const label = registry.statuses[id]?.name ?? id;
+  const removed = target.statuses.filter((status) => matches(status.statusId));
+  target.statuses = target.statuses.filter((status) => !matches(status.statusId));
+  for (const { statusId: id } of removed) {
+    // 夢から覚めると、手札が本当の姿に戻る
+    if (id === "dream") target.hand = target.hand.map(({ seenAs: _seenAs, ...held }) => held);
     pushEvent(state, events, {
       type: "status.removed",
       targetId: target.id,
       statusId: id,
-      message: `${target.name}の「${label}」が消えた`,
+      message: `${target.name}の「${registry.statuses[id]?.name ?? id}」が消えた`,
     });
   }
 }
 
-export function decrementStatusOnPlayer(
+/** 番のはじめに、加護の残りを 1 つ減らす。 */
+export function tickBlessings(
   state: MatchState,
   events: BattleEvent[],
   registry: EffectRegistry,
-  targetId: string,
-  statusId: string,
-  amount = 1,
+  player: PlayerState,
 ): void {
-  const target = getPlayer(state, targetId);
-  if (!target) return;
-  const idx = target.statuses.findIndex((s) => s.statusId === statusId);
-  if (idx === -1) return;
-  const status = target.statuses[idx];
-  if (!status) return;
-  status.remainingTurns -= amount;
-  if (status.remainingTurns <= 0) {
-    target.statuses.splice(idx, 1);
-    const label = registry.statuses[statusId]?.name ?? statusId;
-    pushEvent(state, events, {
-      type: "status.expired",
-      targetId: target.id,
-      statusId,
-      message: `${target.name}の「${label}」が切れた`,
-    });
+  for (const status of [...player.statuses]) {
+    if (status.remainingTurns === null) continue;
+    status.remainingTurns -= 1;
+    if (status.remainingTurns <= 0) {
+      removeStatusFromPlayer(state, events, registry, player.id, status.statusId);
+    }
   }
 }
+
+/** 番の終わりに、病で HP が動く。ときどき、ひとりでに悪化する。 */
+export function tickDisease(
+  state: MatchState,
+  events: BattleEvent[],
+  registry: EffectRegistry,
+  player: PlayerState,
+): void {
+  const stage = diseaseOf(player);
+  if (!stage || !player.alive) return;
+  const delta = DISEASE_HP[stage];
+  if (delta > 0) applyHealToPlayer(state, events, player.id, player.id, delta, "flat");
+  else applyDirectDamage(state, events, player.id, player.id, -delta, "none", stage);
+  if (player.alive && rollChance(state, DISEASE_WORSEN_RATE)) {
+    worsenDisease(state, events, registry, player);
+  }
+}
+
+/* ------------------------------------------------------------------ HP と資源 */
 
 export function markPlayerDefeated(
   state: MatchState,
@@ -290,6 +465,7 @@ export function markPlayerDefeated(
   if (!target.alive) return;
   target.hp = 0;
   target.alive = false;
+  target.statuses = [];
   pushEvent(state, events, {
     type: "player.defeated",
     actorId,
@@ -297,6 +473,11 @@ export function markPlayerDefeated(
     reason,
     message: `${target.name}は倒れた！`,
   });
+}
+
+/** 割合は、はじめの HP に対する大きさ */
+function toHp(state: MatchState, amount: number, kind: DamageKind): number {
+  return Math.max(0, Math.round(kind === "percent" ? state.config.defaultHp * amount : amount));
 }
 
 export function applyHealToPlayer(
@@ -309,38 +490,15 @@ export function applyHealToPlayer(
 ): void {
   const target = getPlayer(state, targetId);
   if (!target?.alive) return;
-  const amount = Math.max(0, Math.round(kind === "percent" ? target.maxHp * rawAmount : rawAmount));
-  if (amount <= 0) return;
-
-  const hasHellDisease = target.statuses.some(
-    (s) => s.statusId === "hell_disease" && s.remainingTurns > 0,
-  );
-  if (hasHellDisease) {
-    // Hell disease inverts healing into damage.
-    target.hp = Math.max(0, target.hp - amount);
-    pushEvent(state, events, {
-      type: "heal.inverted",
-      actorId,
-      targetId: target.id,
-      amount,
-      reason: "hell_disease",
-      message: `地獄病のせいで、${target.name}への回復が${amount}ダメージに変わった！`,
-    });
-    if (target.hp <= 0) {
-      markPlayerDefeated(state, events, target, actorId, "hell_disease");
-    }
-    return;
-  }
-
-  const prev = target.hp;
-  target.hp = Math.min(target.maxHp, target.hp + amount);
-  const gained = target.hp - prev;
+  const gained = Math.min(state.config.maxHpCap - target.hp, toHp(state, rawAmount, kind));
+  if (gained <= 0) return;
+  target.hp += gained;
   pushEvent(state, events, {
     type: "heal.applied",
     actorId,
     targetId: target.id,
     amount: gained,
-    message: `${target.name}のHPが${gained}回復した（${target.hp}/${target.maxHp}）`,
+    message: `${target.name}のHPが${gained}回復した`,
   });
 }
 
@@ -349,36 +507,22 @@ export function applyResourceChange(
   events: BattleEvent[],
   actorId: string,
   targetId: string,
-  resource: "mp" | "gold" | "max_hp",
+  resource: "mp" | "gold",
   delta: number,
 ): void {
   const target = getPlayer(state, targetId);
   if (!target?.alive) return;
-  const rounded = Math.round(delta);
-  if (rounded === 0) return;
-
-  if (resource === "mp") {
-    target.mp = Math.max(0, Math.min(target.maxMp, target.mp + rounded));
-  } else if (resource === "gold") {
-    target.gold = Math.max(0, target.gold + rounded);
-  } else {
-    target.maxHp = Math.max(1, Math.min(state.config.maxHpCap, target.maxHp + rounded));
-    if (rounded > 0) {
-      target.hp = Math.min(target.maxHp, target.hp + rounded);
-    } else {
-      target.hp = Math.min(target.hp, target.maxHp);
-    }
-  }
-
-  const label = resource === "mp" ? "MP" : resource === "gold" ? "¥" : "最大HP";
+  const before = target[resource];
+  target[resource] = Math.max(0, Math.min(state.config.maxMpCap, before + Math.round(delta)));
+  const moved = target[resource] - before;
+  if (moved === 0) return;
   pushEvent(state, events, {
     type: "resource.changed",
     actorId,
     targetId: target.id,
-    amount: rounded,
+    amount: moved,
     reason: resource,
-    message: `${target.name}の${label}が${Math.abs(rounded)}${rounded < 0 ? "減った" : "増えた"}`,
-    meta: { resource, mp: target.mp, gold: target.gold, maxHp: target.maxHp },
+    message: `${target.name}の${resource === "mp" ? "MP" : "¥"}が${Math.abs(moved)}${moved < 0 ? "減った" : "増えた"}`,
   });
 }
 
@@ -387,19 +531,17 @@ export function applyDirectDamage(
   events: BattleEvent[],
   actorId: string,
   targetId: string,
-  rawAmount: number,
+  damage: number,
   element: Element,
-  kind: DamageKind,
-  reason = "damage",
+  reason: string,
   /** これより下には HP を減らさない */
   minHp = 0,
-): number {
+): void {
   const target = getPlayer(state, targetId);
-  if (!target?.alive) return 0;
-  const full = Math.round(kind === "percent" ? target.maxHp * rawAmount : rawAmount);
-  const amount = Math.max(0, minHp > 0 ? Math.min(full, target.hp - minHp) : full);
-  if (amount <= 0) return 0;
-
+  if (!target?.alive) return;
+  const full = Math.round(damage);
+  const amount = minHp > 0 ? Math.min(full, target.hp - minHp) : full;
+  if (amount <= 0) return;
   target.hp = Math.max(0, target.hp - amount);
   pushEvent(state, events, {
     type: "damage.applied",
@@ -408,16 +550,17 @@ export function applyDirectDamage(
     amount,
     element,
     reason,
-    message: `${target.name}は${amount}ダメージを受けた（残りHP: ${target.hp}）`,
+    message: `${target.name}は${amount}ダメージを受けた`,
   });
-  if (target.hp <= 0) {
-    markPlayerDefeated(state, events, target, actorId, reason);
-  }
-  return amount;
+  if (target.hp <= 0) markPlayerDefeated(state, events, target, actorId, reason);
 }
+
+/* ------------------------------------------------------------------ 効果グラフ */
 
 function resolveRefValue(raw: number | string, ctx: ExecutionContext): number | string {
   if (typeof raw === "number") return raw;
+  const target = getPlayer(ctx.state, ctx.targetIds[0]);
+  const actor = getPlayer(ctx.state, ctx.actorId);
   switch (raw) {
     case "$event.targetScope":
       return ctx.targetScope;
@@ -425,20 +568,18 @@ function resolveRefValue(raw: number | string, ctx: ExecutionContext): number | 
       return ctx.attackElement;
     case "$event.damage":
       return ctx.damageAmount;
-    case "$status.ownerId":
-      return ctx.ownerId;
     case "$actor.id":
       return ctx.actorId;
     case "$actor.hp":
-      return getPlayer(ctx.state, ctx.actorId)?.hp ?? 0;
+      return actor?.hp ?? 0;
     case "$actor.mp":
-      return getPlayer(ctx.state, ctx.actorId)?.mp ?? 0;
+      return actor?.mp ?? 0;
     case "$actor.gold":
-      return getPlayer(ctx.state, ctx.actorId)?.gold ?? 0;
+      return actor?.gold ?? 0;
     case "$target.hp":
-      return getPlayer(ctx.state, ctx.selectedTargetId ?? ctx.targetIds[0])?.hp ?? 0;
+      return target?.hp ?? 0;
     case "$target.mp":
-      return getPlayer(ctx.state, ctx.selectedTargetId ?? ctx.targetIds[0])?.mp ?? 0;
+      return target?.mp ?? 0;
     case "$aliveCount":
       return ctx.state.players.filter((p) => p.alive).length;
     default:
@@ -447,27 +588,12 @@ function resolveRefValue(raw: number | string, ctx: ExecutionContext): number | 
 }
 
 function compareValues(op: CompareOp, left: number | string, right: number | string): boolean {
-  if (typeof left === "number" && typeof right === "number") {
-    switch (op) {
-      case "==":
-        return left === right;
-      case "!=":
-        return left !== right;
-      case "<":
-        return left < right;
-      case "<=":
-        return left <= right;
-      case ">":
-        return left > right;
-      case ">=":
-        return left >= right;
-    }
-  }
+  const numeric = typeof left === "number" && typeof right === "number";
   switch (op) {
     case "==":
-      return String(left) === String(right);
+      return numeric ? left === right : String(left) === String(right);
     case "!=":
-      return String(left) !== String(right);
+      return numeric ? left !== right : String(left) !== String(right);
     case "<":
       return Number(left) < Number(right);
     case "<=":
@@ -495,67 +621,44 @@ function computeMath(op: MathOp, a: number, b: number, min?: number, max?: numbe
       return Math.min(a, b);
     case "max":
       return Math.max(a, b);
-    case "clamp": {
-      const lo = min ?? 0;
-      const hi = max ?? b;
-      return Math.max(lo, Math.min(hi, a));
-    }
+    case "clamp":
+      return Math.max(min ?? 0, Math.min(max ?? b, a));
   }
 }
 
 function selectTargets(mode: TargetSelectMode, ctx: ExecutionContext): string[] {
   const actor = getPlayer(ctx.state, ctx.actorId);
   if (!actor) return [];
-
   switch (mode) {
     case "self":
-      return [actor.id];
+      return [ctx.ownerId];
     case "attacker":
-      return ctx.actorId ? [ctx.actorId] : [];
+      return [ctx.actorId];
     case "selected":
-      if (ctx.selectedTargetId) return [ctx.selectedTargetId];
-      if (ctx.targetIds.length > 0) return [...ctx.targetIds];
-      return [];
+      return [...ctx.targetIds];
     case "all_enemies":
       return getEnemyPlayers(ctx.state, actor).map((p) => p.id);
     case "all_alive":
       return ctx.state.players.filter((p) => p.alive).map((p) => p.id);
     case "random_enemy": {
-      const enemies = getEnemyPlayers(ctx.state, actor);
-      if (enemies.length === 0) return [];
-      const pick = nextInt(ctx.state, enemies.length);
-      ctx.state.prngState = pick.prngState;
-      const chosen = enemies[pick.value];
+      const chosen = pickRandom(ctx.state, getEnemyPlayers(ctx.state, actor));
       return chosen ? [chosen.id] : [];
     }
   }
 }
 
 function elementMatchesFilter(element: Element, filter?: Element[]): boolean {
-  if (!filter || filter.length === 0) return true;
-  return filter.includes(element);
+  return !filter || filter.length === 0 || filter.includes(element);
 }
 
 /**
  * Pure DAG interpreter for EffectGraphV1.
  * Evaluates all nodes reachable from `trigger.on_event` matching `ctx.hook`,
- * enforcing `ctx.stepBudget` and `config.engineMaxChainDepth`.
+ * enforcing `ctx.stepBudget`.
  */
 export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext): void {
-  if (ctx.chainDepth > ctx.state.config.engineMaxChainDepth) {
-    pushEvent(ctx.state, ctx.events, {
-      type: "engine.limit_hit",
-      actorId: ctx.actorId,
-      reason: "max_chain_depth",
-      message: "イベント連鎖深度の上限に達したため処理を中断した",
-    });
-    return;
-  }
-
   const validation = validateEffectGraph(graph);
-  if (!validation.ok) {
-    return;
-  }
+  if (!validation.ok) return;
 
   const nodeMap = new Map<string, EffectNode>();
   const outgoingByNode = new Map<string, EffectEdge[]>();
@@ -576,70 +679,50 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
 
   function consumeStep(): boolean {
     ctx.stepBudget.used += 1;
-    if (ctx.stepBudget.used > ctx.stepBudget.max) {
-      if (!ctx.stepBudget.limitHit) {
-        ctx.stepBudget.limitHit = true;
-        pushEvent(ctx.state, ctx.events, {
-          type: "engine.limit_hit",
-          actorId: ctx.actorId,
-          reason: "max_steps",
-          message: "ノード評価ステップ数の上限に達したため処理を中断した",
-        });
-      }
-      return false;
+    if (ctx.stepBudget.used <= ctx.stepBudget.max) return true;
+    if (!ctx.stepBudget.limitHit) {
+      ctx.stepBudget.limitHit = true;
+      pushEvent(ctx.state, ctx.events, {
+        type: "engine.limit_hit",
+        actorId: ctx.actorId,
+        reason: "max_steps",
+        message: "効果が長すぎるため、ここで止まった",
+      });
     }
-    return true;
+    return false;
   }
 
   function resolveTargetsForNode(nodeId: string): { ids: string[]; mode: TargetSelectMode | null } {
-    const incoming = incomingByNode.get(nodeId) ?? [];
-    for (const edge of incoming) {
-      if (edge.toPort !== "target") continue;
-      const src = nodeMap.get(edge.from);
+    for (const edge of incomingByNode.get(nodeId) ?? []) {
+      const src = edge.toPort === "target" ? nodeMap.get(edge.from) : undefined;
       if (src?.type === "target.select") {
         return { ids: selectTargets(src.params.mode, ctx), mode: src.params.mode };
       }
     }
-    return {
-      ids:
-        ctx.targetIds.length > 0
-          ? [...ctx.targetIds]
-          : ctx.selectedTargetId
-            ? [ctx.selectedTargetId]
-            : [ctx.actorId],
-      mode: null,
-    };
+    return { ids: ctx.targetIds.length > 0 ? [...ctx.targetIds] : [ctx.ownerId], mode: null };
   }
 
   function evalNumberPort(nodeId: string, portName: string, fallback: number): number {
-    const incoming = incomingByNode.get(nodeId) ?? [];
-    const edge = incoming.find((e) => e.toPort === portName);
+    const edge = incomingByNode.get(nodeId)?.find((e) => e.toPort === portName);
     if (!edge) return fallback;
     const cached = numMemo.get(edge.from);
     if (cached !== undefined) return cached;
     const src = nodeMap.get(edge.from);
-    if (!src || !consumeStep()) return fallback;
+    if (src?.type !== "math.op" || !consumeStep()) return fallback;
 
-    if (src.type === "math.op") {
-      const aRaw =
-        src.params.a !== undefined
-          ? resolveRefValue(src.params.a, ctx)
-          : evalNumberPort(src.id, "a", 0);
-      const bRaw =
-        src.params.b !== undefined
-          ? resolveRefValue(src.params.b, ctx)
-          : evalNumberPort(src.id, "b", 0);
-      const result = computeMath(
-        src.params.op,
-        typeof aRaw === "number" ? aRaw : Number(aRaw) || 0,
-        typeof bRaw === "number" ? bRaw : Number(bRaw) || 0,
-        src.params.min,
-        src.params.max,
-      );
-      numMemo.set(src.id, result);
-      return result;
-    }
-    return fallback;
+    const read = (raw: number | string | undefined, port: string) => {
+      const value = raw === undefined ? evalNumberPort(src.id, port, 0) : resolveRefValue(raw, ctx);
+      return Number(value) || 0;
+    };
+    const { op, a, b, min, max } = src.params;
+    const result = computeMath(op, read(a, "a"), read(b, "b"), min, max);
+    numMemo.set(src.id, result);
+    return result;
+  }
+
+  function evalPort(nodeId: string, port: string): boolean | undefined {
+    const edge = incomingByNode.get(nodeId)?.find((e) => e.toPort === port);
+    return edge ? evalBooleanNode(edge.from) : undefined;
   }
 
   function evalBooleanNode(nodeId: string): boolean {
@@ -650,85 +733,61 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
 
     let result = false;
     switch (node.type) {
-      case "cond.chance": {
-        const sample = nextFloat(ctx.state);
-        ctx.state.prngState = sample.prngState;
-        result = sample.value < node.params.probability;
+      case "cond.chance":
+        result = rollChance(ctx.state, node.params.probability);
         break;
-      }
-      case "cond.compare": {
-        const left = resolveRefValue(node.params.left, ctx);
-        const right = resolveRefValue(node.params.right, ctx);
-        result = compareValues(node.params.op, left, right);
+      case "cond.compare":
+        result = compareValues(
+          node.params.op,
+          resolveRefValue(node.params.left, ctx),
+          resolveRefValue(node.params.right, ctx),
+        );
         break;
-      }
-      case "cond.element_is": {
-        const el =
-          node.params.source === "defense"
-            ? ctx.defenseElement
-            : node.params.source === "card"
-              ? (ctx.cardDef?.element ?? ctx.attackElement)
-              : ctx.attackElement;
-        result = el === node.params.element;
+      case "cond.element_is":
+        result =
+          (node.params.source === "attack" || node.params.source === undefined
+            ? ctx.attackElement
+            : ctx.cardDef.element) === node.params.element;
         break;
-      }
       case "cond.has_status": {
-        const targetId =
+        const id =
           node.params.target === "self"
             ? ctx.ownerId
             : node.params.target === "attacker"
               ? ctx.actorId
-              : (ctx.selectedTargetId ?? ctx.targetIds[0] ?? ctx.ownerId);
-        const target = getPlayer(ctx.state, targetId);
-        result = Boolean(
-          target?.statuses.some((s) => s.statusId === node.params.statusId && s.remainingTurns > 0),
+              : (ctx.targetIds[0] ?? ctx.ownerId);
+        const player = getPlayer(ctx.state, id);
+        result = player ? hasStatus(player, currentStatusId(node.params.statusId)) : false;
+        break;
+      }
+      case "cond.alive_count":
+        result = compareValues(
+          node.params.op,
+          ctx.state.players.filter((p) => p.alive).length,
+          node.params.count,
         );
         break;
-      }
-      case "cond.alive_count": {
-        const alive = ctx.state.players.filter((p) => p.alive).length;
-        result = compareValues(node.params.op, alive, node.params.count);
+      case "logic.and":
+        result = (evalPort(node.id, "a") ?? false) && (evalPort(node.id, "b") ?? false);
         break;
-      }
-      case "logic.and": {
-        const incoming = incomingByNode.get(node.id) ?? [];
-        const aEdge = incoming.find((e) => e.toPort === "a");
-        const bEdge = incoming.find((e) => e.toPort === "b");
-        result =
-          (aEdge ? evalBooleanNode(aEdge.from) : false) &&
-          (bEdge ? evalBooleanNode(bEdge.from) : false);
+      case "logic.or":
+        result = (evalPort(node.id, "a") ?? false) || (evalPort(node.id, "b") ?? false);
         break;
-      }
-      case "logic.or": {
-        const incoming = incomingByNode.get(node.id) ?? [];
-        const aEdge = incoming.find((e) => e.toPort === "a");
-        const bEdge = incoming.find((e) => e.toPort === "b");
-        result =
-          (aEdge ? evalBooleanNode(aEdge.from) : false) ||
-          (bEdge ? evalBooleanNode(bEdge.from) : false);
+      case "logic.not":
+        result = !(evalPort(node.id, "a") ?? false);
         break;
-      }
-      case "logic.not": {
-        const incoming = incomingByNode.get(node.id) ?? [];
-        const aEdge = incoming.find((e) => e.toPort === "a");
-        result = aEdge ? !evalBooleanNode(aEdge.from) : true;
-        break;
-      }
       default:
         result = false;
     }
-
     boolMemo.set(nodeId, result);
     return result;
   }
 
   function followFlow(nodeId: string, portName: string): void {
-    const outgoing = outgoingByNode.get(nodeId) ?? [];
-    for (const edge of outgoing) {
-      if (edge.fromPort === portName) {
-        execFlowNode(edge.to);
-        if (ctx.stepBudget.limitHit) return;
-      }
+    for (const edge of outgoingByNode.get(nodeId) ?? []) {
+      if (edge.fromPort !== portName) continue;
+      execFlowNode(edge.to);
+      if (ctx.stepBudget.limitHit) return;
     }
   }
 
@@ -738,350 +797,151 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
     if (!node || !consumeStep()) return;
 
     switch (node.type) {
-      case "trigger.on_event": {
-        followFlow(node.id, "flow");
-        break;
-      }
       case "cond.chance":
       case "cond.compare":
       case "cond.element_is":
       case "cond.has_status":
-      case "cond.alive_count": {
-        const passed = evalBooleanNode(node.id);
-        followFlow(node.id, passed ? "true" : "false");
-        break;
-      }
-      case "logic.if": {
-        const incoming = incomingByNode.get(node.id) ?? [];
-        const condEdge = incoming.find((e) => e.toPort === "condition");
-        const passed = condEdge ? evalBooleanNode(condEdge.from) : false;
-        followFlow(node.id, passed ? "then" : "else");
-        break;
-      }
-      case "target.redirect": {
-        if (ctx.hook === "target.resolve" && ctx.targetScope === "single") {
-          const newTargetId = String(resolveRefValue(node.params.newTarget, ctx));
-          const reason = node.params.reason ?? "target_redirect";
-          const actor = getPlayer(ctx.state, ctx.actorId);
-          const newTarget = getPlayer(ctx.state, newTargetId);
-          const isTeammate =
-            Boolean(actor?.teamId) &&
-            Boolean(newTarget?.teamId) &&
-            actor?.teamId === newTarget?.teamId;
-          if (newTarget?.alive && newTarget.id !== ctx.actorId && !isTeammate) {
-            const oldTarget = ctx.targetIds[0];
-            if (oldTarget !== newTarget.id) {
-              ctx.targetIds = [newTarget.id];
-              ctx.selectedTargetId = newTarget.id;
-              if (reason === "flash") {
-                ctx.targetRandomized = true;
-                pushEvent(ctx.state, ctx.events, {
-                  type: "target.randomized",
-                  actorId: ctx.actorId,
-                  targetId: newTarget.id,
-                  statusId: "flash",
-                  reason,
-                  message: `閃光で目がくらみ、狙いが${newTarget.name}にそれた！`,
-                });
-              } else {
-                pushEvent(ctx.state, ctx.events, {
-                  type: "target.redirected",
-                  actorId: ctx.actorId,
-                  targetId: newTarget.id,
-                  statusId: reason,
-                  reason,
-                  message: `挑発で、狙いが${newTarget.name}に引き寄せられた！`,
-                  meta: { previousTargetId: oldTarget },
-                });
-              }
-            }
-          }
-        }
-        followFlow(node.id, "flow");
-        break;
-      }
-      case "target.exclude": {
-        if (ctx.hook === "target.resolve" && ctx.targetScope === "single") {
-          const excludeId = node.params.target
-            ? String(resolveRefValue(node.params.target, ctx))
-            : ctx.ownerId;
-          const reason = node.params.reason ?? "stealth_untargetable";
-          if (ctx.targetIds.includes(excludeId)) {
-            ctx.targetIds = ctx.targetIds.filter((id) => id !== excludeId);
-            const excludedPlayer = getPlayer(ctx.state, excludeId);
-            pushEvent(ctx.state, ctx.events, {
-              type: "target.excluded",
-              actorId: ctx.actorId,
-              targetId: excludeId,
-              statusId: reason,
-              reason,
-              message: `${excludedPlayer?.name ?? excludeId}は隠れていて、狙えなかった`,
-            });
-          }
-        }
-        followFlow(node.id, "flow");
-        break;
-      }
+      case "cond.alive_count":
+        followFlow(node.id, evalBooleanNode(node.id) ? "true" : "false");
+        return;
+      case "logic.if":
+        followFlow(node.id, evalPort(node.id, "condition") ? "then" : "else");
+        return;
       case "action.deal_damage": {
         const amount = evalNumberPort(node.id, "amount", node.params.amount);
-        const resolved = resolveTargetsForNode(node.id);
-        const isSelfDamage = node.params.selfDamage === true || resolved.mode === "self";
-        const targets = isSelfDamage ? [ctx.ownerId] : resolved.ids;
-
+        const { ids, mode } = resolveTargetsForNode(node.id);
+        const isSelfDamage = node.params.selfDamage === true || mode === "self";
         if (ctx.stageOffensiveActions) {
           ctx.stagedDamages.push({
             amount,
             element: node.params.element,
             kind: node.params.kind,
             ignoreDefense: node.params.ignoreDefense === true,
-            targetIds: targets,
             isSelfDamage,
           });
-        } else if (ctx.hook === "action.declared" && ctx.statusId === "cold") {
-          // Cold status cancels the declared action (fizzle).
-          ctx.actionCanceled = true;
-          ctx.actionFizzled = true;
-          pushEvent(ctx.state, ctx.events, {
-            type: "action.fizzled",
-            actorId: ctx.actorId,
-            statusId: "cold",
-            reason: "cold",
-            message: `${getPlayer(ctx.state, ctx.actorId)?.name ?? ctx.actorId}は風邪で動けなかった！`,
-          });
         } else {
-          for (const tid of targets) {
+          for (const id of isSelfDamage ? [ctx.ownerId] : ids) {
             applyDirectDamage(
               ctx.state,
               ctx.events,
               ctx.ownerId,
-              tid,
-              amount,
+              id,
+              toHp(ctx.state, amount, node.params.kind),
               node.params.element,
-              node.params.kind,
-              ctx.statusId ?? ctx.cardDef?.id ?? "effect",
+              ctx.cardDef.id,
             );
           }
         }
-        followFlow(node.id, "flow");
         break;
       }
       case "action.heal": {
         const amount = evalNumberPort(node.id, "amount", node.params.amount);
-        const resolved = resolveTargetsForNode(node.id);
-        for (const tid of resolved.ids) {
-          applyHealToPlayer(ctx.state, ctx.events, ctx.ownerId, tid, amount, node.params.kind);
+        for (const id of resolveTargetsForNode(node.id).ids) {
+          applyHealToPlayer(ctx.state, ctx.events, ctx.ownerId, id, amount, node.params.kind);
         }
-        followFlow(node.id, "flow");
         break;
       }
       case "action.resource": {
-        const resolved = resolveTargetsForNode(node.id);
-        for (const tid of resolved.ids) {
-          applyResourceChange(
-            ctx.state,
-            ctx.events,
-            ctx.ownerId,
-            tid,
-            node.params.resource,
-            node.params.amount,
-          );
+        const { resource, amount } = node.params;
+        for (const id of resolveTargetsForNode(node.id).ids) {
+          // HP の上限は全員同じなので、最大 HP を増やす古いカードは回復として扱う
+          if (resource === "max_hp") {
+            applyHealToPlayer(ctx.state, ctx.events, ctx.ownerId, id, amount, "flat");
+          } else {
+            applyResourceChange(ctx.state, ctx.events, ctx.ownerId, id, resource, amount);
+          }
         }
-        followFlow(node.id, "flow");
         break;
       }
-      case "action.draw": {
-        const resolved = resolveTargetsForNode(node.id);
-        for (const tid of resolved.ids) {
-          drawCardsForPlayer(
-            ctx.state,
-            ctx.events,
-            ctx.registry,
-            tid,
-            node.params.count,
-            ctx.cardDef?.id ?? "effect",
-          );
+      case "action.draw":
+        for (const id of resolveTargetsForNode(node.id).ids) {
+          drawCardsForPlayer(ctx.state, ctx.events, ctx.registry, id, node.params.count, "effect");
         }
-        followFlow(node.id, "flow");
         break;
-      }
       case "action.discard": {
-        const resolved =
-          node.params.target === "self"
-            ? { ids: [ctx.ownerId] }
-            : node.params.target === "random"
-              ? { ids: ctx.targetIds }
-              : resolveTargetsForNode(node.id);
-        for (const tid of resolved.ids) {
-          const target = getPlayer(ctx.state, tid);
-          if (!target || target.hand.length === 0) continue;
-          for (let i = 0; i < node.params.count; i++) {
-            if (target.hand.length === 0) break;
-            const pick = nextInt(ctx.state, target.hand.length);
-            ctx.state.prngState = pick.prngState;
-            const [discarded] = target.hand.splice(pick.value, 1);
-            if (discarded) {
-              pushEvent(ctx.state, ctx.events, {
-                type: "card.discarded",
-                actorId: ctx.ownerId,
-                targetId: target.id,
-                cardId: discarded,
-                message: `${target.name}は手札を1枚捨てた`,
-              });
-            }
+        const ids =
+          node.params.target === "self" ? [ctx.ownerId] : resolveTargetsForNode(node.id).ids;
+        for (const id of ids) {
+          const target = getPlayer(ctx.state, id);
+          for (let i = 0; target && i < node.params.count; i++) {
+            discardRandomCard(ctx.state, ctx.events, target);
           }
         }
-        followFlow(node.id, "flow");
         break;
       }
-      case "action.mitigate": {
+      case "action.mitigate":
+        ctx.defenseResult.mitigateFlat += node.params.amount ?? 0;
+        ctx.defenseResult.mitigateRatio = Math.min(
+          1,
+          ctx.defenseResult.mitigateRatio + (node.params.ratio ?? 0),
+        );
+        break;
+      case "action.reflect":
         if (elementMatchesFilter(ctx.attackElement, node.params.elements)) {
-          if (node.params.amount !== undefined) {
-            ctx.defenseResult.mitigateFlat += node.params.amount;
-          }
-          if (node.params.ratio !== undefined) {
-            ctx.defenseResult.mitigateRatio = Math.min(
-              1,
-              ctx.defenseResult.mitigateRatio + node.params.ratio,
-            );
-          }
+          ctx.defenseResult.reflected = node.params.to;
         }
-        followFlow(node.id, "flow");
         break;
-      }
-      case "action.reflect": {
-        if (elementMatchesFilter(ctx.attackElement, node.params.elements)) {
-          ctx.defenseResult.reflected = true;
-          ctx.defenseResult.reflectRatio = Math.max(
-            ctx.defenseResult.reflectRatio,
-            node.params.ratio,
-          );
+      case "action.negate":
+        if (
+          elementMatchesFilter(ctx.attackElement, node.params.elements) &&
+          rollChance(ctx.state, node.params.chance ?? 1)
+        ) {
+          ctx.defenseResult.negated = true;
         }
-        followFlow(node.id, "flow");
         break;
-      }
-      case "action.negate": {
-        if (elementMatchesFilter(ctx.attackElement, node.params.elements)) {
-          const chance = node.params.chance ?? 1;
-          let success = chance >= 1;
-          if (!success) {
-            const sample = nextFloat(ctx.state);
-            ctx.state.prngState = sample.prngState;
-            success = sample.value < chance;
-          }
-          if (success) {
-            if (ctx.statusId === "fog") {
-              ctx.defenseResult.dodged = true;
-            } else {
-              ctx.defenseResult.negated = true;
-            }
-          }
-        }
-        followFlow(node.id, "flow");
-        break;
-      }
-      case "action.instant_defeat": {
-        const resolved = resolveTargetsForNode(node.id);
+      case "action.instant_defeat":
         if (ctx.stageOffensiveActions) {
-          ctx.stagedInstantDefeat = {
-            targetIds: resolved.ids,
-            bypassDefense: node.params.bypassDefense,
-          };
-        } else {
-          for (const tid of resolved.ids) {
-            const target = getPlayer(ctx.state, tid);
-            if (!target?.alive) continue;
-            pushEvent(ctx.state, ctx.events, {
-              type: "damage.instant_defeat",
-              actorId: ctx.ownerId,
-              targetId: target.id,
-              cardId: ctx.cardDef?.id,
-              message: `${target.name}は一撃で倒された！`,
-            });
-            markPlayerDefeated(ctx.state, ctx.events, target, ctx.ownerId, "instant_defeat");
-          }
+          ctx.stagedInstantDefeat = { bypassDefense: node.params.bypassDefense };
         }
-        followFlow(node.id, "flow");
         break;
-      }
       case "status.apply": {
-        const resolved = resolveTargetsForNode(node.id);
-        if (ctx.stageOffensiveActions && resolved.mode !== "self") {
-          ctx.stagedStatuses.push({
-            statusId: node.params.statusId,
-            turns: node.params.turns,
-            stacks: node.params.stacks ?? 1,
-            ownerId: ctx.ownerId,
-            targetIds: resolved.ids,
-          });
+        const { ids, mode } = resolveTargetsForNode(node.id);
+        const { statusId, turns } = node.params;
+        if (ctx.stageOffensiveActions && mode !== "self") {
+          ctx.stagedStatuses.push({ statusId, turns });
         } else {
-          for (const tid of resolved.ids) {
+          for (const id of ids) {
             applyStatusToPlayer(
               ctx.state,
               ctx.events,
               ctx.registry,
-              tid,
-              node.params.statusId,
-              node.params.turns,
+              id,
+              statusId,
+              turns,
               ctx.ownerId,
-              node.params.stacks ?? 1,
             );
           }
         }
-        followFlow(node.id, "flow");
         break;
       }
-      case "status.remove": {
-        const resolved = resolveTargetsForNode(node.id);
-        for (const tid of resolved.ids) {
+      case "status.remove":
+        for (const id of resolveTargetsForNode(node.id).ids) {
           removeStatusFromPlayer(
             ctx.state,
             ctx.events,
             ctx.registry,
-            tid,
+            id,
             node.params.statusId,
             node.params.mode ?? "single",
           );
         }
-        followFlow(node.id, "flow");
         break;
-      }
-      case "status.decrement": {
-        decrementStatusOnPlayer(
-          ctx.state,
-          ctx.events,
-          ctx.registry,
-          ctx.ownerId,
-          node.params.statusId,
-          node.params.amount,
-        );
-        followFlow(node.id, "flow");
+      case "vfx.emit":
+        pushEvent(ctx.state, ctx.events, {
+          type: "vfx.emitted",
+          actorId: ctx.hook === "defense.resolve" ? ctx.ownerId : ctx.actorId,
+          targetId: ctx.targetIds[0] ?? ctx.ownerId,
+          cardId: ctx.cardDef.id,
+          element: ctx.cardDef.element,
+          vfxPreset: ctx.cardDef.vfxPreset,
+          message: `「${ctx.cardDef.name}」が光った`,
+        });
+        ctx.vfxEmitted = true;
         break;
-      }
-      case "vfx.emit": {
-        const vfxPreset =
-          ctx.cardDef?.vfxPreset ??
-          (ctx.statusId ? ctx.registry.statuses[ctx.statusId]?.vfxPreset : undefined);
-        if (vfxPreset) {
-          pushEvent(ctx.state, ctx.events, {
-            type: "vfx.emitted",
-            actorId: ctx.actorId,
-            targetId: ctx.targetIds[0] ?? ctx.selectedTargetId ?? ctx.ownerId,
-            cardId: ctx.cardDef?.id,
-            statusId: ctx.statusId,
-            element: ctx.cardDef?.element ?? ctx.attackElement,
-            vfxPreset,
-            message: `${ctx.cardDef?.name ?? ctx.statusId ?? "演出"}のエフェクトが発動した`,
-          });
-          ctx.vfxEmitted = true;
-        }
-        followFlow(node.id, "flow");
+      default:
         break;
-      }
-      default: {
-        followFlow(node.id, "flow");
-        break;
-      }
     }
+    followFlow(node.id, "flow");
   }
 
   for (const node of validation.graph.nodes) {
@@ -1092,79 +952,25 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
   }
 }
 
-export function createBaseContext(
-  state: MatchState,
-  events: BattleEvent[],
-  registry: EffectRegistry,
-  stepBudget: StepBudget,
-  overrides: Partial<ExecutionContext> & {
-    hook: EventHook;
-    actorId: string;
-    ownerId: string;
-  },
+export function createContext(
+  base: Pick<
+    ExecutionContext,
+    "state" | "events" | "registry" | "stepBudget" | "hook" | "actorId" | "ownerId" | "cardDef"
+  > &
+    Partial<ExecutionContext>,
 ): ExecutionContext {
   return {
-    state,
-    events,
-    registry,
     targetIds: [],
     targetScope: "none",
     attackElement: "none",
-    defenseElement: "none",
     damageAmount: 0,
-    stepBudget,
     chainDepth: 0,
+    stageOffensiveActions: false,
     stagedDamages: [],
     stagedInstantDefeat: null,
     stagedStatuses: [],
-    defenseResult: {
-      mitigateFlat: 0,
-      mitigateRatio: 0,
-      negated: false,
-      reflected: false,
-      reflectRatio: 1,
-      dodged: false,
-    },
-    actionCanceled: false,
-    actionFizzled: false,
-    targetRandomized: false,
-    damageSplitTriggered: false,
+    defenseResult: { mitigateFlat: 0, mitigateRatio: 0, negated: false, reflected: null },
     vfxEmitted: false,
-    ...overrides,
+    ...base,
   };
-}
-
-/**
- * Triggers all active status plugins on a specific player for the given hook.
- */
-export function runStatusesHookForPlayer(
-  state: MatchState,
-  events: BattleEvent[],
-  registry: EffectRegistry,
-  stepBudget: StepBudget,
-  playerId: string,
-  hook: EventHook,
-  extra?: Partial<ExecutionContext>,
-): ExecutionContext {
-  const ctx = createBaseContext(state, events, registry, stepBudget, {
-    hook,
-    actorId: extra?.actorId ?? playerId,
-    ownerId: playerId,
-    ...extra,
-  });
-
-  const player = getPlayer(state, playerId);
-  if (!player?.alive) return ctx;
-
-  // Snapshot statuses so decrement/remove during iteration is safe.
-  const snapshot = [...player.statuses];
-  for (const active of snapshot) {
-    const def = registry.statuses[active.statusId];
-    if (!def) continue;
-    ctx.statusId = active.statusId;
-    ctx.ownerId = player.id;
-    evaluateEffectGraph(def.effectGraph, ctx);
-    if (stepBudget.limitHit) break;
-  }
-  return ctx;
 }

@@ -92,7 +92,7 @@ describe("つくったカードは公式カードになる", () => {
     for (const mode of ["online", "tournament"] as const) {
       const started = await matchService.startOnlineMatch({
         mode,
-        players: ["g1", "g2"].map((id) => ({ id, name: id, isCpu: false, element: "none" })),
+        players: ["g1", "g2"].map((id) => ({ id, name: id, isCpu: false })),
       });
       expect(await poolOf(started.matchId)).toEqual(["暁の短剣"]);
     }

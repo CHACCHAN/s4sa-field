@@ -31,7 +31,7 @@ const TEMPLATE_LABELS: Record<VfxTemplateKey, string> = {
   taunt: "挑発",
   stealth: "隠密",
   split: "分散",
-  status: "状態異常",
+  status: "災い",
   exception: "例外枠",
 };
 
@@ -53,7 +53,7 @@ export function BalanceVfxSimPane({
   balanceConfig,
   externalVfxEvent,
   onVfxChange,
-  onApplyRecommendedCost,
+  onApplyRecommended,
   balanceReport,
   balanceError,
 }: {
@@ -61,7 +61,7 @@ export function BalanceVfxSimPane({
   balanceConfig?: PublicConfig["balance"];
   externalVfxEvent: QueuedVfxEvent | null;
   onVfxChange: (nextVfx: VfxPresetV1) => void;
-  onApplyRecommendedCost: (minCost: number, drawWeight: number) => void;
+  onApplyRecommended: (report: BalanceReport) => void;
   balanceReport: BalanceReport | null;
   balanceError: string | null;
 }) {
@@ -166,7 +166,7 @@ export function BalanceVfxSimPane({
           element: candidate.element,
           tier: candidate.tier,
           costMp: candidate.costMp,
-          costGold: candidate.costGold,
+          price: candidate.price,
           drawWeight: candidate.drawWeight,
           effectGraph: candidate.effectGraph,
           vfxPreset: candidate.vfxPreset,
@@ -184,8 +184,11 @@ export function BalanceVfxSimPane({
 
   const maxPower = balanceConfig?.maxStandardPower;
   const isException = balanceReport?.tier === "exception";
-  const costIsLow =
-    balanceReport !== null && balanceReport.totalCost < balanceReport.recommendedMinCost;
+  const isAsAdvised =
+    balanceReport !== null &&
+    balanceReport.costMp >= balanceReport.recommendedMp &&
+    balanceReport.price === balanceReport.recommendedPrice &&
+    balanceReport.effectiveDrawWeight === balanceReport.recommendedDrawWeight;
 
   return (
     <div className="space-y-8">
@@ -224,7 +227,10 @@ export function BalanceVfxSimPane({
             <dl>
               {(
                 [
-                  ["コスト", balanceReport.totalCost, `${balanceReport.recommendedMinCost}以上`],
+                  ...(draft.category === "miracle"
+                    ? [["MP", balanceReport.costMp, `${balanceReport.recommendedMp}以上`] as const]
+                    : []),
+                  ["値段", `¥${balanceReport.price}`, `¥${balanceReport.recommendedPrice}`],
                   [
                     "引きやすさ",
                     balanceReport.effectiveDrawWeight,
@@ -254,17 +260,11 @@ export function BalanceVfxSimPane({
               </Notice>
             ))}
 
-            {costIsLow ||
-            balanceReport.effectiveDrawWeight !== balanceReport.recommendedDrawWeight ? (
+            {!isAsAdvised ? (
               <Button
                 size="sm"
                 className="w-full"
-                onClick={() =>
-                  onApplyRecommendedCost(
-                    balanceReport.recommendedMinCost,
-                    balanceReport.recommendedDrawWeight,
-                  )
-                }
+                onClick={() => onApplyRecommended(balanceReport)}
               >
                 目安に合わせる
               </Button>

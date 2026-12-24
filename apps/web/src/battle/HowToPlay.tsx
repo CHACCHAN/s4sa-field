@@ -1,36 +1,47 @@
-import { MAX_STACK_CARDS } from "@s4sa-field/shared";
+import { type Element, OFFICIAL_STATUSES } from "@s4sa-field/shared";
+import { ArrowLeftRight } from "lucide-react";
+import { ElementGlyph } from "../components/emblems";
 import { Dialog } from "../components/ui";
-import { getStatusMeta } from "./labels";
+import { ELEMENT_META } from "./labels";
 
 const RULES: Array<[string, string]> = [
-  ["勝ち方", "相手のHPを0にすれば勝ちです。武器の反動で、自分が倒れることはありません。"],
+  ["勝ち方", "ほかの人のHPを0にして、最後まで残れば勝ちです。"],
   [
     "自分の番",
-    "番のはじめに1枚引き、MPと¥が1ずつ増えます。それからカードを使うか、祈るかを選びます。",
+    "手札から1つ使います。使った分だけ、番の終わりに新しいカードを授かります。武器が1枚も無いときは、祈ると1枚授かります。",
   ],
-  ["祈る", "もう1枚引き、MPと¥が2ずつ増えます。手札が9枚のときは、いちばん古い1枚と取り替えます。"],
-  ["攻撃されたら", "防具で防ぐか、そのまま受けるかを選びます。"],
+  ["重ねる", "「＋攻」のカードは、武器に何枚でも重ねられます。"],
   [
-    "重ねる",
-    `武器どうし、防具どうしは${MAX_STACK_CARDS}枚まで一度に出せます。費用は全部の分がかかり、違う属性の武器を混ぜると無属性になります。`,
+    "攻撃されたら",
+    "防具の「守」の数だけ、ダメージが減ります。守は何枚でも足せます。いらない防具は、自分の番に捨てて引き直せます。",
   ],
+  ["奇跡", "MPを払って起こします。使っても無くならず、何度でも起こせます。"],
   [
-    "属性",
-    "火は木に、木は土に、土は水に、水は火に強く、光と闇は互いに強く当たります。相手の属性は、名前の横の印で分かります。",
+    "取引",
+    "「売る」はカードを売りつけ、「買う」は相手の手札を買い、「両替」はHP・MP・¥を分けなおします。売りつけられた人は、¥が足りなければMPとHPで払います。",
   ],
-  ["両替", "MPと¥を同じ数だけ入れ替えられます。それで自分の番は終わります。"],
+  ["終末", "長引くと終末が訪れます。授かるのは武器だけになり、影がHPを奪います。"],
 ];
 
-const STATUSES = [
-  "poison",
-  "cold",
-  "fog",
-  "flash",
-  "hell_disease",
-  "taunt_redirect",
-  "stealth_untargetable",
-  "damage_split",
-].map(getStatusMeta);
+const GUARDS: Array<{ elements: [Element, Element?]; text: string }> = [
+  { elements: ["fire", "water"], text: "火は水の防具で、水は火の防具で防ぐ" },
+  { elements: ["wood", "earth"], text: "木は土の防具で、土は木の防具で防ぐ" },
+  { elements: ["light"], text: "攻撃は守で防げない。防具なら火・水・木・土を防ぐ" },
+  { elements: ["dark"], text: "攻撃が少しでも通ると倒れる。どの防具でも防げる" },
+  { elements: ["none"], text: "攻撃はどの防具でも防げる" },
+];
+
+function ElementChip({ element }: { element: Element }) {
+  const { label, faceClass } = ELEMENT_META[element];
+  return (
+    <span
+      className={`${faceClass} card-face inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold`}
+    >
+      <ElementGlyph element={element} />
+      {label}
+    </span>
+  );
+}
 
 /** 遊び方。対戦のメニューと、練習の入口から開く。 */
 export function HowToPlay({
@@ -57,13 +68,35 @@ export function HowToPlay({
           </div>
         ))}
       </dl>
+      <section className="border-t border-rule py-3">
+        <h3 className="font-serif text-lg font-semibold">属性と防具</h3>
+        <ul className="mt-2 space-y-2 text-sm">
+          {GUARDS.map(({ elements: [first, second], text }) => (
+            <li key={first} className="grid grid-cols-[9rem_1fr] items-center gap-3">
+              <span className="flex items-center gap-1.5">
+                <ElementChip element={first} />
+                {second ? (
+                  <>
+                    <ArrowLeftRight aria-hidden="true" className="h-3.5 w-3.5 text-ink-faint" />
+                    <ElementChip element={second} />
+                  </>
+                ) : null}
+              </span>
+              <span className="text-ink-soft">{text}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-sm text-ink-soft">違う属性の武器を重ねると、無属性になります。</p>
+      </section>
       <details className="border-t border-rule pt-3">
-        <summary className="cursor-pointer font-serif font-semibold">状態の意味</summary>
+        <summary className="cursor-pointer font-serif text-lg font-semibold">
+          病・災い・加護の意味
+        </summary>
         <dl className="mt-2 space-y-1.5 text-sm">
-          {STATUSES.map(({ label, summary, helpful }) => (
-            <div key={label} className="grid grid-cols-[4.5rem_1fr]">
-              <dt className={helpful ? "text-moss" : "text-blood"}>{label}</dt>
-              <dd className="text-ink-soft">{summary}</dd>
+          {OFFICIAL_STATUSES.map(({ id, name, description, kind }) => (
+            <div key={id} className="grid grid-cols-[4.5rem_1fr]">
+              <dt className={kind === "blessing" ? "text-moss" : "text-blood"}>{name}</dt>
+              <dd className="text-ink-soft">{description}</dd>
             </div>
           ))}
         </dl>

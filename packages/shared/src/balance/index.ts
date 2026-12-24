@@ -1,3 +1,4 @@
+import { currentStatusId, DEFAULT_BLESSING_TURNS, isBlessing } from "../engine/statuses";
 import {
   type EffectEdge,
   type EffectGraphV1,
@@ -5,14 +6,14 @@ import {
   type TargetSelectMode,
   validateEffectGraph,
 } from "../ir";
-import type { CardCategory, CardTier } from "../types";
+import type { CardCategory, CardTier, Element } from "../types";
 
 export interface BalanceConfig {
   baseMaxHp: number;
   standardHpRatioCap: number;
   maxStandardPower: number;
   exceptionMaxProcRate: number;
-  exceptionMinCost: number;
+  exceptionMinMp: number;
   exceptionMaxDrawWeight: number;
 }
 
@@ -22,16 +23,18 @@ export const DEFAULT_BALANCE_CONFIG: BalanceConfig = {
   standardHpRatioCap: 0.8,
   maxStandardPower: 24,
   exceptionMaxProcRate: 0.2,
-  exceptionMinCost: 12,
+  exceptionMinMp: 8,
   exceptionMaxDrawWeight: 10,
 };
 
 export interface BalanceEvaluationInput {
   effectGraph: EffectGraphV1;
-  costMp: number;
-  costGold: number;
+  costMp?: number;
+  price?: number;
   drawWeight?: number;
   category: CardCategory;
+  /** 防具の守は、カードの属性で値打ちが変わる */
+  element?: Element;
 }
 
 export type BalanceViolationCode =
@@ -40,7 +43,8 @@ export type BalanceViolationCode =
   | "CONTAINS_INSTANT_DEFEAT"
   | "EXCEEDS_MAX_STANDARD_POWER"
   | "EXCEPTION_PROC_RATE_EXCEEDED"
-  | "EXCEPTION_MIN_COST_NOT_MET"
+  | "EXCEPTION_NOT_MIRACLE"
+  | "EXCEPTION_MIN_MP_NOT_MET"
   | "EXCEPTION_DRAW_WEIGHT_EXCEEDED";
 
 export interface BalanceViolation {
@@ -61,27 +65,59 @@ export interface BalanceReport {
   hasInstantDefeat: boolean;
   exceedsHpCap: boolean;
   exceedsMaxStandardPower: boolean;
-  totalCost: number;
-  recommendedMinCost: number;
+  costMp: number;
+  /** 強さに見合う MP。奇跡でなければ 0 */
+  recommendedMp: number;
+  price: number;
+  recommendedPrice: number;
   recommendedDrawWeight: number;
   effectiveDrawWeight: number;
   exceptionReasons: string[];
   violations: BalanceViolation[];
 }
 
-const STATUS_WEIGHT_PER_TURN: Record<string, number> = {
-  poison: 2.5,
-  cold: 3.0,
-  fog: 3.0,
-  flash: 3.5,
-  hell_disease: 4.5,
-  taunt_redirect: 3.0,
-  stealth_untargetable: 3.0,
-  damage_split: 3.0,
+/** 状態ひとつの値打ち。加護は 1 回の番あたり */
+const STATUS_WEIGHT: Record<string, number> = {
+  cold: 4,
+  fever: 6,
+  hell: 15,
+  heaven: 12,
+  fog: 5,
+  flash: 4,
+  dream: 4,
+  gloom: 3,
+  taunt: 3,
+  stealth: 5,
+  split: 3,
 };
 
-const DEFAULT_STATUS_WEIGHT = 2.5;
+const DEFAULT_STATUS_WEIGHT = 3;
+
+/** 属性ごとの攻撃の値打ち。光は守で防げず、闇は通れば相手が倒れる */
+const ATTACK_WEIGHT: Record<Element, number> = {
+  none: 1,
+  fire: 1.2,
+  water: 1.2,
+  wood: 1.2,
+  earth: 1.2,
+  light: 1.7,
+  dark: 4,
+};
+
+/** 属性ごとの守の値打ち。防げる攻撃が多いほど高い */
+const GUARD_WEIGHT: Record<Element, number> = {
+  none: 0.8,
+  fire: 1,
+  water: 1,
+  wood: 1,
+  earth: 1,
+  light: 1.4,
+  dark: 0.8,
+};
+
 const MAX_DRAWBACK_RATIO = 0.5;
+
+const EXCEPTION_PRICE = 40;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -129,7 +165,7 @@ export function evaluateCardBalance(
   config: BalanceConfig,
 ): BalanceReport {
   const hpCapValue = round2(config.baseMaxHp * config.standardHpRatioCap);
-  const totalCost = input.costMp + input.costGold;
+  const isMiracle = input.category === "miracle";
 
   const validation = validateEffectGraph(input.effectGraph);
   if (!validation.ok) {
@@ -144,8 +180,10 @@ export function evaluateCardBalance(
       hasInstantDefeat: false,
       exceedsHpCap: false,
       exceedsMaxStandardPower: false,
-      totalCost,
-      recommendedMinCost: 0,
+      costMp: input.costMp ?? 0,
+      recommendedMp: 0,
+      price: input.price ?? 1,
+      recommendedPrice: 1,
       recommendedDrawWeight: 100,
       effectiveDrawWeight: input.drawWeight ?? 100,
       exceptionReasons: [],
@@ -247,7 +285,10 @@ export function evaluateCardBalance(
           break;
         }
 
-        const scopeMult = getScopeMultiplier(targetMode);
+        const scopeMult =
+          getScopeMultiplier(targetMode) *
+          (node.params.hitRate ?? 1) *
+          ATTACK_WEIGHT[node.params.element];
         if (node.params.kind === "percent") {
           if (node.params.amount > config.standardHpRatioCap) {
             exceedsHpCap = true;
@@ -318,11 +359,11 @@ export function evaluateCardBalance(
           violations.push({
             code: "EXCEEDS_STANDARD_HP_CAP",
             severity: "info",
-            message: `最大HPの増加${amount}が、通常の上限${hpCapValue}を超えています`,
+            message: `回復量${amount}が、通常の上限${hpCapValue}を超えています`,
             nodeId: node.id,
           });
         }
-        const weight = resource === "max_hp" ? 1.0 : resource === "mp" ? 0.8 : 0.4;
+        const weight = resource === "max_hp" ? 0.9 : resource === "mp" ? 0.8 : 0.4;
         if (amount >= 0) {
           positivePower += amount * weight * prob;
         } else {
@@ -333,7 +374,7 @@ export function evaluateCardBalance(
 
       case "action.draw": {
         actionProcRates.push(prob);
-        positivePower += node.params.count * 2.5 * prob;
+        positivePower += node.params.count * 3 * prob;
         break;
       }
 
@@ -353,20 +394,20 @@ export function evaluateCardBalance(
         actionProcRates.push(prob);
         const flatEq =
           (node.params.amount ?? 0) + (node.params.ratio ?? 0) * config.baseMaxHp * 0.4;
-        positivePower += flatEq * 0.6 * prob;
+        positivePower += flatEq * GUARD_WEIGHT[input.element ?? "none"] * prob;
         break;
       }
 
       case "action.reflect": {
         actionProcRates.push(prob);
-        positivePower += node.params.ratio * 6.0 * prob;
+        positivePower += (node.params.to === "random" ? 11 : 13) * prob;
         break;
       }
 
       case "action.negate": {
         actionProcRates.push(prob);
         const chance = node.params.chance ?? 1;
-        positivePower += chance * 5.0 * prob;
+        positivePower += chance * 12 * prob;
         break;
       }
 
@@ -387,21 +428,19 @@ export function evaluateCardBalance(
       case "status.apply": {
         actionProcRates.push(prob);
         const targetMode = resolveTargetMode(node.id);
-        const isSelfBuff =
-          targetMode === "self" &&
-          (node.params.statusId === "taunt_redirect" ||
-            node.params.statusId === "stealth_untargetable" ||
-            node.params.statusId === "damage_split");
-        const scopeMult = isSelfBuff ? 1.0 : getScopeMultiplier(targetMode);
-        const baseWeight = STATUS_WEIGHT_PER_TURN[node.params.statusId] ?? DEFAULT_STATUS_WEIGHT;
-        const stacks = node.params.stacks ?? 1;
-        positivePower += baseWeight * node.params.turns * stacks * scopeMult * prob;
+        const statusId = currentStatusId(node.params.statusId);
+        const weight = STATUS_WEIGHT[statusId] ?? DEFAULT_STATUS_WEIGHT;
+        const isBlessed = isBlessing(statusId);
+        const value = weight * (isBlessed ? (node.params.turns ?? DEFAULT_BLESSING_TURNS) : 1);
+        // 災いを自分に、加護を相手につけるのは、損になる
+        if ((targetMode === "self") !== isBlessed) rawDrawbackDiscount += value * 0.5 * prob;
+        else positivePower += value * getScopeMultiplier(targetMode) * prob;
         break;
       }
 
       case "status.remove": {
         actionProcRates.push(prob);
-        const value = node.params.mode === "all" || node.params.mode === "all_negative" ? 4.0 : 2.5;
+        const value = node.params.mode === "all" || node.params.mode === "all_negative" ? 7 : 4;
         positivePower += value * prob;
         break;
       }
@@ -443,21 +482,25 @@ export function evaluateCardBalance(
         : 1,
   );
 
-  const baseRecommendedCost = Math.max(0, Math.ceil(netPower - 6));
-  const rawWeight = clamp(Math.round(100 - netPower * 3.2), 15, 100);
+  const isException = tier === "exception";
+  const rawMp = Math.max(1, Math.ceil(netPower / 2));
+  const recommendedMp = !isMiracle
+    ? 0
+    : isException
+      ? Math.max(config.exceptionMinMp, rawMp)
+      : rawMp;
+  const recommendedPrice = isException
+    ? EXCEPTION_PRICE
+    : clamp(Math.round(netPower * 1.2), 1, EXCEPTION_PRICE);
+  const rawWeight = clamp(Math.round(100 - netPower * 3.2), 20, 100);
+  const recommendedDrawWeight = isException
+    ? Math.min(config.exceptionMaxDrawWeight, rawWeight)
+    : rawWeight;
+  const costMp = isMiracle ? (input.costMp ?? recommendedMp) : 0;
+  const price = input.price ?? recommendedPrice;
+  const effectiveDrawWeight = input.drawWeight ?? recommendedDrawWeight;
 
-  let recommendedMinCost = baseRecommendedCost;
-  let recommendedDrawWeight = rawWeight;
-  let effectiveDrawWeight = input.drawWeight ?? rawWeight;
-
-  if (tier === "exception") {
-    recommendedMinCost = Math.max(config.exceptionMinCost, baseRecommendedCost);
-    recommendedDrawWeight = Math.min(
-      config.exceptionMaxDrawWeight,
-      clamp(Math.round(100 - netPower * 3.2), 1, config.exceptionMaxDrawWeight),
-    );
-    effectiveDrawWeight = input.drawWeight ?? recommendedDrawWeight;
-
+  if (isException) {
     if (effectiveProcRate > config.exceptionMaxProcRate) {
       violations.push({
         code: "EXCEPTION_PROC_RATE_EXCEEDED",
@@ -465,11 +508,17 @@ export function evaluateCardBalance(
         message: `例外枠の発動率は${round2(config.exceptionMaxProcRate * 100)}%までです（現在${round2(effectiveProcRate * 100)}%）`,
       });
     }
-    if (totalCost < config.exceptionMinCost) {
+    if (!isMiracle) {
       violations.push({
-        code: "EXCEPTION_MIN_COST_NOT_MET",
+        code: "EXCEPTION_NOT_MIRACLE",
         severity: "error",
-        message: `例外枠のコストは合計${config.exceptionMinCost}以上にしてください（現在${totalCost}）`,
+        message: "例外枠のカードは、分類を「奇跡」にしてください",
+      });
+    } else if (costMp < config.exceptionMinMp) {
+      violations.push({
+        code: "EXCEPTION_MIN_MP_NOT_MET",
+        severity: "error",
+        message: `例外枠のMPは${config.exceptionMinMp}以上にしてください（現在${costMp}）`,
       });
     }
     if (effectiveDrawWeight > config.exceptionMaxDrawWeight) {
@@ -494,8 +543,10 @@ export function evaluateCardBalance(
     hasInstantDefeat,
     exceedsHpCap,
     exceedsMaxStandardPower,
-    totalCost,
-    recommendedMinCost,
+    costMp,
+    recommendedMp,
+    price,
+    recommendedPrice,
     recommendedDrawWeight,
     effectiveDrawWeight,
     exceptionReasons,

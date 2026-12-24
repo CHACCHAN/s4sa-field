@@ -24,7 +24,7 @@
 
 ```text
 packages/shared/src/      画面とサーバーが共有する、入出力のない純粋な処理
-  engine/                 対戦の進行、コンピューターの判断、重ね出し、試し撃ち
+  engine/                 対戦の進行、手札の決まり、病と加護、コンピューターの判断、試し撃ち
   ir/                     効果の配線図の形と検証
   vfx/                    演出の数値の形と検証
   balance/                カードの強さの見積もり
@@ -59,7 +59,8 @@ apps/web/src/
 | `useMatch.ts` | 通信。最新の盤面を受け取り、行動を送る |
 | `usePlayback.ts`、`playback.ts` | 届いた出来事を順に見せる |
 | `stage.ts`、`headline.ts` | いま中央に出すカードと1行の言葉を決める |
-| `usable.ts`、`stack.ts` | どの札を使えるか、重ねられるか |
+| `hand.ts` | どの札を使えるか、重ねられるか、どの防具を薦めるか |
+| `split.ts` | 両替のつまみの計算 |
 | `BattleArena.tsx` ほか | 表示だけ |
 
 ## 3. 通信
@@ -199,10 +200,9 @@ sequenceDiagram
 | `GAME_DEFAULT_MP` | `10` | ConfigMap | はじめの MP |
 | `GAME_MAX_MP_CAP` | `99` | ConfigMap | MP の上限 |
 | `GAME_DEFAULT_GOLD` | `20` | ConfigMap | はじめの ¥ |
-| `GAME_INITIAL_HAND_SIZE` | `6` | ConfigMap | はじめの手札 |
-| `GAME_MAX_HAND_SIZE` | `9` | ConfigMap | 手札の上限 |
-| `GAME_TURN_DRAW` | `1` | ConfigMap | 番のはじめに引く枚数 |
-| `GAME_TURN_INCOME` | `1` | ConfigMap | 番のはじめに増える MP と ¥ |
+| `GAME_INITIAL_HAND_SIZE` | `9` | ConfigMap | はじめの手札 |
+| `GAME_MAX_HAND_SIZE` | `12` | ConfigMap | 手札の上限 |
+| `GAME_DOOM_ROUND` | `20` | ConfigMap | 終末が訪れるまでに、全員に番が回る回数 |
 | `GAME_MAX_PLAYERS` | `8` | ConfigMap | 1つの対戦に入れる人数 |
 | `GAME_TURN_TIMEOUT_SEC` | `45` | ConfigMap | 行動を選ぶ持ち時間（秒）。練習では使わない |
 | `GAME_DEFENSE_TIMEOUT_SEC` | `20` | ConfigMap | 防ぐ札を選ぶ持ち時間（秒）。練習では使わない |
@@ -216,7 +216,7 @@ sequenceDiagram
 | `BALANCE_STANDARD_HP_RATIO_CAP` | `0.80` | ConfigMap | 通常枠の1手で動かせる HP（はじめの HP に対する割合） |
 | `BALANCE_MAX_STANDARD_POWER` | `24` | ConfigMap | 通常枠の強さの上限 |
 | `BALANCE_EXCEPTION_MAX_PROC_RATE` | `0.20` | ConfigMap | 例外枠の発動率の上限 |
-| `BALANCE_EXCEPTION_MIN_COST` | `12` | ConfigMap | 例外枠の費用（MP + ¥）の下限 |
+| `BALANCE_EXCEPTION_MIN_MP` | `8` | ConfigMap | 例外枠の MP の下限 |
 | `BALANCE_EXCEPTION_MAX_DRAW_WEIGHT` | `10` | ConfigMap | 例外枠の引きやすさの上限 |
 
 ### 画像と WebSocket

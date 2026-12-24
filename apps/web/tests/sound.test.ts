@@ -36,7 +36,7 @@ describe("効果音", () => {
 
   test("よい状態と悪い状態、防いだときと無防備で受けたときを鳴らし分ける", () => {
     expect(cueOf({ type: "status.applied", statusId: "stealth" })).toBe(CUES.blessing);
-    expect(cueOf({ type: "status.applied", statusId: "poison" })).toBe(CUES.curse);
+    expect(cueOf({ type: "status.applied", statusId: "cold" })).toBe(CUES.curse);
     expect(cueOf({ type: "defense.resolved", cardId: "shield" })).toBe(CUES.guard);
     expect(cueOf({ type: "defense.resolved" })).toBeNull();
   });

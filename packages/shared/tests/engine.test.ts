@@ -1,0 +1,500 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type BattleEvent,
+  DEFAULT_MATCH_CONFIG,
+  decideCpuCommand,
+  getWaitingPlayer,
+  type MatchState,
+  maskEventsForPlayer,
+  maskMatchStateForPlayer,
+  OFFICIAL_REGISTRY,
+  step,
+} from "../src";
+import { cardId, defend, play, playerOf, setUp } from "./helpers";
+
+const types = (events: BattleEvent[]) => events.map((event) => event.type);
+
+describe("番の流れ", () => {
+  test("はじめは手札9枚で、番のはじめに自動では増えない", () => {
+    const state = setUp([{}, {}]);
+    expect(DEFAULT_MATCH_CONFIG.initialHandSize).toBe(9);
+    expect(state.players.map(({ hp, mp, gold }) => [hp, mp, gold])).toEqual([
+      [40, 10, 20],
+      [40, 10, 20],
+    ]);
+  });
+
+  test("使った枚数だけ、番の終わりに授かる", () => {
+    const start = setUp([
+      { hand: ["鉄の剣", "磨き砥石", "革の兜"] },
+      { hand: ["鉄の鎧", "革の兜"] },
+    ]);
+    const attacked = play(start, "a", ["鉄の剣", "磨き砥石"], { targetPlayerId: "b" }).nextState;
+    expect(attacked.phase).toBe("defense_prompt");
+    expect(attacked.pendingAttack?.baseDamage).toBe(11);
+    // 攻撃が片づくまでは、減ったまま
+    expect(playerOf(attacked, "a").hand).toHaveLength(1);
+    const done = defend(attacked, "b", ["鉄の鎧", "革の兜"]).nextState;
+    expect(playerOf(done, "a").hand).toHaveLength(3);
+    expect(playerOf(done, "b").hand).toHaveLength(2);
+    expect(playerOf(done, "b").hp).toBe(40);
+    expect(getWaitingPlayer(done)?.id).toBe("b");
+  });
+
+  test("元の局面は書き換えない", () => {
+    const start = setUp([{ hand: ["鉄の剣"] }, {}]);
+    const before = structuredClone(start);
+    play(start, "a", ["鉄の剣"], { targetPlayerId: "b" });
+    expect(start).toEqual(before);
+  });
+
+  test("祈ると、武器が無いときだけ1枚授かる", () => {
+    const pray = (hand: string[]) =>
+      playerOf(
+        step(setUp([{ hand }, {}]), { type: "pray", playerId: "a" }, OFFICIAL_REGISTRY).nextState,
+        "a",
+      ).hand.length;
+    expect(pray(["革の兜"])).toBe(2);
+    expect(pray(["革の兜", "鉄の剣"])).toBe(2);
+  });
+
+  test("防具は自分の番に捨てて引き直せるが、武器は捨てられない", () => {
+    const start = setUp([{ hand: ["革の兜", "鉄の鎧", "鉄の剣"] }, {}]);
+    const discard = (cardIndexes: number[]) =>
+      step(start, { type: "discard", playerId: "a", cardIndexes }, OFFICIAL_REGISTRY).nextState;
+    const after = playerOf(discard([0, 1]), "a");
+    expect(after.hand).toHaveLength(3);
+    expect(after.hand[0]?.id).toBe(cardId("鉄の剣"));
+    expect(() => discard([2])).toThrow();
+    expect(() => discard([0, 0])).toThrow();
+  });
+
+  test("番でない人や、防いでいる途中の別の手は受け付けない", () => {
+    const start = setUp([{ hand: ["鉄の剣"] }, { hand: ["革の兜", "鉄の剣"] }]);
+    expect(() => play(start, "b", ["鉄の剣"])).toThrow();
+    expect(() => play(start, "a", ["革の兜"])).toThrow();
+    const attacked = play(start, "a", ["鉄の剣"], { targetPlayerId: "b" }).nextState;
+    expect(() => play(attacked, "b", ["鉄の剣"])).toThrow();
+    expect(() => defend(attacked, "a")).toThrow();
+  });
+});
+
+describe("攻撃と守り", () => {
+  const strike = (weapons: string[], guards: string[], hand = guards) => {
+    const { nextState, events } = play(setUp([{ hand: weapons }, { hand }]), "a", weapons, {
+      targetPlayerId: "b",
+    });
+    if (nextState.phase !== "defense_prompt") return { state: nextState, events, asked: false };
+    const result = defend(nextState, "b", guards);
+    return { state: result.nextState, events: [...events, ...result.events], asked: true };
+  };
+  const hpAfter = (weapons: string[], guards: string[]) =>
+    playerOf(strike(weapons, guards).state, "b").hp;
+
+  test("攻撃から守を引いた分だけHPが減る", () => {
+    expect(hpAfter(["青銅の戦棍"], ["革の兜"])).toBe(32);
+    expect(hpAfter(["青銅の戦棍"], ["鉄の鎧", "鎖かたびら"])).toBe(40);
+    expect(hpAfter(["大地の槌"], ["木の盾"])).toBe(34);
+  });
+
+  test("合わない属性の防具は使えない", () => {
+    const attacked = play(
+      setUp([{ hand: ["紅蓮の刃"] }, { hand: ["革の兜", "水紋の護り"] }]),
+      "a",
+      ["紅蓮の刃"],
+    ).nextState;
+    expect(() => defend(attacked, "b", ["革の兜"])).toThrow();
+    expect(playerOf(defend(attacked, "b", ["水紋の護り"]).nextState, "b").hp).toBe(38);
+  });
+
+  test("防げるカードが無ければ、たずねずにそのまま当たる", () => {
+    const { state, asked } = strike(["紅蓮の刃"], [], ["革の兜", "鉄の鎧"]);
+    expect(asked).toBe(false);
+    expect(playerOf(state, "b").hp).toBe(31);
+  });
+
+  test("光は守で防げないが、特別な防具なら防げる", () => {
+    expect(strike(["聖光のレイピア"], [], ["光の結界"]).asked).toBe(false);
+    const { state } = strike(["聖光のレイピア"], ["鏡の羽衣"]);
+    expect(playerOf(state, "b").hp).toBe(40);
+  });
+
+  test("闇は、防ぎきれば無事で、少しでも通れば倒れる", () => {
+    expect(hpAfter(["闇影の短剣"], ["革の兜"])).toBe(40);
+    const { state, events } = strike(["闇影の短剣"], [], ["革の兜"]);
+    expect(state.winnerId).toBe("a");
+    expect(types(events)).toContain("damage.instant_defeat");
+  });
+
+  test("ダメージを受けた相手だけに、病や災いがつく", () => {
+    expect(playerOf(strike(["蒼水の槍"], []).state, "b").statuses[0]?.statusId).toBe("cold");
+    expect(playerOf(strike(["蒼水の槍"], ["炎の外套"]).state, "b").statuses).toEqual([]);
+  });
+
+  test("反動で自分のHPも減るが、反動では倒れない", () => {
+    const start = setUp([{ hp: 3, hand: ["呪いの戦斧"] }, { hp: 18 }]);
+    const { nextState } = play(start, "a", ["呪いの戦斧"]);
+    expect(playerOf(nextState, "a").hp).toBe(1);
+    expect(nextState.winnerId).toBe("a");
+  });
+
+  test("はね返した攻撃は攻撃した人に届き、その人も防げる", () => {
+    const start = setUp([{ hand: ["青銅の戦棍", "革の兜"] }, { hand: ["鏡の羽衣"] }]);
+    const attacked = play(start, "a", ["青銅の戦棍"]).nextState;
+    const returned = defend(attacked, "b", ["鏡の羽衣"]).nextState;
+    expect(getWaitingPlayer(returned)?.id).toBe("a");
+    const done = defend(returned, "a", ["革の兜"]).nextState;
+    expect(playerOf(done, "a").hp).toBe(32);
+    expect(playerOf(done, "b").hp).toBe(40);
+    expect(getWaitingPlayer(done)?.id).toBe("b");
+  });
+
+  test("はね返し合いは、決まった回数で止まる", () => {
+    const mirrors = Array.from({ length: 12 }, () => "鏡の羽衣");
+    let state = play(setUp([{ hand: ["鉄の剣", ...mirrors.slice(1)] }, { hand: mirrors }]), "a", [
+      "鉄の剣",
+    ]).nextState;
+    const seen: BattleEvent[] = [];
+    while (state.phase === "defense_prompt") {
+      const result = defend(state, getWaitingPlayer(state)?.id ?? "", ["鏡の羽衣"]);
+      state = result.nextState;
+      seen.push(...result.events);
+    }
+    expect(types(seen)).toContain("engine.limit_hit");
+    expect(state.players.every((p) => p.hp === 40)).toBe(true);
+  });
+
+  test("全員を狙う攻撃は1人ずつ当たりはずれが決まり、暗雲の下では必ず当たる", () => {
+    const outcomes = new Set<number>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const start = setUp([{ hand: ["矢の雨"] }, {}, {}, { statuses: ["gloom"] }], {}, seed);
+      const { nextState } = play(start, "a", ["矢の雨"]);
+      expect(playerOf(nextState, "d").hp).toBe(34);
+      outcomes.add(playerOf(nextState, "b").hp * 100 + playerOf(nextState, "c").hp);
+    }
+    expect(outcomes.size).toBe(4);
+  });
+
+  test("閃光をあびた人は、1枚でしか防げない", () => {
+    const start = setUp([
+      { hand: ["青銅の戦棍"] },
+      { hand: ["革の兜", "鎖かたびら"], statuses: ["flash"] },
+    ]);
+    const attacked = play(start, "a", ["青銅の戦棍"]).nextState;
+    expect(() => defend(attacked, "b", ["革の兜", "鎖かたびら"])).toThrow();
+    expect(playerOf(defend(attacked, "b", ["鎖かたびら"]).nextState, "b").hp).toBe(34);
+  });
+});
+
+describe("奇跡と雑貨", () => {
+  test("奇跡はMPを払い、使っても手元に残る", () => {
+    const start = setUp([{ hand: ["癒しの雨"], hp: 20 }, {}]);
+    const { nextState } = play(start, "a", ["癒しの雨"]);
+    const actor = playerOf(nextState, "a");
+    expect(actor.hp).toBe(30);
+    expect(actor.mp).toBe(5);
+    expect(actor.hand).toHaveLength(2);
+    expect(actor.hand[0]).toEqual({ id: cardId("癒しの雨"), kept: true });
+    const poor = setUp([{ hand: ["癒しの雨"], mp: 4 }, {}]);
+    expect(() => play(poor, "a", ["癒しの雨"])).toThrow("MP");
+  });
+
+  test("手札がいっぱいなら、古い奇跡から手放す", () => {
+    const kept = Array.from({ length: 12 }, () => ({ id: cardId("火花"), kept: true }));
+    const start = setUp([{ hand: kept, mp: 3 }, {}]);
+    const { nextState } = play(start, "a", ["火花"]);
+    const { hand } = playerOf(nextState, "a");
+    expect(hand).toHaveLength(12);
+    expect(hand.filter((held) => held.kept)).toHaveLength(11);
+  });
+
+  test("万能薬は病と災いを治し、加護は残す", () => {
+    const start = setUp([
+      {
+        hand: ["万能薬"],
+        statuses: ["hell", "fog", { statusId: "split", remainingTurns: 2 }],
+      },
+      {},
+    ]);
+    const { nextState } = play(start, "a", ["万能薬"]);
+    expect(playerOf(nextState, "a").statuses.map((s) => s.statusId)).toEqual(["split"]);
+  });
+});
+
+describe("病と災い", () => {
+  test("病は番の終わりにHPを動かし、重ねると悪化して、最後は召される", () => {
+    const hpAfterTurn = (statusId: string) =>
+      playerOf(
+        step(
+          setUp([{ statuses: [statusId], hand: ["鉄の剣"] }, {}]),
+          { type: "pray", playerId: "a" },
+          OFFICIAL_REGISTRY,
+        ).nextState,
+        "a",
+      ).hp;
+    expect(["cold", "fever", "hell", "heaven"].map(hpAfterTurn)).toEqual([39, 38, 35, 45]);
+
+    const curse = (statusId: string) =>
+      play(setUp([{ hand: ["冬の吐息"] }, { statuses: [statusId] }]), "a", ["冬の吐息"]).nextState;
+    expect(playerOf(curse("cold"), "b").statuses[0]?.statusId).toBe("fever");
+    expect(playerOf(curse("hell"), "b").statuses[0]?.statusId).toBe("heaven");
+    expect(curse("heaven").winnerId).toBe("a");
+  });
+
+  test("霧の中では、狙った人と違う人に当たることがあり、数字も見えない", () => {
+    const hit = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const start = setUp([{ hand: ["鉄の剣"], statuses: ["fog"] }, {}, {}], {}, seed);
+      const { nextState } = play(start, "a", ["鉄の剣"], { targetPlayerId: "b" });
+      hit.add(playerOf(nextState, "b").hp < 40 ? "b" : "c");
+    }
+    expect([...hit].sort()).toEqual(["b", "c"]);
+
+    const view = maskMatchStateForPlayer(
+      setUp([{ statuses: ["fog"] }, { statuses: ["cold"] }]),
+      "a",
+      OFFICIAL_REGISTRY,
+    );
+    expect(view.players[0]?.hp).toBe(40);
+    expect(view.players[1]).toMatchObject({ hidden: true, hp: 0, mp: 0, gold: 0, statuses: [] });
+  });
+
+  test("夢の中では、授かったカードが同じ種類の別のカードに見え、治ると本当の姿に戻る", () => {
+    let dreamed = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const start = setUp([{ hand: ["革の兜", "鉄の鎧"], statuses: ["dream"] }, {}], {}, seed);
+      const { nextState } = step(
+        start,
+        { type: "discard", playerId: "a", cardIndexes: [0, 1] },
+        OFFICIAL_REGISTRY,
+      );
+      for (const held of playerOf(nextState, "a").hand) {
+        if (!held.seenAs) continue;
+        dreamed += 1;
+        const real = OFFICIAL_REGISTRY.cards[held.id];
+        const seen = OFFICIAL_REGISTRY.cards[held.seenAs];
+        expect(seen?.category).toBe(real?.category as never);
+        expect(seen?.isPlus).toBe(real?.isPlus as never);
+      }
+      const view = maskMatchStateForPlayer(nextState, "a", OFFICIAL_REGISTRY);
+      expect(JSON.stringify(view.players)).not.toContain("seenAs");
+    }
+    expect(dreamed).toBeGreaterThan(5);
+
+    const start = setUp([
+      {
+        hand: ["万能薬", { id: cardId("鉄の剣"), seenAs: cardId("狩人の短刀") }],
+        statuses: ["dream"],
+      },
+      {},
+    ]);
+    const cured = playerOf(play(start, "a", ["万能薬"]).nextState, "a");
+    expect(cured.hand[0]).toEqual({ id: cardId("鉄の剣") });
+  });
+});
+
+describe("加護", () => {
+  const blessed = (statusId: string, remainingTurns = 2) => ({
+    statuses: [{ statusId, remainingTurns }],
+  });
+
+  test("隠密の人はひとりを狙う攻撃を受けないが、全員への攻撃は受ける", () => {
+    const start = setUp([{ hand: ["鉄の剣"] }, blessed("stealth"), {}]);
+    const view = maskMatchStateForPlayer(start, "a", OFFICIAL_REGISTRY);
+    expect(view.validTargetsByCardIndex[0]).toEqual(["c"]);
+    expect(playerOf(play(start, "a", ["鉄の剣"], { targetPlayerId: "b" }).nextState, "b").hp).toBe(
+      40,
+    );
+    const alone = setUp([{ hand: ["鉄の剣"] }, blessed("stealth")]);
+    expect(() => play(alone, "a", ["鉄の剣"], { targetPlayerId: "b" })).toThrow();
+  });
+
+  test("挑発の人が狙いを引き受け、ダメージは半分になる", () => {
+    const start = setUp([{ hand: ["鉄の剣"] }, blessed("taunt"), {}]);
+    const { nextState } = play(start, "a", ["鉄の剣"], { targetPlayerId: "c" });
+    expect([playerOf(nextState, "b").hp, playerOf(nextState, "c").hp]).toEqual([36, 40]);
+  });
+
+  test("分散は残っている全員で、チーム戦では味方と分け合う", () => {
+    const hps = (state: MatchState) => state.players.map((p) => p.hp);
+    const alone = setUp([{ hand: ["青銅の戦棍"] }, blessed("split"), {}]);
+    expect(hps(play(alone, "a", ["青銅の戦棍"], { targetPlayerId: "b" }).nextState)).toEqual([
+      37, 35, 37,
+    ]);
+    const teams = setUp([
+      { hand: ["青銅の戦棍"], teamId: "x" },
+      { ...blessed("split"), teamId: "y" },
+      { teamId: "x" },
+      { teamId: "y" },
+    ]);
+    expect(hps(play(teams, "a", ["青銅の戦棍"], { targetPlayerId: "b" }).nextState)).toEqual([
+      40, 34, 40, 35,
+    ]);
+  });
+
+  test("加護は、自分の番が決まった回数来ると消える", () => {
+    const pray = (state: MatchState) =>
+      step(state, { type: "pray", playerId: getWaitingPlayer(state)?.id ?? "" }, OFFICIAL_REGISTRY)
+        .nextState;
+    let state = setUp([{ hand: ["隠密の煙幕"] }, {}]);
+    state = play(state, "a", ["隠密の煙幕"]).nextState;
+    expect(playerOf(state, "a").statuses).toHaveLength(1);
+    state = pray(state);
+    expect(playerOf(state, "a").statuses).toHaveLength(0);
+  });
+});
+
+describe("取引", () => {
+  test("売ると、相手は¥・MP・HPの順に払わされ、カードが移る", () => {
+    const start = setUp([{ hand: ["売る", "騎士の大槍"] }, { gold: 10, mp: 4, hand: [] }]);
+    const { nextState, events } = play(start, "a", ["売る", "騎士の大槍"], {
+      targetPlayerId: "b",
+    });
+    const buyer = playerOf(nextState, "b");
+    expect([buyer.gold, buyer.mp, buyer.hp]).toEqual([0, 0, 37]);
+    expect(buyer.hand).toEqual([{ id: cardId("騎士の大槍") }]);
+    expect(playerOf(nextState, "a").gold).toBe(37);
+    // 補充されるのは「売る」の1枚だけ
+    expect(playerOf(nextState, "a").hand).toHaveLength(1);
+    expect(types(events)).toContain("trade.sold");
+  });
+
+  test("払いきれない相手は倒れ、起こした奇跡は売れない", () => {
+    const start = setUp([{ hand: ["売る", "騎士の大槍"] }, { gold: 0, mp: 0, hp: 9 }]);
+    expect(play(start, "a", ["売る", "騎士の大槍"]).nextState.winnerId).toBe("a");
+    const kept = setUp([{ hand: ["売る", { id: cardId("火花"), kept: true }] }, {}]);
+    expect(() => play(kept, "a", ["売る", "火花"])).toThrow();
+    expect(() => play(start, "a", ["売る"])).toThrow();
+  });
+
+  test("買うと¥が動いてカードが移り、足りなければ買えない", () => {
+    const start = setUp([{ hand: ["買う"] }, { hand: ["鉄の剣"] }]);
+    const bought = play(start, "a", ["買う"]).nextState;
+    expect(playerOf(bought, "a").hand[0]).toEqual({ id: cardId("鉄の剣") });
+    expect([playerOf(bought, "a").gold, playerOf(bought, "b").gold]).toEqual([10, 30]);
+
+    const poor = setUp([{ hand: ["買う"], gold: 3 }, { hand: ["鉄の剣"] }]);
+    const { nextState, events } = play(poor, "a", ["買う"]);
+    expect(types(events)).toContain("trade.failed");
+    expect(playerOf(nextState, "b").hand).toEqual([{ id: cardId("鉄の剣") }]);
+    expect(playerOf(nextState, "a").gold).toBe(3);
+  });
+
+  test("両替は合計が同じ分け方だけを受け付ける", () => {
+    const start = setUp([{ hand: ["両替"] }, {}]);
+    const split = (hp: number, mp: number, gold: number) =>
+      playerOf(play(start, "a", ["両替"], { split: { hp, mp, gold } }).nextState, "a");
+    expect(split(60, 5, 5)).toMatchObject({ hp: 60, mp: 5, gold: 5 });
+    expect(() => split(61, 5, 5)).toThrow();
+    expect(() => split(0, 35, 35)).toThrow();
+    expect(() => split(72, -1, -1)).toThrow();
+    expect(() => play(start, "a", ["両替"])).toThrow();
+  });
+});
+
+describe("終末", () => {
+  test("終末が来ると授かるのは武器だけになり、影がHPを奪う", () => {
+    const start = setUp([{}, {}], { initialHandSize: 1 });
+    start.turn = start.doomTurn - 1;
+    let state = start;
+    const seen: BattleEvent[] = [];
+    for (let i = 0; i < 40 && state.phase !== "finished"; i++) {
+      const id = getWaitingPlayer(state)?.id ?? "";
+      const player = playerOf(state, id);
+      player.hand = [{ id: cardId("革の兜") }];
+      const result = step(state, { type: "pray", playerId: id }, OFFICIAL_REGISTRY);
+      state = result.nextState;
+      seen.push(...result.events);
+    }
+    expect(types(seen).filter((type) => type === "doom.started")).toHaveLength(1);
+    expect(types(seen)).toContain("doom.struck");
+    const drawn = seen.filter((event) => event.type === "card.drawn").slice(1);
+    for (const { cardId: id = "" } of drawn) {
+      expect(OFFICIAL_REGISTRY.cards[id]?.category).toBe("weapon");
+    }
+    expect(state.phase).toBe("finished");
+  });
+});
+
+describe("見せる範囲", () => {
+  test("手札の中身と、授かったカードは本人にだけ見える", () => {
+    const start = setUp([{ hand: ["鉄の剣", "月の薬草"], hp: 30 }, { hand: ["木の盾"] }]);
+    const { nextState, events } = play(start, "a", ["月の薬草"]);
+    const mine = maskEventsForPlayer(events, "a").find((e) => e.type === "card.drawn");
+    const theirs = maskEventsForPlayer(events, "b").find((e) => e.type === "card.drawn");
+    expect(mine?.cardId).toBeDefined();
+    expect(theirs?.cardId).toBeUndefined();
+    expect(theirs?.message).toBe("Aはカードを1枚授かった");
+    for (const event of maskEventsForPlayer(events, "b")) {
+      expect(event.players?.find((p) => p.id === "a")?.hand).toBeUndefined();
+    }
+    const view = maskMatchStateForPlayer(nextState, "b", OFFICIAL_REGISTRY);
+    expect(view.players[0]?.hand).toBeUndefined();
+    expect(view.players[0]?.handCount).toBe(2);
+    expect(view.players[1]?.hand).toHaveLength(1);
+  });
+});
+
+describe("降参", () => {
+  test("防いでいる途中で抜けても、対戦は先へ進む", () => {
+    const start = setUp([{ hand: ["鉄の剣"] }, { hand: ["革の兜"] }, {}]);
+    const attacked = play(start, "a", ["鉄の剣"], { targetPlayerId: "b" }).nextState;
+    const { nextState } = step(attacked, { type: "surrender", playerId: "b" }, OFFICIAL_REGISTRY);
+    expect(nextState.phase).toBe("action_select");
+    expect(getWaitingPlayer(nextState)?.id).toBe("c");
+  });
+
+  test("最後のひとりになったら勝ち", () => {
+    const { nextState } = step(
+      setUp([{}, {}]),
+      { type: "surrender", playerId: "a" },
+      OFFICIAL_REGISTRY,
+    );
+    expect(nextState.winnerId).toBe("b");
+  });
+});
+
+describe("コンピューター", () => {
+  test("どの人数でも、出す手はいつも正しく、対戦は必ず終わる", () => {
+    const profiles = ["balanced", "aggressive", "tactical"] as const;
+    for (const count of [2, 3, 4, 8]) {
+      for (let seed = 1; seed <= 12; seed++) {
+        let state = setUp(
+          Array.from({ length: count }, () => ({})),
+          {},
+          seed * 31,
+        );
+        for (const [i, player] of state.players.entries()) {
+          player.isCpu = true;
+          player.cpuProfile = profiles[(i + seed) % 3];
+          player.hand = FIRST_HAND.map((name) => ({ id: cardId(name) }));
+        }
+        let steps = 0;
+        while (state.phase !== "finished" && steps < 4000) {
+          const id = getWaitingPlayer(state)?.id ?? "";
+          const command = decideCpuCommand(state, id, OFFICIAL_REGISTRY);
+          expect(decideCpuCommand(state, id, OFFICIAL_REGISTRY)).toEqual(command);
+          state = step(state, command, OFFICIAL_REGISTRY).nextState;
+          for (const p of state.players) {
+            expect(p.hand.length).toBeLessThanOrEqual(state.config.maxHandSize);
+            expect(p.hp).toBeGreaterThanOrEqual(0);
+          }
+          steps += 1;
+        }
+        expect(state.phase).toBe("finished");
+      }
+    }
+  });
+});
+
+const FIRST_HAND = [
+  "鉄の剣",
+  "紅蓮の刃",
+  "磨き砥石",
+  "革の兜",
+  "水紋の護り",
+  "鏡の羽衣",
+  "売る",
+  "両替",
+  "火花",
+];

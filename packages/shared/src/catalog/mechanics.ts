@@ -1,18 +1,12 @@
-import type { TargetScope } from "../engine/types";
+import type { CardMechanics, TargetScope } from "../engine/types";
 import type { EffectGraphV1 } from "../ir";
 import type { CardCategory } from "../types";
-
-export interface CardMechanics {
-  targetScope: TargetScope;
-  isAttack: boolean;
-  isDefense: boolean;
-}
 
 /** 1 枚に複数の対象ノードがあるとき、どれをカード全体の対象とみなすか（大きいほど優先）。 */
 const SCOPE_PRIORITY: Record<TargetScope, number> = { none: 0, self: 1, single: 2, aoe: 3 };
 
 /**
- * 効果グラフからカードの使い方（対象範囲・攻撃/防御）を判定する。
+ * 効果グラフから、カードの使い方（対象・攻撃の大きさ・防ぎ方など）を読み取る。
  *
  * 反動ダメージや自己回復を伴う武器は「選んだ相手」と「自分」の両方を対象に持つため、
  * ノードの並び順ではなく優先度（全体 > 単体 > 自分）で決める。
@@ -21,13 +15,17 @@ export function inferCardMechanics(
   effectGraph: EffectGraphV1,
   category: CardCategory,
 ): CardMechanics {
-  if (category === "armor") {
-    return { targetScope: "self", isAttack: false, isDefense: true };
-  }
-
-  let targetScope: TargetScope = "none";
-  let isAttack = false;
-  let isDefense = false;
+  const mechanics: CardMechanics = {
+    targetScope: "none",
+    isAttack: false,
+    isDefense: false,
+    attack: 0,
+    isPlus: false,
+    hitRate: 1,
+    guardStyle: null,
+    guard: 0,
+    trade: null,
+  };
 
   for (const node of effectGraph.nodes) {
     switch (node.type) {
@@ -39,23 +37,53 @@ export function inferCardMechanics(
             : mode === "self"
               ? "self"
               : "single";
-        if (SCOPE_PRIORITY[scope] > SCOPE_PRIORITY[targetScope]) targetScope = scope;
+        if (SCOPE_PRIORITY[scope] > SCOPE_PRIORITY[mechanics.targetScope]) {
+          mechanics.targetScope = scope;
+        }
         break;
       }
-      case "action.deal_damage":
-        if (!node.params.selfDamage) isAttack = true;
+      case "action.deal_damage": {
+        if (node.params.selfDamage) break;
+        mechanics.isAttack = true;
+        if (node.params.kind !== "percent") {
+          mechanics.attack = Math.max(mechanics.attack, node.params.amount);
+        }
+        mechanics.hitRate = Math.min(mechanics.hitRate, node.params.hitRate ?? 1);
+        mechanics.isPlus ||= node.params.plus === true;
         break;
+      }
       case "action.instant_defeat":
-        isAttack = true;
+        mechanics.isAttack = true;
         break;
       case "action.mitigate":
+        mechanics.isDefense = true;
+        mechanics.guard += node.params.amount ?? 0;
+        mechanics.guardStyle ??= "block";
+        break;
       case "action.reflect":
+        mechanics.isDefense = true;
+        mechanics.guardStyle = node.params.to === "random" ? "deflect" : "reflect";
+        break;
       case "action.negate":
-        isDefense = true;
+        mechanics.isDefense = true;
+        // はね返せなかったときの備えとして打ち消しを持つカードは、はね返すほうを代表にする
+        if (mechanics.guardStyle === null || mechanics.guardStyle === "block") {
+          mechanics.guardStyle = "stop";
+        }
+        break;
+      case "action.trade":
+        mechanics.trade = node.params.kind;
+        if (node.params.kind === "exchange") mechanics.targetScope = "self";
+        else mechanics.targetScope = "single";
         break;
     }
   }
 
-  if (targetScope === "none" && isAttack) targetScope = "single";
-  return { targetScope, isAttack, isDefense };
+  // ＋攻は、1 人を狙う武器だけの性質
+  mechanics.isPlus &&= category === "weapon" && mechanics.targetScope !== "aoe";
+  if (category === "armor") {
+    return { ...mechanics, targetScope: "self", isAttack: false, isPlus: false, isDefense: true };
+  }
+  if (mechanics.targetScope === "none" && mechanics.isAttack) mechanics.targetScope = "single";
+  return mechanics;
 }

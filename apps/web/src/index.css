@@ -6,6 +6,9 @@
 /* 背の低い縦向きのスマホ。対戦画面で、相手の肖像を小さくして 1 画面に収める */
 @custom-variant low (@media (max-width: 640px) and (max-height: 740px));
 
+/* 背の低いノートパソコンの窓。相手が何人もいるとき、絵と文字をひとまわり小さくする */
+@custom-variant squat (@media (min-width: 1024px) and (max-height: 780px));
+
 /*
  * 配色と書体の唯一の定義場所。
  *
@@ -148,6 +151,85 @@
   --color-ink-soft: #55372b;
   --color-ink-faint: #6e4a3b;
   background-color: #ecbfa9;
+}
+
+/*
+ * カードの地の色。手札に並べたとき、光はいちばん明るく、闇はいちばん暗く見えるようにする。
+ * face は地と文字、print は絵を刷る紙とインクの色。
+ */
+@utility face-none {
+  --face: #ddd7c8;
+  --face-ink: #141413;
+  --print: #f4f1e8;
+  --print-ink: #4a4843;
+}
+
+@utility face-fire {
+  --face: #b5341c;
+  --face-ink: #fff1e4;
+  --print: #f6a685;
+  --print-ink: #6d1d0d;
+}
+
+@utility face-water {
+  --face: #1d5f91;
+  --face-ink: #ecf6fd;
+  --print: #92c4e4;
+  --print-ink: #0f3654;
+}
+
+@utility face-wood {
+  --face: #3c6d27;
+  --face-ink: #f2f9e6;
+  --print: #abd083;
+  --print-ink: #21400f;
+}
+
+@utility face-earth {
+  --face: #855019;
+  --face-ink: #fff3de;
+  --print: #dcae66;
+  --print-ink: #4f2d05;
+}
+
+@utility face-light {
+  --face: #ffd95e;
+  --face-ink: #2f2407;
+  --print: #fff6cf;
+  --print-ink: #7a5806;
+}
+
+@utility face-dark {
+  --face: #17111f;
+  --face-ink: #dfd0f7;
+  --print: #2b1d42;
+  --print-ink: #c9b2ee;
+}
+
+@utility card-face {
+  background-color: var(--face);
+  color: var(--face-ink);
+}
+
+@utility card-print {
+  background-color: var(--print);
+  color: var(--print-ink);
+}
+
+/* 絵の生成りの紙を、属性の色に染める */
+@utility card-print-ink {
+  mix-blend-mode: multiply;
+}
+
+/* 闇だけは、暗い紙に明るい線で刷ったように見せる */
+.face-dark .card-print-ink {
+  filter: invert(1) hue-rotate(180deg);
+  mix-blend-mode: screen;
+}
+
+@utility card-seal {
+  background-color: var(--face);
+  color: var(--face-ink);
 }
 
 @layer base {

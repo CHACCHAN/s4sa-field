@@ -1,20 +1,27 @@
-import type { CardCategory, Element, TargetScope } from "@s4sa-field/shared";
+import {
+  type CardCategory,
+  currentStatusId,
+  type Element,
+  OFFICIAL_STATUSES,
+  type TargetScope,
+} from "@s4sa-field/shared";
 
 export interface ElementMeta {
   label: string;
   /** Tailwind の文字色クラス。印や罫線は currentColor で追従する。 */
   textClass: string;
-  hex: string;
+  /** カードの地の色。中身は index.css の face-* で決める */
+  faceClass: string;
 }
 
 export const ELEMENT_META: Record<Element, ElementMeta> = {
-  none: { label: "無", textClass: "text-elem-none", hex: "#6b6860" },
-  fire: { label: "火", textClass: "text-elem-fire", hex: "#b8492b" },
-  water: { label: "水", textClass: "text-elem-water", hex: "#386a8c" },
-  wood: { label: "木", textClass: "text-elem-wood", hex: "#55753f" },
-  earth: { label: "土", textClass: "text-elem-earth", hex: "#8a662f" },
-  light: { label: "光", textClass: "text-elem-light", hex: "#a67c1c" },
-  dark: { label: "闇", textClass: "text-elem-dark", hex: "#5d4a78" },
+  none: { label: "無", textClass: "text-elem-none", faceClass: "face-none" },
+  fire: { label: "火", textClass: "text-elem-fire", faceClass: "face-fire" },
+  water: { label: "水", textClass: "text-elem-water", faceClass: "face-water" },
+  wood: { label: "木", textClass: "text-elem-wood", faceClass: "face-wood" },
+  earth: { label: "土", textClass: "text-elem-earth", faceClass: "face-earth" },
+  light: { label: "光", textClass: "text-elem-light", faceClass: "face-light" },
+  dark: { label: "闇", textClass: "text-elem-dark", faceClass: "face-dark" },
 };
 
 export const CATEGORY_LABELS: Record<CardCategory, string> = {
@@ -22,12 +29,13 @@ export const CATEGORY_LABELS: Record<CardCategory, string> = {
   armor: "防具",
   miracle: "奇跡",
   item: "雑貨",
-  status: "状態異常",
+  trade: "取引",
+  status: "状態",
 };
 
 export const TARGET_LABELS: Record<TargetScope, string> = {
-  single: "相手1人",
-  aoe: "相手全員",
+  single: "ひとり",
+  aoe: "敵全員",
   self: "自分",
   none: "なし",
 };
@@ -39,19 +47,17 @@ export interface StatusDisplayMeta {
   helpful: boolean;
 }
 
-const STATUS_META: Record<string, StatusDisplayMeta> = {
-  poison: { label: "毒", summary: "ターン終了時にダメージを受ける", helpful: false },
-  cold: { label: "風邪", summary: "行動がときどき不発になる", helpful: false },
-  fog: { label: "霧", summary: "攻撃が外れやすくなる", helpful: false },
-  flash: { label: "閃光", summary: "狙う相手がでたらめになる", helpful: false },
-  hell_disease: { label: "地獄病", summary: "回復がダメージに変わる", helpful: false },
-  taunt_redirect: { label: "挑発", summary: "単体攻撃をすべて引き受ける", helpful: true },
-  stealth_untargetable: { label: "隠密", summary: "単体攻撃の対象にならない", helpful: true },
-  damage_split: { label: "分散", summary: "受けるダメージを全員で分け合う", helpful: true },
-};
+const STATUS_META = new Map<string, StatusDisplayMeta>(
+  OFFICIAL_STATUSES.map(({ id, name, description, kind }) => [
+    id,
+    { label: name, summary: description, helpful: kind === "blessing" },
+  ]),
+);
 
 export function getStatusMeta(statusId: string): StatusDisplayMeta {
-  return STATUS_META[statusId] ?? { label: statusId, summary: "特殊な状態", helpful: false };
+  return (
+    STATUS_META.get(currentStatusId(statusId)) ?? { label: statusId, summary: "", helpful: false }
+  );
 }
 
 export function formatTeamLabel(teamId: string): string {

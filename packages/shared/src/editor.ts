@@ -15,7 +15,7 @@ export const candidateCardSchema = z.object({
   element: elementSchema,
   tier: cardTierSchema.optional(),
   costMp: z.number().int().min(0).default(0),
-  costGold: z.number().int().min(0).default(0),
+  price: z.number().int().min(0).max(99).optional(),
   drawWeight: z.number().int().min(1).max(100).optional(),
   effectGraph: effectGraphV1Schema,
   vfxPreset: vfxPresetV1Schema.nullable().optional(),

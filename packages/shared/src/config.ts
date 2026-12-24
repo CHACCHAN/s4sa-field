@@ -20,8 +20,7 @@ export const publicConfigSchema = z.object({
     defaultGold: z.number(),
     initialHandSize: z.number(),
     maxHandSize: z.number(),
-    turnDraw: z.number(),
-    turnIncome: z.number(),
+    doomRound: z.number(),
     maxPlayers: z.number(),
     turnTimeoutSec: z.number(),
     defenseTimeoutSec: z.number(),
@@ -32,7 +31,7 @@ export const publicConfigSchema = z.object({
     standardHpRatioCap: z.number(),
     maxStandardPower: z.number(),
     exceptionMaxProcRate: z.number(),
-    exceptionMinCost: z.number(),
+    exceptionMinMp: z.number(),
     exceptionMaxDrawWeight: z.number(),
   }),
   upload: z.object({

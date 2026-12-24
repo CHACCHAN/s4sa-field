@@ -1,7 +1,6 @@
 import type { MaskedPlayerView } from "@s4sa-field/shared";
-import { ElementGlyph } from "../components/emblems";
 import { Portrait } from "../components/Portrait";
-import { ELEMENT_META, getStatusMeta } from "./labels";
+import { getStatusMeta } from "./labels";
 
 /** いま起きたばかりの HP の増減 */
 export interface HpImpact {
@@ -33,41 +32,39 @@ function ImpactNumber({ impact, className }: { impact?: HpImpact; className: str
 function Vitals({
   player,
   name,
+  fullHp,
   ally = false,
   large = false,
 }: {
   player: MaskedPlayerView;
   name: string;
+  /** 帯がいっぱいになる HP。はじめの HP で、それより増えても帯は伸びない */
+  fullHp: number;
   ally?: boolean;
   large?: boolean;
 }) {
-  const pct = player.maxHp > 0 ? Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100)) : 0;
+  const pct = Math.max(0, Math.min(100, (player.hp / fullHp) * 100));
   return (
     <span className="block w-full min-w-0 text-left">
       <span
-        className={`flex items-baseline justify-between gap-x-2 ${large ? "" : "max-sm:flex-wrap short:flex-wrap"}`}
+        className={`flex items-baseline justify-between gap-x-2 ${large ? "" : "max-sm:gap-x-1 short:gap-x-1"}`}
       >
         <span
           className={`flex min-w-0 items-center gap-1.5 font-serif font-semibold ${large ? "text-lg sm:text-xl" : "text-[13px] sm:text-lg short:text-[13px]"}`}
         >
           <span className="truncate">{name}</span>
-          {player.element !== "none" ? (
-            <span
-              role="img"
-              aria-label={`${ELEMENT_META[player.element].label}属性`}
-              className={ELEMENT_META[player.element].textClass}
-            >
-              <ElementGlyph element={player.element} className="h-[1em] w-[1em]" />
-            </span>
-          ) : null}
           {ally ? <span className="shrink-0 font-sans text-xs text-moss">味方</span> : null}
         </span>
         {player.alive ? (
           <span
             className={`numerals leading-none font-semibold ${large ? "text-4xl" : "text-2xl sm:text-3xl short:text-2xl"}`}
           >
-            <span className="mr-1 font-sans text-xs font-normal text-ink-soft">HP</span>
-            {player.hp}
+            <span
+              className={`mr-1 font-sans text-xs font-normal text-ink-soft ${large ? "" : "max-sm:sr-only short:sr-only"}`}
+            >
+              HP
+            </span>
+            {player.hidden ? "？" : player.hp}
           </span>
         ) : (
           <span className="text-sm text-ink-faint">脱落</span>
@@ -76,7 +73,7 @@ function Vitals({
       <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-ink/20">
         <span
           className={`block h-full rounded-full transition-[width] duration-500 ${pct <= 25 ? "bg-clay" : "bg-ink"}`}
-          style={{ width: `${pct}%` }}
+          style={{ width: player.hidden ? 0 : `${pct}%` }}
         />
       </span>
       {player.statuses.length > 0 ? (
@@ -86,7 +83,7 @@ function Vitals({
             return (
               <span
                 key={status.statusId}
-                title={`${meta.summary}（あと${status.remainingTurns}ターン）`}
+                title={meta.summary}
                 className={`rounded-md px-1.5 py-0.5 text-xs ${
                   meta.helpful ? "bg-moss-wash text-moss" : "bg-blood-wash text-blood"
                 }`}
@@ -104,6 +101,8 @@ function Vitals({
 /** 向かいに座る相手。大きな肖像と、名前・HP・かかっている状態だけを見せる。 */
 export function OpponentSeat({
   player,
+  fullHp,
+  purse,
   duel,
   impact,
   active,
@@ -112,6 +111,9 @@ export function OpponentSeat({
   onAim,
 }: {
   player: MaskedPlayerView;
+  fullHp: number;
+  /** 取引のときだけ、相手の MP と¥も見せる */
+  purse: boolean;
   /** 1 対 1 か。肖像を大きく見せる */
   duel: boolean;
   impact?: HpImpact;
@@ -136,7 +138,7 @@ export function OpponentSeat({
         className={`aspect-[3/4] shrink-0 outline-2 outline-offset-4 transition-[outline-color] short:h-16 ${ring} ${hitClass(impact)} ${
           duel
             ? "h-[clamp(5rem,18dvh,14rem)] lg:h-[clamp(14rem,44dvh,28rem)] low:h-20"
-            : "h-[clamp(5rem,17dvh,12rem)] low:h-16 lg:h-[clamp(9rem,21dvh,16rem)]"
+            : `h-[clamp(5rem,16dvh,12rem)] lg:h-[clamp(5rem,18dvh,16rem)] ${purse ? "sm:h-[11dvh] squat:h-[clamp(3.5rem,46dvh-15rem,7rem)] low:h-9" : "sm:h-[13dvh] squat:h-[clamp(4.5rem,46dvh-13.75rem,8rem)] low:h-14"}`
         }`}
       />
       <ImpactNumber
@@ -144,7 +146,23 @@ export function OpponentSeat({
         className={`left-1/2 ${duel ? "top-[16%] text-8xl lg:text-9xl short:text-5xl" : "top-[14%] text-6xl short:text-4xl"}`}
       />
       <span className={`block w-full short:max-w-none ${duel ? "max-w-72" : "max-w-52"}`}>
-        <Vitals player={player} name={player.name} ally={ally} large={duel} />
+        <Vitals player={player} name={player.name} fullHp={fullHp} ally={ally} large={duel} />
+        {purse && player.alive && !player.hidden ? (
+          <span className="mt-1.5 flex justify-end gap-3 text-xs text-ink-soft">
+            <span>
+              MP
+              <span className="numerals ml-1 text-lg leading-none font-semibold text-elem-water">
+                {player.mp}
+              </span>
+            </span>
+            <span>
+              ¥
+              <span className="numerals ml-0.5 text-lg leading-none font-semibold text-elem-light">
+                {player.gold}
+              </span>
+            </span>
+          </span>
+        ) : null}
       </span>
     </>
   );
@@ -167,15 +185,20 @@ export function OpponentSeat({
 }
 
 /** 自分の状態。相手と同じ見せ方に、カードに払う MP とお金を足す。 */
-export function SelfPlate({ player, impact }: { player: MaskedPlayerView; impact?: HpImpact }) {
+export function SelfPlate({
+  player,
+  fullHp,
+  impact,
+}: {
+  player: MaskedPlayerView;
+  fullHp: number;
+  impact?: HpImpact;
+}) {
   return (
-    <div
-      data-seat={player.id}
-      className={`relative flex items-start gap-5 xl:flex-col xl:gap-4 ${hitClass(impact)}`}
-    >
+    <div data-seat={player.id} className={`relative flex items-start gap-5 ${hitClass(impact)}`}>
       <ImpactNumber impact={impact} className="-top-10 left-1/3 text-7xl short:text-5xl" />
-      <Vitals player={player} name="あなた" large />
-      <span className="flex shrink-0 gap-4 text-xs text-ink-soft xl:gap-6">
+      <Vitals player={player} name="あなた" fullHp={fullHp} large />
+      <span className="flex shrink-0 gap-4 text-xs text-ink-soft">
         <span>
           MP
           <span className="numerals ml-1 text-3xl leading-9 font-semibold text-elem-water">

@@ -29,26 +29,28 @@ function summarizeNodeParams(node: EffectNode): string {
       return `${valueLabel(node.params.a ?? "A")} ${MATH_OP_LABELS[node.params.op]} ${valueLabel(node.params.b ?? "B")}`;
     case "target.select":
       return targetLabel(node.params.mode);
-    case "target.redirect":
-      return `${valueLabel(node.params.newTarget)}へ`;
-    case "target.exclude":
-      return `${valueLabel(node.params.target ?? "self")}を外す`;
     case "action.deal_damage": {
       const elem = ELEMENT_META[node.params.element]?.label ?? node.params.element;
       const suffix =
         node.params.kind === "percent"
           ? `${Math.round(node.params.amount * 100)}%`
           : `${node.params.amount}`;
-      const selfTag = node.params.selfDamage ? "（自分に）" : "";
+      const tags = [
+        node.params.plus ? "・重ねる" : "",
+        node.params.hitRate !== undefined && node.params.hitRate < 1
+          ? `・${Math.round(node.params.hitRate * 100)}%で当たる`
+          : "",
+        node.params.selfDamage ? "（自分に）" : "",
+      ].join("");
       const pierce = node.params.kind === "pierce" || node.params.ignoreDefense ? "・貫通" : "";
-      return `${elem} ${suffix}${pierce}${selfTag}`;
+      return `${elem} ${suffix}${pierce}${tags}`;
     }
     case "action.heal":
       return node.params.kind === "percent"
         ? `HP +${Math.round(node.params.amount * 100)}%`
         : `HP +${node.params.amount}`;
     case "action.resource":
-      return `${{ mp: "MP", gold: "¥", max_hp: "最大HP" }[node.params.resource]} ${node.params.amount >= 0 ? "+" : ""}${node.params.amount}`;
+      return `${{ mp: "MP", gold: "¥", max_hp: "HP" }[node.params.resource]} ${node.params.amount >= 0 ? "+" : ""}${node.params.amount}`;
     case "action.draw":
       return `${node.params.count}枚`;
     case "action.discard":
@@ -63,17 +65,15 @@ function summarizeNodeParams(node: EffectNode): string {
           .join(" / ") || "軽減"
       );
     case "action.reflect":
-      return `${node.params.ratio}倍にして返す`;
+      return node.params.to === "random" ? "ほかのだれかへ弾く" : "攻撃した人へはね返す";
     case "action.negate":
       return `${Math.round((node.params.chance ?? 1) * 100)}%`;
     case "action.instant_defeat":
       return node.params.bypassDefense ? "防御できない" : "防御できる";
     case "status.apply":
-      return `${getStatusMeta(node.params.statusId).label} ${node.params.turns}ターン`;
+      return getStatusMeta(node.params.statusId).label;
     case "status.remove":
-      return `${node.params.mode === "all" ? "すべて" : node.params.mode === "all_negative" ? "悪い状態すべて" : getStatusMeta(node.params.statusId).label}`;
-    case "status.decrement":
-      return `${getStatusMeta(node.params.statusId).label} −${node.params.amount}ターン`;
+      return `${node.params.mode === "all" ? "すべて" : node.params.mode === "all_negative" ? "病と災いすべて" : getStatusMeta(node.params.statusId).label}`;
     case "vfx.emit":
       return "このカードの演出";
     default:

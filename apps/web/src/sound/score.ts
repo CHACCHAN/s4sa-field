@@ -165,9 +165,12 @@ export function cueForEvent(
     case "action.prayed":
       return CUES.pray;
     case "action.exchanged":
+    case "trade.sold":
+    case "trade.bought":
       return CUES.coin;
-    case "action.fizzled":
+    case "trade.failed":
       return CUES.fizzle;
+    case "action.discarded":
     case "card.drawn":
       return CUES.draw;
     case "turn.started":
@@ -175,8 +178,9 @@ export function cueForEvent(
     case "defense.resolved":
       // カードなしで受けたときは、このあとの当たる音だけにする
       return event.cardId ? CUES.guard : null;
-    case "attack.dodged":
+    case "attack.missed":
       return CUES.dodge;
+    case "attack.blocked":
     case "attack.negated":
       return CUES.guard;
     case "attack.reflected":
@@ -192,8 +196,11 @@ export function cueForEvent(
       return CUES.hitHeavy;
     case "heal.applied":
       return (event.amount ?? 0) > 0 ? CUES.heal : null;
-    case "heal.inverted":
+    case "status.worsened":
+    case "doom.struck":
       return CUES.curse;
+    case "doom.started":
+      return CUES.fall;
     case "status.applied":
       return event.statusId && isHelpfulStatus(event.statusId) ? CUES.blessing : CUES.curse;
     case "player.defeated":
