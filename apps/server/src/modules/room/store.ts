@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { RoomView } from "@s4sa-field/shared";
 import type Redis from "ioredis";
 
-export const ROOM_TTL_SEC = 6 * 60 * 60; // 6 hours per docs/03 Sec 2
+export const ROOM_TTL_SEC = 6 * 60 * 60;
 
 const roomStateKey = (roomId: string) => `room:${roomId}:state`;
 const roomPassKey = (passHash: string) => `room:pass:${passHash}`;

@@ -6,7 +6,7 @@ export const LIGHT_DARK_MULTIPLIER = 1.3;
 export const NEUTRAL_MULTIPLIER = 1.0;
 
 /**
- * 7-element advantage matrix per docs/02 Sec 1.2:
+ * 属性の相性（docs/02「属性」）:
  * - fire > wood > earth > water > fire (x1.25 / x0.8)
  * - light <-> dark (mutual x1.3)
  * - none or matching elements (x1.0)

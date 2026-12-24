@@ -4,9 +4,9 @@ import type Redis from "ioredis";
 import type { Prisma } from "../../generated/prisma/client";
 import type { Database } from "../../infra/db";
 
-export const MATCH_STATE_TTL_SEC = 4 * 60 * 60; // 4 hours per docs/03 Sec 2
-export const MATCH_IDEMPOTENCY_TTL_SEC = 2 * 60; // 2 minutes per docs/03 Sec 2
-export const MATCH_LOCK_TTL_MS = 5_000; // 5 seconds per docs/03 Sec 2
+export const MATCH_STATE_TTL_SEC = 4 * 60 * 60;
+export const MATCH_IDEMPOTENCY_TTL_SEC = 2 * 60;
+export const MATCH_LOCK_TTL_MS = 5_000;
 const TIMED_MATCHES_SET_KEY = "match:timed";
 
 const matchStateKey = (matchId: string) => `match:${matchId}:state`;

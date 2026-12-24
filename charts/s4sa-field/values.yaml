@@ -71,7 +71,7 @@ probes:
     timeoutSeconds: 5
     failureThreshold: 6
 
-# Non-secret environment variables rendered into ConfigMap (docs/01-architecture.md Sec 6.2).
+# Non-secret environment variables rendered into ConfigMap (docs/01-architecture.md).
 config:
   # Application / Server
   NODE_ENV: "production"
@@ -130,7 +130,7 @@ config:
   WS_HEARTBEAT_INTERVAL_MS: "25000"
   WS_IDLE_TIMEOUT_MS: "90000"
 
-# Secret environment variables (docs/01-architecture.md Sec 6.2).
+# Secret environment variables (docs/01-architecture.md).
 # Prefer secret.existingSecret (e.g. External Secrets / Sealed Secrets).
 secret:
   existingSecret: ""

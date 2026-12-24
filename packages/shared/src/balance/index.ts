@@ -16,7 +16,7 @@ export interface BalanceConfig {
   exceptionMaxDrawWeight: number;
 }
 
-/** 環境変数で上書きされない場合の既定値（docs/02 §3 と一致）。標準カードはこの基準で検証する。 */
+/** 環境変数で上書きされない場合の既定値（docs/02 §4 と一致）。標準カードはこの基準で検証する。 */
 export const DEFAULT_BALANCE_CONFIG: BalanceConfig = {
   baseMaxHp: 40,
   standardHpRatioCap: 0.8,

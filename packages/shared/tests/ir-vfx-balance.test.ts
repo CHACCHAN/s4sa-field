@@ -27,7 +27,7 @@ describe("IR schema & DAG validation", () => {
     }
   });
 
-  it("validates fire blade example from docs/02 Sec 2.4", () => {
+  it("validates fire blade example from docs/02", () => {
     const graph: EffectGraphV1 = {
       irVersion: IR_VERSION,
       id: "card_fire_blade",
