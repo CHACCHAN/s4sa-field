@@ -33,8 +33,6 @@ interface Temper {
   whim: number;
   /** 武器に＋攻を重ねることを思いつく割合 */
   stacking: number;
-  /** 一度に使う防具の枚数 */
-  guards: number;
   /** 致命傷でない攻撃を、うっかり防がずに受ける割合 */
   careless: number;
   /** 売り買いや両替の使いどころが分かっているか */
@@ -47,7 +45,6 @@ const TEMPERS: Record<CpuProfile, Temper> = {
     curse: 0.4,
     whim: 14,
     stacking: 0.1,
-    guards: 1,
     careless: 0.35,
     trades: false,
   },
@@ -56,17 +53,16 @@ const TEMPERS: Record<CpuProfile, Temper> = {
     curse: 0.5,
     whim: 8,
     stacking: 0.6,
-    guards: 1,
     careless: 0.25,
     trades: false,
   },
+  // 病や災いと、取引で攻める。取引がよく効くので、守りと読みは甘くして強さをそろえる
   tactical: {
     attack: 1,
     curse: 1.6,
-    whim: 4,
-    stacking: 0.7,
-    guards: 2,
-    careless: 0.1,
+    whim: 14,
+    stacking: 0.1,
+    careless: 0.45,
     trades: true,
   },
 };
@@ -349,11 +345,8 @@ function decideDefense(
           .some((one) => one.card.guardStyle === "block" && one.card.costMp > 0)),
   );
   const special = usable.find(({ card }) => card.guardStyle !== "block");
-  const blocks = chooseBlocks(
-    guards,
-    attack.baseDamage,
-    hasStatus(actor, "flash") ? 1 : temper.guards,
-  );
+  // 重ねて守るのは人だけの強み。コンピューターは、防具を 1 枚しか使わない
+  const blocks = chooseBlocks(guards, attack.baseDamage, 1);
   const rest = Math.max(
     0,
     attack.baseDamage - blocks.reduce((sum, { card }) => sum + card.guard, 0),

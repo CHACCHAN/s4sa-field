@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type BattleEvent,
+  createInitialMatchState,
   DEFAULT_MATCH_CONFIG,
   decideCpuCommand,
   getValidTargets,
@@ -533,6 +534,42 @@ describe("コンピューター", () => {
         }
         expect(state.phase).toBe("finished");
       }
+    }
+  });
+
+  test("どの戦い方も、ほかの戦い方と大きな差がつかない", () => {
+    const pairs = [
+      ["tactical", "balanced"],
+      ["tactical", "aggressive"],
+      ["aggressive", "balanced"],
+    ] as const;
+    const matches = 200;
+    for (const [one, other] of pairs) {
+      let wins = 0;
+      for (let seed = 0; seed < matches; seed++) {
+        // 同じ手札で席を入れ替え、先手の有利を打ち消す
+        const seats = seed % 2 ? [one, other] : [other, one];
+        let state = createInitialMatchState({
+          matchId: "m",
+          seed: Math.floor(seed / 2) * 7919 + 1,
+          config: DEFAULT_MATCH_CONFIG,
+          registry: OFFICIAL_REGISTRY,
+          players: seats.map((cpuProfile, i) => ({
+            id: `cpu-${i}`,
+            name: `CPU${i}`,
+            isCpu: true,
+            cpuProfile,
+          })),
+        });
+        while (state.phase !== "finished") {
+          const id = getWaitingPlayer(state)?.id ?? "";
+          const command = decideCpuCommand(state, id, OFFICIAL_REGISTRY);
+          state = step(state, command, OFFICIAL_REGISTRY).nextState;
+        }
+        if (state.players.find(({ id }) => id === state.winnerId)?.cpuProfile === one) wins += 1;
+      }
+      expect(wins / matches).toBeGreaterThan(0.33);
+      expect(wins / matches).toBeLessThan(0.67);
     }
   });
 });
