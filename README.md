@@ -44,7 +44,12 @@ bun run dev
 | `bun run typecheck` | 型を確かめる |
 | `bun run check` | 書式と書き方を確かめる |
 | `bun run build` | 配信用の画面を作る |
+| `bun run db:generate` | データベースを読み書きするコードを作り直す。`bun run dev` では自動で行うので、起動せずにテストや型の確認だけをするときに使う |
 | `bun run art:import` | `art-inbox/` の画像を取り込む |
+
+## 本番に出す
+
+`Dockerfile` と Helm Chart（`charts/s4sa-field`）を使います。設定はすべて環境変数で渡します。詳しくは[構成、通信、設定](docs/01-architecture.md#6-本番に出す)を見てください。
 
 ## 文書
 
@@ -53,7 +58,3 @@ bun run dev
 - [保存するデータ](docs/03-data.md)
 - [画像プロンプト集](docs/04-art-prompts.md)
 - [見た目と言葉の決まり](docs/05-design.md)
-
-## 本番に出す
-
-`Dockerfile` と Helm Chart（`charts/s4sa-field`）を使います。設定はすべて環境変数で渡します。詳しくは[構成、通信、設定](docs/01-architecture.md#6-本番に出す)を見てください。

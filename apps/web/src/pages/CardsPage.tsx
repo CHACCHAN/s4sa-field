@@ -89,7 +89,7 @@ export function CardsPage() {
                     zIndex: i === 1 ? 1 : 0,
                   }}
                 >
-                  <HandCard card={card} />
+                  <HandCard card={card} small />
                 </div>
               ))}
           </div>

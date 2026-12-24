@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createApp } from "../src/app";
 import { parseEnv } from "../src/config/env";
 import { loadRootEnv } from "../src/config/load-env";
@@ -15,9 +15,12 @@ import {
 describe("local dev runtime behavior", () => {
   test("serves built SPA from apps/server working directory", async () => {
     const originalCwd = process.cwd();
-    const serverDir = resolve(import.meta.dir, "..");
+    const root = mkdtempSync(join(tmpdir(), "s4sa-spa-test-"));
     try {
-      process.chdir(serverDir);
+      mkdirSync(join(root, "apps/server"), { recursive: true });
+      mkdirSync(join(root, "apps/web/dist"), { recursive: true });
+      writeFileSync(join(root, "apps/web/dist/index.html"), "<!doctype html><title>built</title>");
+      process.chdir(join(root, "apps/server"));
       const app = createApp({
         env: parseEnv(makeBaseRawEnv()),
         logger: createSilentLogger(),
@@ -32,12 +35,14 @@ describe("local dev runtime behavior", () => {
       const rootRes = await app.request("/");
       expect(rootRes.status).toBe(200);
       expect(rootRes.headers.get("content-type")).toContain("text/html");
+      expect(await rootRes.text()).toContain("built");
 
       const spaRes = await app.request("/practice");
       expect(spaRes.status).toBe(200);
       expect(spaRes.headers.get("content-type")).toContain("text/html");
     } finally {
       process.chdir(originalCwd);
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

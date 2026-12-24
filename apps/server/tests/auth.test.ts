@@ -230,6 +230,8 @@ describe("auth module & RBAC", () => {
         "auth session cookie",
       );
       expect(userRepository.bySub.has("authentik-sub-123")).toBe(true);
+      // トークンの期限（300 秒）ではなく、7 日のあいだ続く
+      expect(callbackRes.headers.get("set-cookie")).toContain(`Max-Age=${7 * 24 * 60 * 60}`);
 
       // Replay of same state fails (one-time consume)
       const replayRes = await app.request(`/api/auth/callback?code=auth-code-1&state=${state}`, {
