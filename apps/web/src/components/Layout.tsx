@@ -1,5 +1,7 @@
 import { Brush, Globe, Layers, Swords, Trophy } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
+import markUrl from "../assets/brand/mark.webp";
+import wordmarkUrl from "../assets/brand/wordmark.webp";
 import { useApp } from "../context/AppContext";
 import type { AppRoute } from "../lib/router";
 import { Notice } from "./ui";
@@ -15,14 +17,8 @@ const NAV_ITEMS: ReadonlyArray<{ route: AppRoute; label: string; icon: typeof Sw
 function BrandMark() {
   return (
     <span className="flex items-center gap-2.5">
-      <svg viewBox="0 0 32 32" className="h-8 w-8" fill="none" aria-hidden="true">
-        <g stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-          <circle cx="16" cy="16" r="14" />
-          <path d="M16 2l12.1 21H3.900z" />
-        </g>
-        <circle cx="16" cy="16" r="3" className="fill-clay" />
-      </svg>
-      <span className="font-serif text-xl font-semibold">S4SA Field</span>
+      <img src={markUrl} alt="" className="h-13 w-13" />
+      <img src={wordmarkUrl} alt="S4SA Field" className="h-5 w-auto" />
     </span>
   );
 }
