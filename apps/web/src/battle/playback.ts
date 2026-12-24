@@ -115,3 +115,11 @@ export function hpChanges(
     return delta === 0 ? [] : [{ playerId: player.id, delta }];
   });
 }
+
+export function didViewerWin(view: MaskedMatchView): boolean {
+  const self = view.players.find((p) => p.id === view.viewerPlayerId);
+  if (!self) return false;
+  return (
+    view.winnerId === self.id || Boolean(view.winnerTeamId && self.teamId === view.winnerTeamId)
+  );
+}

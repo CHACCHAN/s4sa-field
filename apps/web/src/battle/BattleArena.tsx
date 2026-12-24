@@ -14,8 +14,10 @@ import { ApiRequestError, api, type MatchActionCommandInput } from "../lib/api";
 import { sceneArtUrl } from "../lib/art";
 import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
+import { getSoundLevel, playSound, SOUND_LEVELS, setSoundLevel } from "../sound/player";
 import { ELEMENT_META, formatTeamLabel, TARGET_LABELS } from "./labels";
 import { PlayerHud } from "./PlayerHud";
+import { didViewerWin } from "./playback";
 import { readFastSetting, usePlayback, writeFastSetting } from "./usePlayback";
 import { VfxCanvas } from "./VfxCanvas";
 
@@ -122,6 +124,15 @@ export function BattleArena({
   const toggleFast = () => {
     setFast(!fast);
     writeFastSetting(!fast);
+  };
+
+  const [soundLevel, setSoundLevelState] = useState(getSoundLevel);
+  const cycleSound = () => {
+    const index = SOUND_LEVELS.findIndex((entry) => entry.id === soundLevel);
+    const next = SOUND_LEVELS[(index + 1) % SOUND_LEVELS.length]?.id ?? "normal";
+    setSoundLevel(next);
+    setSoundLevelState(next);
+    playSound("yourTurn");
   };
 
   const selfPlayer = useMemo(
@@ -246,6 +257,12 @@ export function BattleArena({
   const isMyDefenseTurn =
     !playing && view.phase === "defense_prompt" && view.waitingForPlayerId === selfPlayer?.id;
 
+  // 自分の出番を音でも知らせる。別の画面を見ていても気づける
+  useEffect(() => {
+    if (isMyDefenseTurn) playSound("danger");
+    else if (isMyActionTurn) playSound("yourTurn");
+  }, [isMyActionTurn, isMyDefenseTurn]);
+
   const waitingPlayer = view.waitingForPlayerId
     ? view.players.find((p) => p.id === view.waitingForPlayerId)
     : null;
@@ -323,11 +340,7 @@ export function BattleArena({
     return [{ key: `${cardId}#${nth}`, card, index }];
   });
   const winnerPlayer = view.winnerId ? view.players.find((p) => p.id === view.winnerId) : null;
-  const iWon = Boolean(
-    selfPlayer &&
-      ((view.winnerTeamId && selfPlayer.teamId === view.winnerTeamId) ||
-        view.winnerId === selfPlayer.id),
-  );
+  const iWon = didViewerWin(view);
 
   const maxExchangeAmount =
     exchangeDir === "gold_to_mp" ? (selfPlayer?.gold ?? 0) : (selfPlayer?.mp ?? 0);
@@ -395,6 +408,11 @@ export function BattleArena({
           {confirmSurrender ? null : (
             <Button variant="quiet" size="sm" aria-pressed={fast} onClick={toggleFast}>
               進み方: {fast ? "速い" : "ふつう"}
+            </Button>
+          )}
+          {confirmSurrender ? null : (
+            <Button variant="quiet" size="sm" onClick={cycleSound}>
+              音: {SOUND_LEVELS.find((entry) => entry.id === soundLevel)?.label}
             </Button>
           )}
           {isFinished ? null : confirmSurrender ? (
@@ -711,11 +729,11 @@ export function BattleArena({
                         }
                         disabled={!check.playable || busy}
                         note={check.reason}
-                        onClick={() =>
-                          isMyDefenseTurn
-                            ? setSelectedDefenseIndex(toggle)
-                            : setSelectedCardIndex(toggle)
-                        }
+                        onClick={() => {
+                          playSound("select");
+                          if (isMyDefenseTurn) setSelectedDefenseIndex(toggle);
+                          else setSelectedCardIndex(toggle);
+                        }}
                       />
                     </li>
                   );

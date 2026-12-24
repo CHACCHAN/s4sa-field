@@ -1,25 +1,27 @@
 import type { BattleEvent, MaskedMatchView } from "@s4sa-field/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readPref, writePref } from "../lib/prefs";
+import { playSound } from "../sound/player";
+import { cueForEvent } from "../sound/score";
+import { getStatusMeta } from "./labels";
 import type { HpImpact } from "./PlayerHud";
-import { applyEventToView, hpChanges, type PlaybackStep, planPlayback } from "./playback";
+import {
+  applyEventToView,
+  didViewerWin,
+  hpChanges,
+  type PlaybackStep,
+  planPlayback,
+} from "./playback";
 import type { QueuedVfxEvent } from "./VfxCanvas";
 
 const FAST_KEY = "s4sa.battle.fast";
 
 export function readFastSetting(): boolean {
-  try {
-    return window.localStorage.getItem(FAST_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readPref(FAST_KEY) === "1";
 }
 
 export function writeFastSetting(fast: boolean): void {
-  try {
-    window.localStorage.setItem(FAST_KEY, fast ? "1" : "0");
-  } catch {
-    // 保存できない環境では、その対戦の間だけ有効になる
-  }
+  writePref(FAST_KEY, fast ? "1" : "0");
 }
 
 /** 盤面の中での、演出の出どころと当たる場所。 */
@@ -91,6 +93,7 @@ export function usePlayback({
     setPlaying(false);
     if (latestRef.current.phase === "finished" && !finishedRef.current) {
       finishedRef.current = true;
+      playSound(didViewerWin(latestRef.current) ? "win" : "lose");
       onFinishedRef.current?.(latestRef.current);
     }
   }, [show]);
@@ -113,6 +116,9 @@ export function usePlayback({
       const after = applyEventToView(before, event, latestRef.current);
       show(after);
       setEvents((prev) => mergeEvents(prev, [event]));
+
+      const cue = cueForEvent(event, (statusId) => getStatusMeta(statusId).helpful);
+      if (cue) playSound(cue);
 
       const changes = hpChanges(before, after);
       if (changes.length > 0) {
