@@ -213,7 +213,14 @@ export interface BattleEvent {
   vfxPreset?: VfxPresetV1;
   message: string;
   meta?: Record<string, unknown>;
+  /** この出来事の直後の全員の状態。画面が結果を順に見せるために使う（公開情報だけを含む）。 */
+  players?: PlayerSnapshot[];
 }
+
+export type PlayerSnapshot = Pick<
+  MaskedPlayerView,
+  "id" | "hp" | "maxHp" | "mp" | "gold" | "handCount" | "alive" | "statuses"
+>;
 
 export interface MaskedPlayerView {
   id: string;

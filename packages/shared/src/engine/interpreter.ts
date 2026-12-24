@@ -89,6 +89,16 @@ export function pushEvent(
     seq: state.lastEventSeq,
     turn: state.turn,
     ...partial,
+    players: state.players.map((p) => ({
+      id: p.id,
+      hp: p.hp,
+      maxHp: p.maxHp,
+      mp: p.mp,
+      gold: p.gold,
+      handCount: p.hand.length,
+      alive: p.alive,
+      statuses: p.statuses.map((status) => ({ ...status })),
+    })),
   };
   events.push(event);
   return event;

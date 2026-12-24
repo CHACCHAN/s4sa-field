@@ -16,7 +16,8 @@ import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
 import { ELEMENT_META, formatTeamLabel, TARGET_LABELS } from "./labels";
 import { PlayerHud } from "./PlayerHud";
-import { type QueuedVfxEvent, VfxCanvas } from "./VfxCanvas";
+import { readFastSetting, usePlayback, writeFastSetting } from "./usePlayback";
+import { VfxCanvas } from "./VfxCanvas";
 
 /** 読み物として残す必要のない、進行上の細かなイベント */
 const HIDDEN_EVENTS: ReadonlySet<BattleEvent["type"]> = new Set([
@@ -33,19 +34,7 @@ const STRONG_EVENTS: ReadonlySet<BattleEvent["type"]> = new Set([
 ]);
 
 /** 盤面中央に添える、直近の出来事の行数 */
-const CAPTION_LINES = 4;
-
-function getNormalizedPos(
-  playerId: string | undefined,
-  viewerId: string,
-  opponents: Array<{ id: string }>,
-): { x: number; y: number } {
-  if (!playerId || playerId === viewerId) {
-    return { x: 0.5, y: 0.94 };
-  }
-  const idx = opponents.findIndex((p) => p.id === playerId);
-  return idx < 0 ? { x: 0.5, y: 0.2 } : { x: (idx + 0.5) / opponents.length, y: 0.2 };
-}
+const CAPTION_LINES = 3;
 
 function isCardPlayableInAction(
   card: CardDefinition | undefined,
@@ -110,11 +99,8 @@ export function BattleArena({
   onBackToSetup: () => void;
   onMatchFinished?: (finalView: MaskedMatchView) => void;
 }) {
-  const [view, setView] = useState<MaskedMatchView>(initialView);
-  const [events, setEvents] = useState<BattleEvent[]>(initialEvents);
   const [turnDeadlineAt, setTurnDeadlineAt] = useState<string | null>(initialTurnDeadlineAt);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
-  const [vfxQueue, setVfxQueue] = useState<QueuedVfxEvent[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -128,14 +114,15 @@ export function BattleArena({
   const [confirmSurrender, setConfirmSurrender] = useState(false);
 
   const logRef = useRef<HTMLOListElement | null>(null);
-  const versionRef = useRef(initialView.version);
-  const lastEventSeqRef = useRef(initialView.lastEventSeq);
-  const finishedNotifiedRef = useRef(initialView.phase === "finished");
-  const onMatchFinishedRef = useRef(onMatchFinished);
-  onMatchFinishedRef.current = onMatchFinished;
+  const boardRef = useRef<HTMLElement | null>(null);
+  const [fast, setFast] = useState(readFastSetting);
+  const { view, events, playing, impacts, vfxQueue, receive, skip, versionRef, lastEventSeqRef } =
+    usePlayback({ initialView, initialEvents, fast, onMatchFinished });
 
-  versionRef.current = view.version;
-  lastEventSeqRef.current = view.lastEventSeq;
+  const toggleFast = () => {
+    setFast(!fast);
+    writeFastSetting(!fast);
+  };
 
   const selfPlayer = useMemo(
     () => view.players.find((p) => p.id === view.viewerPlayerId) ?? view.players[0],
@@ -148,58 +135,13 @@ export function BattleArena({
   );
 
   const applyMatchPayload = useCallback(
-    (nextView: MaskedMatchView, incoming: BattleEvent[], nextDeadline?: string | null) => {
-      setView(nextView);
-      versionRef.current = nextView.version;
-      lastEventSeqRef.current = nextView.lastEventSeq;
-      if (nextDeadline !== undefined) {
-        setTurnDeadlineAt(nextDeadline);
-      }
-
-      if (incoming.length > 0) {
-        setEvents((prev) => {
-          const seen = new Set(prev.map((e) => e.seq));
-          const merged = [...prev];
-          for (const ev of incoming) {
-            if (!seen.has(ev.seq)) {
-              merged.push(ev);
-            }
-          }
-          return merged;
-        });
-
-        const nextSelf = nextView.players.find((p) => p.id === nextView.viewerPlayerId);
-        const nextOpponents = nextView.players.filter((p) => p.id !== nextSelf?.id);
-        const viewerId = nextSelf?.id ?? nextView.viewerPlayerId;
-
-        const newVfx: QueuedVfxEvent[] = [];
-        for (const ev of incoming) {
-          if (ev.type === "vfx.emitted" && ev.vfxPreset) {
-            newVfx.push({
-              seq: ev.seq,
-              preset: ev.vfxPreset,
-              sourceNorm: getNormalizedPos(ev.actorId, viewerId, nextOpponents),
-              targetNorm: getNormalizedPos(ev.targetId, viewerId, nextOpponents),
-            });
-          }
-        }
-        if (newVfx.length > 0) {
-          setVfxQueue((prev) => [...prev.slice(-24), ...newVfx]);
-        }
-      }
-
-      if (nextView.phase === "finished" && !finishedNotifiedRef.current) {
-        finishedNotifiedRef.current = true;
-        onMatchFinishedRef.current?.(nextView);
-      }
+    (nextView: MaskedMatchView, incoming: BattleEvent[], nextDeadline: string | null) => {
+      if (receive(nextView, incoming)) setTurnDeadlineAt(nextDeadline);
     },
-    [],
+    [receive],
   );
 
-  // Sync initial match VFX once on mount
-  useEffect(() => {
-    applyMatchPayload(initialView, initialEvents, initialTurnDeadlineAt);
-  }, [applyMatchPayload, initialEvents, initialTurnDeadlineAt, initialView]);
+  const isFinished = !playing && view.phase === "finished";
 
   const syncMatchState = useCallback(async () => {
     try {
@@ -208,7 +150,7 @@ export function BattleArena({
     } catch {
       // Transient sync failure will retry on next signal/reconnect
     }
-  }, [applyMatchPayload, view.matchId]);
+  }, [applyMatchPayload, lastEventSeqRef, view.matchId]);
 
   const handleSignal = useCallback(
     (signal: WsSignal) => {
@@ -221,10 +163,10 @@ export function BattleArena({
       }
       void syncMatchState();
     },
-    [syncMatchState, view.matchId],
+    [syncMatchState, versionRef, view.matchId],
   );
 
-  const wsEnabled = (mode === "online" || mode === "tournament") && view.phase !== "finished";
+  const wsEnabled = (mode === "online" || mode === "tournament") && !isFinished;
   const wsStatus = useSignalSocket(wsEnabled ? `/ws/matches/${view.matchId}` : null, {
     enabled: wsEnabled,
     heartbeatIntervalMs,
@@ -263,6 +205,28 @@ export function BattleArena({
     if (log && eventCount > 0) log.scrollTop = log.scrollHeight;
   }, [eventCount]);
 
+  // 狭い画面では手札を選ぶと盤面が上に隠れる。結果を見せる間だけ盤面へ戻し、終わったら手札へ返す
+  useEffect(() => {
+    const board = boardRef.current;
+    if (!playing || !board || board.getBoundingClientRect().top >= 0) return;
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth";
+    const returnTo = window.scrollY;
+    let movedByUser = false;
+    const onUserMove = () => {
+      movedByUser = true;
+    };
+    window.addEventListener("wheel", onUserMove, { passive: true });
+    window.addEventListener("touchmove", onUserMove, { passive: true });
+    board.scrollIntoView({ block: "start", behavior });
+    return () => {
+      window.removeEventListener("wheel", onUserMove);
+      window.removeEventListener("touchmove", onUserMove);
+      if (!movedByUser) window.scrollTo({ top: returnTo, behavior });
+    };
+  }, [playing]);
+
   // Reset selections when turn/view advances
   useEffect(() => {
     setSelectedCardIndex(null);
@@ -278,10 +242,9 @@ export function BattleArena({
   }, [opponents]);
 
   const isMyActionTurn =
-    view.phase === "action_select" && view.waitingForPlayerId === selfPlayer?.id;
+    !playing && view.phase === "action_select" && view.waitingForPlayerId === selfPlayer?.id;
   const isMyDefenseTurn =
-    view.phase === "defense_prompt" && view.waitingForPlayerId === selfPlayer?.id;
-  const isFinished = view.phase === "finished";
+    !playing && view.phase === "defense_prompt" && view.waitingForPlayerId === selfPlayer?.id;
 
   const waitingPlayer = view.waitingForPlayerId
     ? view.players.find((p) => p.id === view.waitingForPlayerId)
@@ -322,7 +285,7 @@ export function BattleArena({
         setBusy(false);
       }
     },
-    [applyMatchPayload, busy, syncMatchState, view.matchId],
+    [applyMatchPayload, busy, syncMatchState, versionRef, view.matchId],
   );
 
   const handleDefense = useCallback(
@@ -342,7 +305,7 @@ export function BattleArena({
         setBusy(false);
       }
     },
-    [applyMatchPayload, busy, syncMatchState, view.matchId],
+    [applyMatchPayload, busy, syncMatchState, versionRef, view.matchId],
   );
 
   const incomingAttack = view.pendingAttack;
@@ -378,23 +341,38 @@ export function BattleArena({
     const card = view.knownCards[event.cardId] ?? OFFICIAL_REGISTRY.cards[event.cardId];
     return card ? { seq: event.seq, card } : null;
   }, [events, view.knownCards]);
-  const tableCard = incomingCard ?? lastPlayed?.card;
+  // その攻撃を受けたカード。攻撃カードの隣に置く
+  const guardCard = useMemo(() => {
+    if (!lastPlayed) return null;
+    const event = events.find(
+      (ev) => ev.seq > lastPlayed.seq && ev.type === "defense.resolved" && ev.cardId,
+    );
+    if (!event?.cardId) return null;
+    const card = view.knownCards[event.cardId] ?? OFFICIAL_REGISTRY.cards[event.cardId];
+    return card ? { seq: event.seq, card } : null;
+  }, [events, lastPlayed, view.knownCards]);
+  const tableCard = (playing ? undefined : incomingCard) ?? lastPlayed?.card;
   const table = sceneArtUrl("table");
 
   const targetName = view.players.find((p) => p.id === effectiveTargetId)?.name;
   const connectionLost = mode !== "practice" && !isFinished && wsStatus === "reconnecting";
 
-  const prompt = isMyDefenseTurn
-    ? `${incomingAttacker?.name ?? "相手"}の「${incomingCard?.name ?? "攻撃"}」が迫っています。`
-    : isMyActionTurn
-      ? selectedCard
-        ? selectedCard.targetScope === "single"
-          ? `「${selectedCard.name}」で${targetName ?? "相手"}を狙います。`
-          : `「${selectedCard.name}」の対象は${TARGET_LABELS[selectedCard.targetScope]}です。`
-        : "あなたの番です。手札から1枚選んでください。"
-      : waitingPlayer
-        ? `${waitingPlayer.name}が考えています…`
-        : "相手の行動を待っています…";
+  const acting = view.players.find((p) => p.id === view.activePlayerId);
+  const prompt = playing
+    ? acting?.id === selfPlayer?.id
+      ? "あなたの行動"
+      : `${acting?.name ?? "相手"}の行動`
+    : isMyDefenseTurn
+      ? `${incomingAttacker?.name ?? "相手"}の「${incomingCard?.name ?? "攻撃"}」が迫っています。`
+      : isMyActionTurn
+        ? selectedCard
+          ? selectedCard.targetScope === "single"
+            ? `「${selectedCard.name}」で${targetName ?? "相手"}を狙います。`
+            : `「${selectedCard.name}」の対象は${TARGET_LABELS[selectedCard.targetScope]}です。`
+          : "あなたの番です。手札から1枚選んでください。"
+        : waitingPlayer
+          ? `${waitingPlayer.name}が考えています…`
+          : "相手の行動を待っています…";
 
   return (
     <div className="space-y-4 pt-1">
@@ -413,29 +391,36 @@ export function BattleArena({
             </span>
           ) : null}
         </div>
-        {isFinished ? null : confirmSurrender ? (
-          <div className="flex items-center gap-2 text-sm">
-            負けになります。
-            <Button
-              variant="danger"
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                setConfirmSurrender(false);
-                void handleAction({ type: "surrender" });
-              }}
-            >
-              降参する
+        <div className="flex items-center gap-1">
+          {confirmSurrender ? null : (
+            <Button variant="quiet" size="sm" aria-pressed={fast} onClick={toggleFast}>
+              進み方: {fast ? "速い" : "ふつう"}
             </Button>
-            <Button variant="quiet" size="sm" onClick={() => setConfirmSurrender(false)}>
-              続ける
+          )}
+          {isFinished ? null : confirmSurrender ? (
+            <div className="flex items-center gap-2 text-sm">
+              負けになります。
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setConfirmSurrender(false);
+                  void handleAction({ type: "surrender" });
+                }}
+              >
+                降参する
+              </Button>
+              <Button variant="quiet" size="sm" onClick={() => setConfirmSurrender(false)}>
+                続ける
+              </Button>
+            </div>
+          ) : isMyActionTurn ? (
+            <Button variant="quiet" size="sm" onClick={() => setConfirmSurrender(true)}>
+              降参
             </Button>
-          </div>
-        ) : isMyActionTurn ? (
-          <Button variant="quiet" size="sm" onClick={() => setConfirmSurrender(true)}>
-            降参
-          </Button>
-        ) : null}
+          ) : null}
+        </div>
       </div>
 
       {connectionLost ? <Notice>接続が切れました。つなぎ直しています…</Notice> : null}
@@ -448,6 +433,7 @@ export function BattleArena({
       <div className="grid gap-4 lg:grid-cols-[1fr_17rem]">
         {/* 盤面 */}
         <section
+          ref={boardRef}
           aria-label="盤面"
           className={`relative isolate flex flex-col overflow-hidden rounded-xl bg-night text-vellum ${
             opponents.length === 1 ? "min-h-72 md:min-h-[21rem] md:flex-row" : "min-h-96"
@@ -480,6 +466,7 @@ export function BattleArena({
                 key={opponent.id}
                 ground="night"
                 player={opponent}
+                impact={impacts[opponent.id]}
                 activeTurn={view.activePlayerId === opponent.id && !isFinished}
                 selectable={
                   isMyActionTurn &&
@@ -501,6 +488,14 @@ export function BattleArena({
                 <GameCard card={tableCard} />
               </div>
             ) : null}
+            {guardCard ? (
+              <div
+                key={guardCard.seq}
+                className="card-reveal hidden w-28 shrink-0 text-ink sm:block sm:w-36"
+              >
+                <GameCard card={guardCard.card} />
+              </div>
+            ) : null}
             <ol className="max-w-sm space-y-1.5 font-serif text-[15px] leading-relaxed sm:text-lg">
               {visibleEvents.slice(-CAPTION_LINES).map((ev, i, lines) => (
                 <li
@@ -514,6 +509,15 @@ export function BattleArena({
           </div>
 
           <VfxCanvas events={vfxQueue} />
+          {playing ? (
+            <button
+              type="button"
+              onClick={skip}
+              className="absolute right-3 bottom-3 z-20 min-h-11 rounded-md border border-vellum/40 bg-night/90 px-3 text-sm text-vellum transition-colors hover:border-vellum"
+            >
+              結果まで飛ばす
+            </button>
+          ) : null}
         </section>
 
         <details open className="order-3 lg:relative lg:order-none">
@@ -548,12 +552,18 @@ export function BattleArena({
               <PlayerHud
                 ground="paper"
                 player={{ ...selfPlayer, handCount: myHandIds.length }}
-                activeTurn={(isMyActionTurn || isMyDefenseTurn) && !isFinished}
+                impact={impacts[selfPlayer.id]}
+                activeTurn={
+                  playing
+                    ? view.activePlayerId === selfPlayer.id
+                    : isMyActionTurn || isMyDefenseTurn
+                }
               />
               <div className="space-y-3">
                 <p className="font-serif text-xl leading-snug font-medium" aria-live="polite">
                   {isFinished ? "決着がつきました。" : prompt}
                 </p>
+
                 {isMyActionTurn ? (
                   <>
                     {selectedCard ? (

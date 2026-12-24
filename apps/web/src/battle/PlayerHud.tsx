@@ -29,10 +29,18 @@ function Gauge({
   );
 }
 
+/** いま起きたばかりの HP の増減 */
+export interface HpImpact {
+  seq: number;
+  /** 負ならダメージ、正なら回復 */
+  delta: number;
+}
+
 /** 1 人分の状態表示。夜の盤面（相手）と紙の手元（自分）の両方で使う。 */
 export function PlayerHud({
   player,
   ground,
+  impact,
   activeTurn = false,
   selectable = false,
   selected = false,
@@ -40,6 +48,7 @@ export function PlayerHud({
 }: {
   player: MaskedPlayerView;
   ground: "night" | "paper";
+  impact?: HpImpact;
   activeTurn?: boolean;
   selectable?: boolean;
   selected?: boolean;
@@ -50,7 +59,7 @@ export function PlayerHud({
   const faint = night ? "text-vellum-soft" : "text-ink-faint";
   const track = night ? "bg-vellum/15" : "bg-ink/10";
 
-  const className = `w-full rounded-lg border p-3 text-left transition-colors ${
+  const className = `relative w-full rounded-lg border p-3 text-left transition-colors ${
     night ? "bg-night/85 text-vellum" : "bg-paper text-ink"
   } ${
     selected
@@ -62,10 +71,29 @@ export function PlayerHud({
         : night
           ? "border-night-rule"
           : "border-rule"
-  } ${selectable && !selected ? "hover:border-clay" : ""} ${player.alive ? "" : "opacity-45"}`;
+  } ${selectable && !selected ? "hover:border-clay" : ""} ${player.alive ? "" : "opacity-45"} ${
+    impact && impact.delta < 0 ? (impact.seq % 2 === 0 ? "hud-hit-a" : "hud-hit-b") : ""
+  }`;
 
   const content = (
     <>
+      {impact ? (
+        <span
+          key={impact.seq}
+          aria-hidden="true"
+          className={`impact-rise numerals pointer-events-none absolute top-0 left-[68%] z-10 text-5xl font-semibold ${
+            impact.delta < 0
+              ? night
+                ? "text-[#ff9b7a]"
+                : "text-blood"
+              : night
+                ? "text-[#b9d3a2]"
+                : "text-moss"
+          }`}
+        >
+          {impact.delta < 0 ? `−${-impact.delta}` : `+${impact.delta}`}
+        </span>
+      ) : null}
       <div className="flex items-baseline justify-between gap-2">
         <span className="truncate font-serif text-base font-semibold">{player.name}</span>
         <span className={`shrink-0 text-[12px] ${selected ? "font-medium text-clay" : faint}`}>
