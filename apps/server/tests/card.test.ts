@@ -125,6 +125,43 @@ async function setupCardTestApp() {
 }
 
 describe("card module", () => {
+  it("lets a copied card keep the picture of the standard card it came from", async () => {
+    const { app, cardService, createAuthCookie } = await setupCardTestApp();
+    const { cookie } = await createAuthCookie("painter", "絵師");
+    const [source] = OFFICIAL_CARDS;
+    const send = (method: string, path: string, body: object) =>
+      app.request(`/api/cards${path}`, {
+        method,
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+    const base = {
+      name: "写しの剣",
+      category: "weapon",
+      element: "fire",
+      effectGraph: validFireGraph(8),
+      vfxPreset: VFX_TEMPLATES.fire,
+    };
+
+    const res = await send("POST", "", { ...base, imageCardId: source?.id });
+    expect(res.status).toBe(201);
+    const { card } = (await res.json()) as { card: { id: string; imageCardId: string | null } };
+    expect(card.imageCardId).toBe(source?.id as string);
+    const inMatch = (await cardService.getCardsForMatch()).find(({ id }) => id === card.id);
+    expect(inMatch?.imageCardId).toBe(source?.id as string);
+
+    // ほかを直しただけでは絵は変わらず、外せば無くなる
+    const renamed = await send("PATCH", `/${card.id}`, { name: "写しの大剣" });
+    expect(((await renamed.json()) as { card: typeof card }).card.imageCardId).toBe(
+      source?.id as string,
+    );
+    const cleared = await send("PATCH", `/${card.id}`, { imageCardId: null });
+    expect(((await cleared.json()) as { card: typeof card }).card.imageCardId).toBeNull();
+
+    const unknown = await send("POST", "", { ...base, imageCardId: "card_nowhere" });
+    expect(unknown.status).toBe(400);
+  });
+
   it("enforces RBAC on create and update", async () => {
     const { app, createGuestCookie } = await setupCardTestApp();
     const guestCookie = await createGuestCookie("visitor");

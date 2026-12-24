@@ -37,6 +37,8 @@ export interface EditorCardDraft {
   drawWeight: number;
   imageAssetId: string | null;
   imageUrl: string | null;
+  /** 絵を借りている標準カードの id */
+  imageCardId: string | null;
   effectGraph: EffectGraphV1;
   vfxPreset: VfxPresetV1;
 }
@@ -130,6 +132,7 @@ export function createStarterDraft(): EditorCardDraft {
     drawWeight: 69,
     imageAssetId: null,
     imageUrl: null,
+    imageCardId: null,
     effectGraph: {
       irVersion: IR_VERSION,
       id: graphId,
@@ -166,24 +169,14 @@ export function createStarterDraft(): EditorCardDraft {
 }
 
 export function cardDefinitionToDraft(
-  card: CardDefinition,
-  options?: {
-    persistedId?: string | null;
-    revision?: number;
-    status?: EditableCardStatus;
-    imageAssetId?: string | null;
-    imageUrl?: string | null;
-  },
+  card: CardDefinition & Pick<Partial<CardSummary>, "imageAssetId">,
 ): EditorCardDraft {
-  const graphId =
-    options?.persistedId !== null && options?.persistedId !== undefined
-      ? card.effectGraph.id
-      : `custom_${card.id}_${Math.random().toString(36).slice(2, 6)}`;
+  const graphId = `custom_${card.id}_${Math.random().toString(36).slice(2, 6)}`;
   return {
-    persistedId: options?.persistedId ?? null,
+    persistedId: null,
     graphId,
-    revision: options?.revision ?? 0,
-    status: options?.status ?? "draft",
+    revision: 0,
+    status: "draft",
     name: card.name,
     description: card.description,
     category: editableCategory(card.category),
@@ -191,13 +184,26 @@ export function cardDefinitionToDraft(
     costMp: card.costMp,
     price: card.price,
     drawWeight: card.drawWeight,
-    imageAssetId: options?.imageAssetId ?? null,
-    imageUrl: options?.imageUrl ?? null,
+    ...pictureOf(card),
     effectGraph: {
       ...structuredClone(card.effectGraph),
       id: graphId,
     },
     vfxPreset: structuredClone(card.vfxPreset),
+  };
+}
+
+const STANDARD_IDS = new Set(OFFICIAL_CARDS.map((card) => card.id));
+
+/** カードの絵。標準カードなら、その同梱の絵を借りる。 */
+export function pictureOf(
+  card: Pick<Partial<CardSummary>, "imageAssetId" | "imageCardId"> & { id: string },
+): Pick<EditorCardDraft, "imageAssetId" | "imageUrl" | "imageCardId"> {
+  const { id, imageAssetId = null, imageCardId = null } = card;
+  return {
+    imageAssetId,
+    imageUrl: imageAssetId ? `/api/assets/${encodeURIComponent(imageAssetId)}` : null,
+    imageCardId: imageCardId ?? (STANDARD_IDS.has(id) ? id : null),
   };
 }
 
@@ -214,8 +220,7 @@ export function cardSummaryToDraft(card: CardSummary): EditorCardDraft {
     costMp: card.costMp,
     price: card.price,
     drawWeight: card.drawWeight,
-    imageAssetId: card.imageAssetId,
-    imageUrl: card.imageAssetId ? `/api/assets/${encodeURIComponent(card.imageAssetId)}` : null,
+    ...pictureOf(card),
     effectGraph: structuredClone(card.effectGraph),
     vfxPreset: card.vfxPreset
       ? structuredClone(card.vfxPreset)
@@ -262,6 +267,7 @@ export function draftToCandidateCard(
     },
     vfxPreset: draft.vfxPreset,
     imageUrl: draft.imageUrl,
+    imageCardId: draft.imageCardId,
   });
 }
 

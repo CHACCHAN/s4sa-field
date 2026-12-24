@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { type EffectNode, OFFICIAL_CARDS } from "@s4sa-field/shared";
 import { updatePart } from "../src/editor/partOps";
 import { changeElement, type EffectKnob, effectKnobs } from "../src/editor/quickEffects";
-import { cardDefinitionToDraft, createStarterDraft } from "../src/editor/types";
+import {
+  cardDefinitionToDraft,
+  createStarterDraft,
+  draftToCandidateCard,
+  pictureOf,
+} from "../src/editor/types";
 
 const draftOf = (name: string) => {
   const card = OFFICIAL_CARDS.find((c) => c.name === name);
@@ -57,5 +62,30 @@ describe("部品の数字と説明文", () => {
     const shield = draftOf("氷河の大盾");
     expect(changeElement(shield, "light").description).toBe(shield.description);
     expect(next.vfxPreset).not.toEqual(createStarterDraft().vfxPreset);
+  });
+});
+
+describe("写したカードの絵", () => {
+  test("標準カードを写すと、その絵を借りる", () => {
+    for (const card of OFFICIAL_CARDS) {
+      expect(draftToCandidateCard(cardDefinitionToDraft(card)).imageCardId).toBe(card.id);
+    }
+  });
+
+  test("写したカードをさらに写しても、元の絵のまま", () => {
+    const [source] = OFFICIAL_CARDS;
+    if (!source) throw new Error("標準カードがありません");
+    const copy = { ...source, id: "7d0c", imageCardId: source.id };
+    expect(cardDefinitionToDraft(copy).imageCardId).toBe(source.id);
+  });
+
+  test("絵を入れてあるカードは、その絵を引き継ぐ", () => {
+    const picture = pictureOf({ id: "7d0c", imageAssetId: "a1" });
+    expect(picture).toEqual({ imageAssetId: "a1", imageUrl: "/api/assets/a1", imageCardId: null });
+  });
+
+  test("新しくつくるカードには、絵が無い", () => {
+    const { imageUrl, imageCardId } = createStarterDraft();
+    expect([imageUrl, imageCardId]).toEqual([null, null]);
   });
 });

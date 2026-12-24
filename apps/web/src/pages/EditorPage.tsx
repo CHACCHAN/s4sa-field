@@ -45,6 +45,7 @@ import {
   type EditorCardDraft,
   type EditorHistoryState,
   getOfficialCardTemplates,
+  pictureOf,
   pushHistory,
   redoHistory,
   undoHistory,
@@ -274,6 +275,7 @@ export function EditorPage() {
           price: draft.price,
           drawWeight: draft.drawWeight,
           imageAssetId: draft.imageAssetId,
+          imageCardId: draft.imageCardId,
           status: targetStatus,
           effectGraph: {
             ...draft.effectGraph,
@@ -302,10 +304,7 @@ export function EditorPage() {
             graphId: savedCard.effectGraph.id,
             revision: savedCard.currentRevisionNo,
             status: savedCard.status,
-            imageAssetId: savedCard.imageAssetId,
-            imageUrl: savedCard.imageAssetId
-              ? `/api/assets/${encodeURIComponent(savedCard.imageAssetId)}`
-              : prev.present.imageUrl,
+            ...pictureOf(savedCard),
           },
         }));
         setDirty(false);

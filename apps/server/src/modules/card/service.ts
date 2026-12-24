@@ -41,6 +41,8 @@ export interface CreateCardInput {
   price?: number;
   drawWeight?: number;
   imageAssetId?: string | null;
+  /** 絵を借りる標準カードの id */
+  imageCardId?: string | null;
   status?: CardStatus;
   effectGraph?: unknown;
   vfxPreset?: unknown;
@@ -55,6 +57,8 @@ export interface UpdateCardInput {
   price?: number;
   drawWeight?: number;
   imageAssetId?: string | null;
+  /** 絵を借りる標準カードの id */
+  imageCardId?: string | null;
   status?: CardStatus;
   effectGraph?: unknown;
   vfxPreset?: unknown;
@@ -75,6 +79,7 @@ export interface CardApiItem {
   balanceScore: number;
   imageAssetId: string | null;
   imageUrl: string | null;
+  imageCardId: string | null;
   currentRevisionId: string | null;
   revisionNo: number;
   currentRevisionNo: number;
@@ -124,6 +129,7 @@ function toCardDefinition(card: CardRecord, revision: CardRevisionRecord): CardD
     effectGraph: revision.effectGraph,
     vfxPreset: revision.vfxPreset,
     imageUrl: card.imageAssetId ? `/api/assets/${card.imageAssetId}` : null,
+    imageCardId: card.imageCardId,
   });
 }
 
@@ -146,6 +152,7 @@ function toCardApiItem(definition: CardDefinition, meta: CardApiMeta): CardApiIt
     ...definition,
     ...meta,
     imageUrl: definition.imageUrl ?? null,
+    imageCardId: definition.imageCardId ?? null,
     currentRevisionNo: meta.revisionNo,
   };
 }
@@ -270,6 +277,19 @@ export class CardService {
     };
   }
 
+  /** 絵を借りられるのは、絵を同梱している標準カードからだけ */
+  private checkBorrowedArt(cardId: string | null | undefined): string | null {
+    if (!cardId) return null;
+    if (!this.officialById.has(cardId)) {
+      throw new CardError(
+        400,
+        "UNKNOWN_CARD_ART",
+        "The card to borrow the picture from is unknown",
+      );
+    }
+    return cardId;
+  }
+
   private assertCanViewCard(card: CardRecord, viewer: SessionUser | null): void {
     if (card.status === "published") {
       return;
@@ -358,6 +378,7 @@ export class CardService {
       drawWeight: input.drawWeight ?? balanceReport.recommendedDrawWeight,
       balanceScore: balanceReport.netPower,
       imageAssetId: input.imageAssetId ?? null,
+      imageCardId: this.checkBorrowedArt(input.imageCardId),
       status: input.status ?? "published",
       effectGraph,
       vfxPreset,
@@ -404,6 +425,11 @@ export class CardService {
     const nextStatus = input.status ?? existing.card.status;
     const nextImageAssetId =
       input.imageAssetId !== undefined ? input.imageAssetId : existing.card.imageAssetId;
+    // 借りた元のカードがあとで無くなっていても、そのまま保存しなおせるようにする
+    const nextImageCardId =
+      input.imageCardId === undefined || input.imageCardId === existing.card.imageCardId
+        ? existing.card.imageCardId
+        : this.checkBorrowedArt(input.imageCardId);
     const nextDrawWeightInput = input.drawWeight !== undefined ? input.drawWeight : undefined;
     const nextEffectGraphRaw =
       input.effectGraph !== undefined ? input.effectGraph : existing.currentRevision.effectGraph;
@@ -433,6 +459,7 @@ export class CardService {
       drawWeight: input.drawWeight ?? balanceReport.recommendedDrawWeight,
       balanceScore: balanceReport.netPower,
       imageAssetId: nextImageAssetId,
+      imageCardId: nextImageCardId,
       status: nextStatus,
       effectGraph,
       vfxPreset,

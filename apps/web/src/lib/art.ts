@@ -29,9 +29,12 @@ export function artAt(path: string): Art | undefined {
   return dots ? { src: dots, dots: true } : undefined;
 }
 
-/** つくられたカードは保存された画像、標準カードは同梱の絵を使う。 */
-export function cardArt(card: Pick<CardDefinition, "id" | "imageUrl">): Art | undefined {
-  return card.imageUrl ? { src: card.imageUrl } : artAt(`cards/${cardArtSlug(card.id)}`);
+/** カードの絵を決めるのに要る項目 */
+export type PicturedCard = Pick<CardDefinition, "id" | "imageUrl" | "imageCardId">;
+
+/** 保存された画像、写した元の標準カードの絵、自分の id の同梱の絵、の順に探す。 */
+export function cardArt({ id, imageUrl, imageCardId }: PicturedCard): Art | undefined {
+  return imageUrl ? { src: imageUrl } : artAt(`cards/${cardArtSlug(imageCardId ?? id)}`);
 }
 
 /** 加護には自分の絵が無いので、その加護を授ける札の絵を使う */

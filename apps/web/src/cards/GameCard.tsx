@@ -2,7 +2,7 @@ import type { CardDefinition } from "@s4sa-field/shared";
 import { ELEMENT_META } from "../battle/labels";
 import { ArtImage } from "../components/ArtImage";
 import { CardPlate, ElementGlyph } from "../components/emblems";
-import { cardArt } from "../lib/art";
+import { cardArt, type PicturedCard } from "../lib/art";
 import { cardGist } from "./gist";
 
 /* カードの見た目。標準カード・つくられたカード・編集中の下書きのどれも、同じ部品で描く。 */
@@ -23,7 +23,7 @@ export function CardArt({
   windowClass = "aspect-[4/5]",
   width,
 }: {
-  card: Pick<CardDefinition, "id" | "element" | "category" | "imageUrl">;
+  card: PicturedCard & Pick<CardDefinition, "element" | "category">;
   /** 絵の窓の縦横比 */
   windowClass?: string;
   /** 見せる幅のめやす（px） */

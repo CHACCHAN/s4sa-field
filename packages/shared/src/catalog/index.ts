@@ -24,6 +24,7 @@ export interface CardBlueprint {
   effectGraph: EffectGraphV1;
   vfxPreset: VfxPresetV1;
   imageUrl?: string | null;
+  imageCardId?: string | null;
   tags?: readonly string[];
 }
 

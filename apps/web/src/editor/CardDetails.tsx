@@ -30,6 +30,7 @@ export function CardDetails({
 }) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
+  const hasPicture = Boolean(draft.imageUrl ?? draft.imageCardId);
   const patch = (next: Partial<EditorCardDraft>) => onChange((prev) => ({ ...prev, ...next }));
 
   const upload = async (file: File | undefined) => {
@@ -41,7 +42,7 @@ export function CardDetails({
     setUploading(true);
     try {
       const res = await api.uploadAsset(file, "card_image");
-      patch({ imageAssetId: res.asset.id, imageUrl: res.url });
+      patch({ imageAssetId: res.asset.id, imageUrl: res.url, imageCardId: null });
     } catch (err) {
       onError(describeError(err, "絵を保存できませんでした。もう一度お試しください。"));
     } finally {
@@ -130,10 +131,13 @@ export function CardDetails({
       />
       <div className="flex gap-2">
         <Button className="flex-1" disabled={uploading} onClick={() => fileRef.current?.click()}>
-          {uploading ? "保存しています…" : draft.imageUrl ? "絵を差し替える" : "絵を選ぶ"}
+          {uploading ? "保存しています…" : hasPicture ? "絵を差し替える" : "絵を選ぶ"}
         </Button>
-        {draft.imageUrl ? (
-          <Button variant="quiet" onClick={() => patch({ imageAssetId: null, imageUrl: null })}>
+        {hasPicture ? (
+          <Button
+            variant="quiet"
+            onClick={() => patch({ imageAssetId: null, imageUrl: null, imageCardId: null })}
+          >
             外す
           </Button>
         ) : null}

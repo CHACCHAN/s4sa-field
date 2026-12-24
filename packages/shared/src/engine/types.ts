@@ -54,6 +54,8 @@ export interface CardDefinition extends CardMechanics {
   vfxPreset: VfxPresetV1;
   /** カード絵の URL。標準カードは画面側が id から同梱画像を引くため未設定でよい。 */
   imageUrl?: string | null;
+  /** 同梱の絵を借りている標準カードの id。写してつくったカードが持つ */
+  imageCardId?: string | null;
   tags?: readonly string[];
 }
 

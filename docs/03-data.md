@@ -8,7 +8,7 @@
 |---|---|
 | `users` | ログインした人。ゲストは入らない |
 | `assets` | 画像の置き場所、大きさ、指紋（本体は画像置き場にある） |
-| `cards` | カードの最新の姿。`status` が `published` なら山札に入り、`archived` なら入らない。`draft` は古いデータのためだけに残している。`price` は「売る」「買う」での値段で、`cost_mp` は奇跡だけが使う |
+| `cards` | カードの最新の姿。`status` が `published` なら山札に入り、`archived` なら入らない。`draft` は古いデータのためだけに残している。`price` は「売る」「買う」での値段で、`cost_mp` は奇跡だけが使う。`image_card_id` は、標準カードを写したときに絵を借りている元のカードの id |
 | `card_revisions` | カードの効果と演出の履歴。上書きせず、直すたびに1件増える |
 | `rulesets` | 大会ごとのルール |
 | `tournaments` / `tournament_participants` / `tournament_matches` | 大会、参加者、組み合わせと結果 |

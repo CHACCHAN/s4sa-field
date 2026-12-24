@@ -29,6 +29,7 @@ export interface CardRecord {
   drawWeight: number;
   balanceScore: number;
   imageAssetId: string | null;
+  imageCardId: string | null;
   currentRevisionId: string | null;
   status: CardStatus;
   createdAt: string;
@@ -64,6 +65,7 @@ export interface CreateCardRepoInput {
   drawWeight: number;
   balanceScore: number;
   imageAssetId: string | null;
+  imageCardId: string | null;
   status: CardStatus;
   effectGraph: EffectGraphV1;
   vfxPreset: VfxPresetV1;
@@ -83,6 +85,7 @@ export interface UpdateCardRepoInput {
   drawWeight: number;
   balanceScore: number;
   imageAssetId: string | null;
+  imageCardId: string | null;
   status: CardStatus;
   effectGraph: EffectGraphV1;
   vfxPreset: VfxPresetV1;
@@ -146,6 +149,7 @@ function toCardRecord(row: PrismaCard): CardRecord {
     drawWeight: row.drawWeight,
     balanceScore: decimalToNumber(row.balanceScore),
     imageAssetId: row.imageAssetId ?? null,
+    imageCardId: row.imageCardId ?? null,
     currentRevisionId: row.currentRevisionId ?? null,
     status,
     createdAt: row.createdAt.toISOString(),
@@ -253,6 +257,7 @@ export class PrismaCardRepository implements CardRepository {
           drawWeight: input.drawWeight,
           balanceScore: input.balanceScore.toFixed(2),
           imageAssetId: input.imageAssetId,
+          imageCardId: input.imageCardId,
           status: input.status,
         },
       });
@@ -329,6 +334,7 @@ export class PrismaCardRepository implements CardRepository {
           drawWeight: input.drawWeight,
           balanceScore: input.balanceScore.toFixed(2),
           imageAssetId: input.imageAssetId,
+          imageCardId: input.imageCardId,
           status: input.status,
           currentRevisionId: createdRevision.id,
           updatedAt: new Date(),
@@ -432,6 +438,7 @@ export class InMemoryCardRepository implements CardRepository {
       drawWeight: input.drawWeight,
       balanceScore: Math.round(input.balanceScore * 100) / 100,
       imageAssetId: input.imageAssetId,
+      imageCardId: input.imageCardId,
       currentRevisionId: revisionId,
       status: input.status,
       createdAt: now,
@@ -482,6 +489,7 @@ export class InMemoryCardRepository implements CardRepository {
       drawWeight: input.drawWeight,
       balanceScore: Math.round(input.balanceScore * 100) / 100,
       imageAssetId: input.imageAssetId,
+      imageCardId: input.imageCardId,
       status: input.status,
       currentRevisionId: revisionId,
       updatedAt: now,

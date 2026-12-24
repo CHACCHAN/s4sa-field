@@ -65,6 +65,7 @@ model Card {
   drawWeight        Int      @map("draw_weight")
   balanceScore      Decimal  @map("balance_score") @db.Decimal(6, 2)
   imageAssetId      String?  @map("image_asset_id") @db.Uuid
+  imageCardId       String?  @map("image_card_id")
   currentRevisionId String?  @map("current_revision_id") @db.Uuid
   status            String   @default("draft")
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz()
