@@ -1,0 +1,15 @@
+.devcontainer/
+.git/
+.env
+.env.*
+!.env.example
+node_modules/
+**/node_modules/
+apps/web/dist/
+apps/server/dist/
+apps/server/src/generated/
+**/.vite/
+charts/
+docs/
+*.tsbuildinfo
+.DS_Store

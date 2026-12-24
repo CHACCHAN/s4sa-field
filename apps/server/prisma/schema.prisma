@@ -1,0 +1,206 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// 1. users (Authentik registered users)
+model User {
+  id            String   @id @default(uuid()) @db.Uuid
+  authentikSub  String   @unique @map("authentik_sub")
+  displayName   String   @map("display_name")
+  avatarAssetId String?  @map("avatar_asset_id") @db.Uuid
+  role          String   @default("player")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  avatarAsset              Asset?                  @relation("UserAvatar", fields: [avatarAssetId], references: [id], onDelete: SetNull)
+  ownedAssets              Asset[]                 @relation("AssetOwner")
+  authoredCards            Card[]                  @relation("CardAuthor")
+  createdCardRevisions     CardRevision[]          @relation("CardRevisionCreator")
+  rulesets                 Ruleset[]               @relation("RulesetOwner")
+  hostedTournaments        Tournament[]            @relation("TournamentHost")
+  tournamentParticipations TournamentParticipant[]
+  wonTournamentMatches     TournamentMatch[]       @relation("TournamentMatchWinner")
+  rankings                 Ranking[]
+
+  @@map("users")
+}
+
+// 2. assets (SeaweedFS managed metadata)
+model Asset {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String?  @map("owner_id") @db.Uuid
+  objectKey String   @unique @map("object_key")
+  kind      String
+  mimeType  String   @default("image/webp") @map("mime_type")
+  sizeBytes Int      @map("size_bytes")
+  width     Int
+  height    Int
+  sha256    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  owner       User?  @relation("AssetOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  avatarUsers User[] @relation("UserAvatar")
+  cards       Card[] @relation("CardImage")
+
+  @@map("assets")
+}
+
+// 3. cards (Card body & latest metadata)
+model Card {
+  id                String   @id @default(uuid()) @db.Uuid
+  authorId          String?  @map("author_id") @db.Uuid
+  isOfficial        Boolean  @default(false) @map("is_official")
+  name              String
+  description       String   @default("")
+  category          String
+  element           String   @default("none")
+  tier              String
+  costMp            Int      @default(0) @map("cost_mp")
+  costGold          Int      @default(0) @map("cost_gold")
+  drawWeight        Int      @map("draw_weight")
+  balanceScore      Decimal  @map("balance_score") @db.Decimal(6, 2)
+  imageAssetId      String?  @map("image_asset_id") @db.Uuid
+  currentRevisionId String?  @map("current_revision_id") @db.Uuid
+  status            String   @default("draft")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  author          User?          @relation("CardAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  imageAsset      Asset?         @relation("CardImage", fields: [imageAssetId], references: [id], onDelete: SetNull)
+  currentRevision CardRevision?  @relation("CardCurrentRevision", fields: [currentRevisionId], references: [id], onDelete: SetNull)
+  revisions       CardRevision[] @relation("CardRevisions")
+
+  @@index([status, isOfficial, tier], map: "cards_status_official_tier_idx")
+  @@index([authorId, updatedAt(sort: Desc)], map: "cards_author_updated_at_idx")
+  @@map("cards")
+}
+
+// 4. card_revisions (Immutable IR & VFX revision history)
+model CardRevision {
+  id            String   @id @default(uuid()) @db.Uuid
+  cardId        String   @map("card_id") @db.Uuid
+  revisionNo    Int      @map("revision_no")
+  irVersion     Int      @default(1) @map("ir_version")
+  effectGraph   Json     @map("effect_graph")
+  vfxPreset     Json     @map("vfx_preset")
+  balanceReport Json     @map("balance_report")
+  createdBy     String?  @map("created_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  card           Card   @relation("CardRevisions", fields: [cardId], references: [id], onDelete: Cascade)
+  creator        User?  @relation("CardRevisionCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  currentOfCards Card[] @relation("CardCurrentRevision")
+
+  @@unique([cardId, revisionNo], map: "card_revisions_card_id_revision_no_uniq")
+  @@map("card_revisions")
+}
+
+// 5. rulesets (Match rule configurations)
+model Ruleset {
+  id         String   @id @default(uuid()) @db.Uuid
+  ownerId    String?  @map("owner_id") @db.Uuid
+  name       String
+  isOfficial Boolean  @default(false) @map("is_official")
+  config     Json
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  owner       User?        @relation("RulesetOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  tournaments Tournament[]
+
+  @@map("rulesets")
+}
+
+// 6. tournaments
+model Tournament {
+  id         String    @id @default(uuid()) @db.Uuid
+  hostId     String    @map("host_id") @db.Uuid
+  rulesetId  String    @map("ruleset_id") @db.Uuid
+  name       String
+  format     String
+  maxPlayers Int       @map("max_players")
+  status     String    @default("open")
+  startedAt  DateTime? @map("started_at") @db.Timestamptz()
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz()
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+
+  host         User                    @relation("TournamentHost", fields: [hostId], references: [id], onDelete: Cascade)
+  ruleset      Ruleset                 @relation(fields: [rulesetId], references: [id], onDelete: Restrict)
+  participants TournamentParticipant[]
+  matches      TournamentMatch[]
+
+  @@map("tournaments")
+}
+
+// 7. tournament_participants
+model TournamentParticipant {
+  tournamentId    String   @map("tournament_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  seed            Int?
+  eliminatedRound Int?     @map("eliminated_round")
+  finalRank       Int?     @map("final_rank")
+  joinedAt        DateTime @default(now()) @map("joined_at") @db.Timestamptz()
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([tournamentId, userId])
+  @@map("tournament_participants")
+}
+
+// 8. tournament_matches
+model TournamentMatch {
+  id           String   @id @default(uuid()) @db.Uuid
+  tournamentId String   @map("tournament_id") @db.Uuid
+  roundNo      Int      @map("round_no")
+  bracketSlot  Int      @map("bracket_slot")
+  matchRefId   String?  @map("match_ref_id") @db.Uuid
+  playerIds    Json     @map("player_ids")
+  winnerId     String?  @map("winner_id") @db.Uuid
+  status       String   @default("pending")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  winner     User?      @relation("TournamentMatchWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+
+  @@map("tournament_matches")
+}
+
+// 9. match_logs (Persistent logs & replay data for finished matches)
+model MatchLog {
+  id              String   @id @default(uuid()) @db.Uuid
+  mode            String
+  rulesetSnapshot Json     @map("ruleset_snapshot")
+  prngSeed        BigInt   @map("prng_seed")
+  participants    Json
+  winnerRef       String?  @map("winner_ref")
+  turnCount       Int      @map("turn_count")
+  eventsSummary   Json     @map("events_summary")
+  startedAt       DateTime @map("started_at") @db.Timestamptz()
+  finishedAt      DateTime @map("finished_at") @db.Timestamptz()
+
+  @@map("match_logs")
+}
+
+// 10. rankings (Aggregated rankings per season)
+model Ranking {
+  userId         String   @map("user_id") @db.Uuid
+  season         String
+  rating         Int      @default(1500)
+  wins           Int      @default(0)
+  losses         Int      @default(0)
+  draws          Int      @default(0)
+  tournamentWins Int      @default(0) @map("tournament_wins")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, season])
+  @@index([season, rating(sort: Desc)], map: "rankings_season_rating_idx")
+  @@map("rankings")
+}

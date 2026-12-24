@@ -1,0 +1,6 @@
+apiVersion: v2
+name: s4sa-field
+description: Helm chart for S4SA Field (modular monolith API, WebSocket, and React SPA)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,105 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-s4sa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-s4sa_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-s4sa_field}
+    volumes:
+      - ${LOCAL_WORKSPACE_FOLDER:-.}/.devcontainer/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER:-s4sa}\" -d \"$${POSTGRES_DB:-s4sa_field}\"",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - ${LOCAL_WORKSPACE_FOLDER:-.}/.devcontainer/data/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 3s
+
+  seaweedfs:
+    build:
+      context: ./docker/seaweedfs
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command:
+      [
+        "server",
+        "-dir=/data",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json",
+      ]
+    volumes:
+      - ${LOCAL_WORKSPACE_FOLDER:-.}/.devcontainer/data/seaweedfs:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- http://127.0.0.1:9333/cluster/status >/dev/null && nc -z 127.0.0.1 8333 || exit 1",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${HOST_PORT:-3000}:${PORT:-3000}"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: ${PORT:-3000}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:${HOST_PORT:-3000}}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-s4sa}:${POSTGRES_PASSWORD:-s4sa_dev_password}@postgres:5432/${POSTGRES_DB:-s4sa_field}}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-s4sa-field}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-s4sa-dev-access-key}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-s4sa-dev-secret-key}
+      SESSION_SIGNING_SECRET: ${SESSION_SIGNING_SECRET:-dev-only-change-me-session-signing-secret-32chars}
+      AUTH_DEV_MOCK_ENABLED: ${AUTH_DEV_MOCK_ENABLED:-false}
+      AI_DEV_MOCK_ENABLED: ${AI_DEV_MOCK_ENABLED:-false}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const url = 'http://127.0.0.1:' + (process.env.PORT || '3000') + '/readyz'; const res = await fetch(url); process.exit(res.ok ? 0 : 1);",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s

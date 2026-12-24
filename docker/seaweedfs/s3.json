@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "s4sa-dev",
+      "credentials": [
+        {
+          "accessKey": "s4sa-dev-access-key",
+          "secretKey": "s4sa-dev-secret-key"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

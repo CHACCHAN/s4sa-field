@@ -1,0 +1,151 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/example/s4sa-field
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: ""
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  automount: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext: {}
+securityContext: {}
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: http
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # Examples for WebSocket support:
+    # Traefik: Traefik supports WebSockets automatically.
+    # NGINX:
+    #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    #   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    #   nginx.ingress.kubernetes.io/websocket-services: "s4sa-field"
+  hosts:
+    - host: s4sa-field.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: s4sa-field-tls
+  #    hosts:
+  #      - s4sa-field.local
+
+resources: {}
+  # limits:
+  #   cpu: 500m
+  #   memory: 512Mi
+  # requests:
+  #   cpu: 100m
+  #   memory: 256Mi
+
+probes:
+  liveness:
+    enabled: true
+    path: /healthz
+    initialDelaySeconds: 10
+    periodSeconds: 15
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    enabled: true
+    path: /readyz
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+
+# Non-secret environment variables rendered into ConfigMap (docs/01-architecture.md Sec 6.2).
+config:
+  # Application / Server
+  NODE_ENV: "production"
+  PORT: "3000"
+  APP_BASE_URL: "https://s4sa-field.local"
+  LOG_LEVEL: "info"
+  CORS_ORIGIN: ""
+
+  # Object Storage (SeaweedFS / S3-compatible non-secret settings)
+  S3_ENDPOINT: ""
+  S3_REGION: "us-east-1"
+  S3_BUCKET: "s4sa-field"
+  S3_FORCE_PATH_STYLE: "true"
+
+  # Auth (non-secret settings)
+  GUEST_SESSION_TTL_SEC: "604800"
+  AUTHENTIK_ISSUER_URL: ""
+  AUTHENTIK_CLIENT_ID: ""
+  AUTHENTIK_REDIRECT_URI: ""
+  AUTH_DEV_MOCK_ENABLED: "false"
+
+  # AI Agent (LiteLLM non-secret settings)
+  LITELLM_BASE_URL: ""
+  LITELLM_MODEL: ""
+  LITELLM_TIMEOUT_MS: "30000"
+  LITELLM_MAX_TOKENS: "2048"
+  AI_RATE_LIMIT_PER_MIN: "20"
+  AI_DEV_MOCK_ENABLED: "false"
+
+  # Game defaults & engine guardrails
+  GAME_DEFAULT_HP: "40"
+  GAME_MAX_HP_CAP: "99"
+  GAME_DEFAULT_MP: "10"
+  GAME_MAX_MP_CAP: "99"
+  GAME_DEFAULT_GOLD: "20"
+  GAME_INITIAL_HAND_SIZE: "6"
+  GAME_MAX_HAND_SIZE: "9"
+  GAME_MAX_PLAYERS: "8"
+  GAME_TURN_TIMEOUT_SEC: "45"
+  GAME_DEFENSE_TIMEOUT_SEC: "20"
+  GAME_ALLOW_EXCEPTION_CARDS_DEFAULT: "true"
+  GAME_ENGINE_MAX_STEPS: "64"
+  GAME_ENGINE_MAX_CHAIN_DEPTH: "8"
+
+  # Balance guardrails
+  BALANCE_STANDARD_HP_RATIO_CAP: "0.80"
+  BALANCE_MAX_STANDARD_POWER: "24"
+  BALANCE_EXCEPTION_MAX_PROC_RATE: "0.20"
+  BALANCE_EXCEPTION_MIN_COST: "12"
+  BALANCE_EXCEPTION_MAX_DRAW_WEIGHT: "10"
+
+  # Upload & WebSocket
+  UPLOAD_MAX_BYTES: "5242880"
+  UPLOAD_MAX_DIMENSION: "1024"
+  WS_HEARTBEAT_INTERVAL_MS: "25000"
+  WS_IDLE_TIMEOUT_MS: "90000"
+
+# Secret environment variables (docs/01-architecture.md Sec 6.2).
+# Prefer secret.existingSecret (e.g. External Secrets / Sealed Secrets).
+secret:
+  existingSecret: ""
+  data:
+    DATABASE_URL: ""
+    REDIS_URL: ""
+    S3_ACCESS_KEY_ID: ""
+    S3_SECRET_ACCESS_KEY: ""
+    SESSION_SIGNING_SECRET: ""
+    AUTHENTIK_CLIENT_SECRET: ""
+    LITELLM_API_KEY: ""
+
+# Escape hatches for additional env vars / envFrom sources.
+extraEnv: []
+extraEnvFrom: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

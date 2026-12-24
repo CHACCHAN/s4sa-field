@@ -1,0 +1,25 @@
+S4SA Field has been deployed!
+
+1. Application URL:
+{{- if .Values.ingress.enabled }}
+{{- range $host := .Values.ingress.hosts }}
+  {{- range .paths }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}{{ .path }}
+  {{- end }}
+{{- end }}
+{{- else }}
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "s4sa-field.fullname" . }} {{ .Values.config.PORT }}:{{ .Values.service.port }}
+  Then open http://127.0.0.1:{{ .Values.config.PORT }}
+{{- end }}
+
+2. Configuration:
+  - ConfigMap: {{ include "s4sa-field.configMapName" . }}
+{{- if .Values.secret.existingSecret }}
+  - Secret: {{ .Values.secret.existingSecret }} (external existingSecret)
+{{- else }}
+  - Secret: {{ include "s4sa-field.secretName" . }} (chart-managed; consider secret.existingSecret for production)
+{{- end }}
+
+3. Health endpoints:
+  - Liveness:  {{ .Values.probes.liveness.path }}
+  - Readiness: {{ .Values.probes.readiness.path }}

@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "s4sa-field.configMapName" . }}
+  labels:
+    {{- include "s4sa-field.labels" . | nindent 4 }}
+data:
+  {{- range $key := keys .Values.config | sortAlpha }}
+  {{ $key }}: {{ index $.Values.config $key | toString | quote }}
+  {{- end }}
