@@ -29,13 +29,7 @@ function positionOf(playerId: string | undefined, view: MaskedMatchView): { x: n
   if (!playerId || playerId === view.viewerPlayerId) return { x: 0.5, y: 0.94 };
   const opponents = view.players.filter((p) => p.id !== view.viewerPlayerId);
   const index = opponents.findIndex((p) => p.id === playerId);
-  // 1 対 1 では、広い画面のとき相手が左上に寄る
-  if (opponents.length === 1) {
-    return window.matchMedia("(min-width: 48rem)").matches
-      ? { x: 0.16, y: 0.2 }
-      : { x: 0.5, y: 0.2 };
-  }
-  return { x: (Math.max(0, index) + 0.5) / opponents.length, y: 0.2 };
+  return { x: (Math.max(0, index) + 0.5) / opponents.length, y: 0.12 };
 }
 
 function mergeEvents(shown: BattleEvent[], added: readonly BattleEvent[]): BattleEvent[] {

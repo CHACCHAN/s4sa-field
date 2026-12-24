@@ -10,6 +10,7 @@ import {
   maskMatchStateForPlayer,
   step,
 } from "@s4sa-field/shared";
+import { isReadable, subjectIdOf } from "../src/battle/headline";
 import { applyEventToView, MAX_PLAYBACK_MS, planPlayback } from "../src/battle/playback";
 
 const VIEWER = "p1";
@@ -94,6 +95,18 @@ describe("対戦の順送り再生", () => {
     for (const { events } of playMatch(5, 2).turns) {
       for (const event of events) {
         for (const player of event.players ?? []) expect(player).not.toHaveProperty("hand");
+      }
+    }
+  });
+
+  test("名前で始まる出来事の主語を、取り違えない", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      for (const { events } of playMatch(seed, 4).turns) {
+        for (const event of events) {
+          const named = event.message.replace(/^ターン\s*\d+:\s*/, "").match(/^P(\d)/);
+          if (!isReadable(event) || event.type === "match.finished" || !named) continue;
+          expect(`${event.type}:${subjectIdOf(event)}`).toBe(`${event.type}:p${named[1]}`);
+        }
       }
     }
   });

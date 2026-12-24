@@ -7,36 +7,24 @@ import {
 } from "@s4sa-field/shared";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CardCost, GameCard } from "../cards/GameCard";
+import { CardCost } from "../cards/GameCard";
+import { HandCard } from "../cards/HandCard";
 import { CelestialChart, SceneArt } from "../components/emblems";
 import { Button, INPUT_CLASS, Notice, Segmented } from "../components/ui";
 import { ApiRequestError, api, type MatchActionCommandInput } from "../lib/api";
-import { sceneArtUrl } from "../lib/art";
+import { opponentArtUrl, sceneArtUrl } from "../lib/art";
 import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
 import { getSoundLevel, playSound, SOUND_LEVELS, setSoundLevel } from "../sound/player";
-import { ELEMENT_META, formatTeamLabel, TARGET_LABELS } from "./labels";
+import { headlineOf, isReadable } from "./headline";
+import { formatTeamLabel } from "./labels";
 import { PlayerHud } from "./PlayerHud";
 import { didViewerWin } from "./playback";
 import { readFastSetting, usePlayback, writeFastSetting } from "./usePlayback";
 import { VfxCanvas } from "./VfxCanvas";
 
-/** 読み物として残す必要のない、進行上の細かなイベント */
-const HIDDEN_EVENTS: ReadonlySet<BattleEvent["type"]> = new Set([
-  "vfx.emitted",
-  "turn.ended",
-  "defense.prompted",
-]);
-
-const STRONG_EVENTS: ReadonlySet<BattleEvent["type"]> = new Set([
-  "damage.applied",
-  "damage.instant_defeat",
-  "player.defeated",
-  "match.finished",
-]);
-
-/** 盤面中央に添える、直近の出来事の行数 */
-const CAPTION_LINES = 3;
+/** 残りがこの秒数を切ったときだけ、持ち時間を知らせる */
+const HURRY_SEC = 15;
 
 function isCardPlayableInAction(
   card: CardDefinition | undefined,
@@ -44,21 +32,21 @@ function isCardPlayableInAction(
   gold: number,
   validTargets: string[] | undefined,
 ): { playable: boolean; reason?: string } {
-  if (!card) return { playable: false, reason: "使えない" };
+  if (!card) return { playable: false };
   if (card.category === "armor" && !card.isAttack) {
-    return { playable: false, reason: "受けるときに使う" };
+    return { playable: false };
   }
   if (card.isDefense && !card.isAttack && card.targetScope !== "self") {
-    return { playable: false, reason: "受けるときに使う" };
+    return { playable: false };
   }
   if (card.costMp > mp) {
-    return { playable: false, reason: "MPが足りない" };
+    return { playable: false, reason: "MP不足" };
   }
   if (card.costGold > gold) {
-    return { playable: false, reason: "所持金が足りない" };
+    return { playable: false, reason: "お金不足" };
   }
   if (card.targetScope === "single" && (!validTargets || validTargets.length === 0)) {
-    return { playable: false, reason: "狙える相手がいない" };
+    return { playable: false, reason: "相手なし" };
   }
   return { playable: true };
 }
@@ -68,16 +56,16 @@ function isCardPlayableInDefense(
   mp: number,
   gold: number,
 ): { playable: boolean; reason?: string } {
-  if (!card) return { playable: false, reason: "使えない" };
+  if (!card) return { playable: false };
   const canDefend = card.category === "armor" || card.isDefense === true;
   if (!canDefend) {
-    return { playable: false, reason: "防御には使えない" };
+    return { playable: false };
   }
   if (card.costMp > mp) {
-    return { playable: false, reason: "MPが足りない" };
+    return { playable: false, reason: "MP不足" };
   }
   if (card.costGold > gold) {
-    return { playable: false, reason: "所持金が足りない" };
+    return { playable: false, reason: "お金不足" };
   }
   return { playable: true };
 }
@@ -114,6 +102,8 @@ export function BattleArena({
   const [exchangeDir, setExchangeDir] = useState<"mp_to_gold" | "gold_to_mp">("gold_to_mp");
   const [exchangeAmount, setExchangeAmount] = useState(2);
   const [confirmSurrender, setConfirmSurrender] = useState(false);
+
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const logRef = useRef<HTMLOListElement | null>(null);
   const boardRef = useRef<HTMLElement | null>(null);
@@ -213,8 +203,8 @@ export function BattleArena({
   const eventCount = events.length;
   useEffect(() => {
     const log = logRef.current;
-    if (log && eventCount > 0) log.scrollTop = log.scrollHeight;
-  }, [eventCount]);
+    if (log && menuOpen && eventCount > 0) log.scrollTop = log.scrollHeight;
+  }, [eventCount, menuOpen]);
 
   // 狭い画面では手札を選ぶと盤面が上に隠れる。結果を見せる間だけ盤面へ戻し、終わったら手札へ返す
   useEffect(() => {
@@ -332,20 +322,31 @@ export function BattleArena({
     : undefined;
 
   const myHandIds = selfPlayer?.hand ?? [];
-  const handSlots = myHandIds.flatMap((cardId, index) => {
-    const card = view.knownCards[cardId];
-    if (!card) return [];
-    // 同じカードが複数あっても、何枚目かで安定した key にする
-    const nth = myHandIds.slice(0, index).filter((id) => id === cardId).length;
-    return [{ key: `${cardId}#${nth}`, card, index }];
-  });
+  const handSlots = myHandIds
+    .flatMap((cardId, index) => {
+      const card = view.knownCards[cardId];
+      if (!card || !selfPlayer) return [];
+      const { mp, gold } = selfPlayer;
+      const check: { playable: boolean; reason?: string } = isMyDefenseTurn
+        ? isCardPlayableInDefense(card, mp, gold)
+        : isMyActionTurn
+          ? isCardPlayableInAction(card, mp, gold, view.validTargetsByCardIndex[index])
+          : { playable: false };
+      // 同じカードが複数あっても、何枚目かで安定した key にする
+      const nth = myHandIds.slice(0, index).filter((id) => id === cardId).length;
+      return [{ key: `${cardId}#${nth}`, card, index, check }];
+    })
+    // いま使えるカードを左に寄せる
+    .sort((a, b) => Number(b.check.playable) - Number(a.check.playable));
+  const handUsable = handSlots.some((slot) => slot.check.playable);
+  const selectedDefenseCard = handSlots.find((slot) => slot.index === selectedDefenseIndex)?.card;
   const winnerPlayer = view.winnerId ? view.players.find((p) => p.id === view.winnerId) : null;
   const iWon = didViewerWin(view);
 
   const maxExchangeAmount =
     exchangeDir === "gold_to_mp" ? (selfPlayer?.gold ?? 0) : (selfPlayer?.mp ?? 0);
 
-  const visibleEvents = useMemo(() => events.filter((ev) => !HIDDEN_EVENTS.has(ev.type)), [events]);
+  const visibleEvents = useMemo(() => events.filter(isReadable), [events]);
 
   // 盤面中央に置くカード: 迫っている攻撃、なければ最後に使われたカード
   const lastPlayed = useMemo(() => {
@@ -364,81 +365,124 @@ export function BattleArena({
     const card = view.knownCards[event.cardId] ?? OFFICIAL_REGISTRY.cards[event.cardId];
     return card ? { seq: event.seq, card } : null;
   }, [events, lastPlayed, view.knownCards]);
-  const tableCard = (playing ? undefined : incomingCard) ?? lastPlayed?.card;
   const table = sceneArtUrl("table");
 
   const targetName = view.players.find((p) => p.id === effectiveTargetId)?.name;
   const connectionLost = mode !== "practice" && !isFinished && wsStatus === "reconnecting";
 
-  const acting = view.players.find((p) => p.id === view.activePlayerId);
-  const prompt = playing
-    ? acting?.id === selfPlayer?.id
-      ? "あなたの行動"
-      : `${acting?.name ?? "相手"}の行動`
+  // 盤面の中央に置くカードと大きな 1 行。見せるものは常に 1 つだけにする
+  const lastEvent = visibleEvents.at(-1);
+  const stage: { card?: CardDefinition; key: string; title: string; detail?: string } = playing
+    ? {
+        card: guardCard?.card ?? lastPlayed?.card,
+        key: `play-${guardCard?.seq ?? lastPlayed?.seq}`,
+        title: lastEvent ? headlineOf(lastEvent, view.players, view.viewerPlayerId) : "",
+      }
     : isMyDefenseTurn
-      ? `${incomingAttacker?.name ?? "相手"}の「${incomingCard?.name ?? "攻撃"}」が迫っています。`
+      ? {
+          card: incomingCard,
+          key: `incoming-${lastPlayed?.seq}`,
+          title: incomingAttack?.instantDefeat
+            ? `${incomingAttacker?.name ?? "相手"}の一撃必殺！`
+            : `${incomingAttacker?.name ?? "相手"}の攻撃 ${incomingAttack?.baseDamage ?? ""}`,
+          detail:
+            selectedDefenseCard?.description ??
+            (handUsable ? "防ぐカードを選べます。" : "防げるカードがありません。"),
+        }
       : isMyActionTurn
         ? selectedCard
-          ? selectedCard.targetScope === "single"
-            ? `「${selectedCard.name}」で${targetName ?? "相手"}を狙います。`
-            : `「${selectedCard.name}」の対象は${TARGET_LABELS[selectedCard.targetScope]}です。`
-          : "あなたの番です。手札から1枚選んでください。"
-        : waitingPlayer
-          ? `${waitingPlayer.name}が考えています…`
-          : "相手の行動を待っています…";
+          ? {
+              card: selectedCard,
+              key: `select-${selectedCardIndex}`,
+              title: selectedCard.name,
+              detail: selectedCard.description,
+            }
+          : {
+              key: "choose",
+              title: "あなたの番",
+              detail: handUsable ? "カードを1枚選んでください。" : "使えるカードがありません。",
+            }
+        : {
+            key: "wait",
+            title: isFinished ? "決着" : `${waitingPlayer?.name ?? "相手"}が考えています…`,
+          };
+  const spendCard = isMyDefenseTurn ? selectedDefenseCard : selectedCard;
+  const needsTargetChoice =
+    selectedCard?.targetScope === "single" && (selectedCardValidTargets?.length ?? 0) > 1;
 
   return (
-    <div className="space-y-4 pt-1">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-4">
-          <Button variant="quiet" size="sm" onClick={onBackToSetup} className="-ml-3">
-            <ArrowLeft className="h-4 w-4" />
-            {mode === "practice" ? "相手を選び直す" : "戻る"}
-          </Button>
-          <h1 className="font-serif text-xl font-medium">第{view.turn}ターン</h1>
-          {remainingSec !== null ? (
-            <span
-              className={`text-sm ${remainingSec <= 10 ? "font-medium text-blood" : "text-ink-soft"}`}
-            >
-              残り<span className="numerals px-0.5 text-lg font-semibold">{remainingSec}</span>秒
-            </span>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-1">
-          {confirmSurrender ? null : (
-            <Button variant="quiet" size="sm" aria-pressed={fast} onClick={toggleFast}>
-              進み方: {fast ? "速い" : "ふつう"}
-            </Button>
-          )}
-          {confirmSurrender ? null : (
-            <Button variant="quiet" size="sm" onClick={cycleSound}>
-              音: {SOUND_LEVELS.find((entry) => entry.id === soundLevel)?.label}
-            </Button>
-          )}
-          {isFinished ? null : confirmSurrender ? (
-            <div className="flex items-center gap-2 text-sm">
-              負けになります。
-              <Button
-                variant="danger"
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  setConfirmSurrender(false);
-                  void handleAction({ type: "surrender" });
-                }}
-              >
-                降参する
+    <div className="mx-auto max-w-3xl space-y-3 pt-1">
+      <div className="relative flex min-h-9 items-center justify-between gap-3">
+        <Button variant="quiet" size="sm" onClick={onBackToSetup} className="-ml-3">
+          <ArrowLeft className="h-4 w-4" />
+          戻る
+        </Button>
+        {remainingSec !== null && remainingSec <= HURRY_SEC && !isFinished ? (
+          <span className="text-sm font-medium text-blood">
+            あと<span className="numerals px-0.5 text-lg font-semibold">{remainingSec}</span>秒
+          </span>
+        ) : null}
+        <Button
+          variant="quiet"
+          size="sm"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((prev) => !prev)}
+          className="-mr-3"
+        >
+          {menuOpen ? "閉じる" : "メニュー"}
+        </Button>
+        {menuOpen ? (
+          <div className="absolute top-full right-0 z-40 w-72 space-y-3 rounded-xl border border-rule bg-paper p-4 shadow-lg">
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" aria-pressed={fast} onClick={toggleFast}>
+                進み方: {fast ? "速い" : "ふつう"}
               </Button>
-              <Button variant="quiet" size="sm" onClick={() => setConfirmSurrender(false)}>
-                続ける
+              <Button size="sm" onClick={cycleSound}>
+                音: {SOUND_LEVELS.find((entry) => entry.id === soundLevel)?.label}
               </Button>
+              {isMyActionTurn ? (
+                <>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setExchangeOpen(true);
+                      setMenuOpen(false);
+                    }}
+                  >
+                    両替する
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={confirmSurrender ? "danger" : "secondary"}
+                    disabled={busy}
+                    onClick={() => {
+                      if (!confirmSurrender) {
+                        setConfirmSurrender(true);
+                        return;
+                      }
+                      setConfirmSurrender(false);
+                      setMenuOpen(false);
+                      void handleAction({ type: "surrender" });
+                    }}
+                  >
+                    {confirmSurrender ? "本当に降参する" : "降参"}
+                  </Button>
+                </>
+              ) : null}
             </div>
-          ) : isMyActionTurn ? (
-            <Button variant="quiet" size="sm" onClick={() => setConfirmSurrender(true)}>
-              降参
-            </Button>
-          ) : null}
-        </div>
+            <div>
+              <h2 className="font-serif text-base font-medium">これまでの流れ</h2>
+              <ol
+                ref={logRef}
+                className="mt-2 max-h-56 space-y-1.5 overflow-y-auto border-t border-rule pt-2 text-[13px] leading-relaxed text-ink-soft"
+              >
+                {visibleEvents.map((ev) => (
+                  <li key={ev.seq}>{ev.message}</li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {connectionLost ? <Notice>接続が切れました。つなぎ直しています…</Notice> : null}
@@ -448,301 +492,211 @@ export function BattleArena({
         </Notice>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_17rem]">
-        {/* 盤面 */}
-        <section
-          ref={boardRef}
-          aria-label="盤面"
-          className={`relative isolate flex flex-col overflow-hidden rounded-xl bg-night text-vellum ${
-            opponents.length === 1 ? "min-h-72 md:min-h-[21rem] md:flex-row" : "min-h-96"
+      {/* 盤面 */}
+      <section
+        ref={boardRef}
+        aria-label="盤面"
+        className="relative isolate overflow-hidden rounded-xl bg-night text-vellum"
+      >
+        {table ? (
+          <img
+            src={table}
+            alt=""
+            className="absolute inset-0 -z-10 h-full w-full object-cover opacity-45"
+          />
+        ) : (
+          <CelestialChart
+            drift
+            className="absolute top-1/2 left-1/2 -z-10 w-[46rem] max-w-none -translate-x-1/2 -translate-y-[42%] text-vellum/20"
+          />
+        )}
+
+        <div
+          className={`grid gap-2 p-3 ${
+            opponents.length === 1
+              ? "mx-auto max-w-md"
+              : opponents.length === 2
+                ? "grid-cols-2"
+                : "grid-cols-3"
           }`}
         >
-          {table ? (
-            <img
-              src={table}
-              alt=""
-              className="absolute inset-0 -z-10 h-full w-full object-cover opacity-70"
+          {opponents.map((opponent) => (
+            <PlayerHud
+              key={opponent.id}
+              player={opponent}
+              showTeam={Boolean(opponent.teamId)}
+              portrait={
+                opponents.length === 1 && opponent.cpuProfile
+                  ? opponentArtUrl(opponent.cpuProfile)
+                  : undefined
+              }
+              impact={impacts[opponent.id]}
+              activeTurn={view.activePlayerId === opponent.id && !isFinished}
+              selected={isMyActionTurn && needsTargetChoice && effectiveTargetId === opponent.id}
+              onSelect={
+                isMyActionTurn &&
+                needsTargetChoice &&
+                selectedCardValidTargets?.includes(opponent.id)
+                  ? () => setSelectedTargetId(opponent.id)
+                  : undefined
+              }
             />
-          ) : (
-            <CelestialChart
-              drift
-              className="absolute top-1/2 left-1/2 -z-10 w-[46rem] max-w-none -translate-x-1/2 -translate-y-[42%] text-vellum/20"
-            />
-          )}
+          ))}
+        </div>
 
-          <div
-            className={`grid gap-2 p-3 sm:p-4 ${
-              opponents.length === 1
-                ? "content-start md:w-72"
-                : opponents.length === 2
-                  ? "grid-cols-2"
-                  : "grid-cols-1 sm:grid-cols-3"
-            }`}
-          >
-            {opponents.map((opponent) => (
-              <PlayerHud
-                key={opponent.id}
-                ground="night"
-                player={opponent}
-                impact={impacts[opponent.id]}
-                activeTurn={view.activePlayerId === opponent.id && !isFinished}
-                selectable={
-                  isMyActionTurn &&
-                  selectedCard?.targetScope === "single" &&
-                  Boolean(selectedCardValidTargets?.includes(opponent.id))
-                }
-                selected={isMyActionTurn && effectiveTargetId === opponent.id}
-                onSelect={() => setSelectedTargetId(opponent.id)}
-              />
-            ))}
-          </div>
-
-          <div className="flex flex-1 items-center justify-center gap-5 p-4 sm:gap-8">
-            {tableCard ? (
-              <div
-                key={lastPlayed?.seq ?? tableCard.id}
-                className="card-reveal w-28 shrink-0 text-ink sm:w-36"
-              >
-                <GameCard card={tableCard} />
-              </div>
-            ) : null}
-            {guardCard ? (
-              <div
-                key={guardCard.seq}
-                className="card-reveal hidden w-28 shrink-0 text-ink sm:block sm:w-36"
-              >
-                <GameCard card={guardCard.card} />
-              </div>
-            ) : null}
-            <ol className="max-w-sm space-y-1.5 font-serif text-[15px] leading-relaxed sm:text-lg">
-              {visibleEvents.slice(-CAPTION_LINES).map((ev, i, lines) => (
-                <li
-                  key={ev.seq}
-                  className={i === lines.length - 1 ? "text-vellum" : "text-vellum-soft"}
-                >
-                  {ev.message}
-                </li>
-              ))}
-            </ol>
-          </div>
-
-          <VfxCanvas events={vfxQueue} />
-          {playing ? (
-            <button
-              type="button"
-              onClick={skip}
-              className="absolute right-3 bottom-3 z-20 min-h-11 rounded-md border border-vellum/40 bg-night/90 px-3 text-sm text-vellum transition-colors hover:border-vellum"
-            >
-              結果まで飛ばす
-            </button>
-          ) : null}
-        </section>
-
-        <details open className="order-3 lg:relative lg:order-none">
-          <summary className="cursor-pointer font-serif text-lg font-medium lg:pointer-events-none lg:list-none">
-            記録
-          </summary>
-          <ol
-            ref={logRef}
-            className="mt-2 max-h-48 space-y-1.5 overflow-y-auto border-t border-ink/80 pt-3 pr-2 text-[13px] leading-relaxed text-ink-soft lg:absolute lg:inset-x-0 lg:top-8 lg:bottom-0 lg:max-h-none"
-          >
-            {visibleEvents.map((ev) => (
-              <li
-                key={ev.seq}
-                className={
-                  ev.type === "turn.started"
-                    ? "pt-2 text-ink-faint"
-                    : STRONG_EVENTS.has(ev.type)
-                      ? "font-medium text-ink"
-                      : ""
-                }
-              >
-                {ev.message}
-              </li>
-            ))}
-          </ol>
-        </details>
-
-        {/* 手元 */}
-        {selfPlayer ? (
-          <section aria-label="あなたの手元" className="min-w-0 space-y-4 lg:col-span-2">
-            <div className="grid items-center gap-x-6 gap-y-3 md:grid-cols-[17rem_1fr]">
-              <PlayerHud
-                ground="paper"
-                player={{ ...selfPlayer, handCount: myHandIds.length }}
-                impact={impacts[selfPlayer.id]}
-                activeTurn={
-                  playing
-                    ? view.activePlayerId === selfPlayer.id
-                    : isMyActionTurn || isMyDefenseTurn
-                }
-              />
-              <div className="space-y-3">
-                <p className="font-serif text-xl leading-snug font-medium" aria-live="polite">
-                  {isFinished ? "決着がつきました。" : prompt}
-                </p>
-
-                {isMyActionTurn ? (
-                  <>
-                    {selectedCard ? (
-                      <p className="flex flex-wrap items-baseline gap-x-4 text-sm text-ink-soft">
-                        {selectedCard.description}
-                        <CardCost costMp={selectedCard.costMp} costGold={selectedCard.costGold} />
-                      </p>
-                    ) : null}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        variant="primary"
-                        disabled={
-                          busy ||
-                          selectedCardIndex === null ||
-                          (selectedCard?.targetScope === "single" && !effectiveTargetId)
-                        }
-                        onClick={() => {
-                          if (selectedCardIndex === null) return;
-                          void handleAction({
-                            type: "play_card",
-                            cardIndex: selectedCardIndex,
-                            ...(effectiveTargetId ? { targetPlayerId: effectiveTargetId } : {}),
-                          });
-                        }}
-                      >
-                        カードを使う
-                      </Button>
-                      <Button
-                        disabled={busy}
-                        title="カードを1枚引き、MPと所持金を少し得て番を終える"
-                        onClick={() => void handleAction({ type: "pray" })}
-                      >
-                        祈って1枚引く
-                      </Button>
-                      <Button
-                        variant="quiet"
-                        disabled={busy}
-                        aria-expanded={exchangeOpen}
-                        onClick={() => setExchangeOpen((prev) => !prev)}
-                      >
-                        両替する
-                      </Button>
-                    </div>
-                  </>
-                ) : null}
-                {isMyDefenseTurn && incomingAttack ? (
-                  <>
-                    <p className="text-sm text-ink-soft">
-                      {ELEMENT_META[incomingAttack.element].label}属性、
-                      {incomingAttack.instantDefeat ? (
-                        <strong className="text-blood">受ければ即死です。</strong>
-                      ) : (
-                        `威力 ${incomingAttack.baseDamage}。`
-                      )}
-                      防具を選んで受けるか、そのまま受けます。
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="primary"
-                        disabled={busy || selectedDefenseIndex === null}
-                        onClick={() => void handleDefense(selectedDefenseIndex ?? undefined)}
-                      >
-                        選んだカードで防ぐ
-                      </Button>
-                      <Button disabled={busy} onClick={() => void handleDefense(undefined)}>
-                        そのまま受ける
-                      </Button>
-                    </div>
-                  </>
-                ) : null}
-              </div>
+        <div className="flex h-56 items-center justify-center gap-5 px-5 pb-4 sm:h-72 sm:gap-8">
+          {stage.card ? (
+            <div key={stage.key} className="card-reveal w-28 shrink-0 sm:w-40">
+              <HandCard card={stage.card} />
             </div>
+          ) : null}
+          <div className={`max-w-xs ${stage.card ? "" : "text-center"}`} aria-live="polite">
+            <p className="font-serif text-xl leading-snug font-medium text-balance sm:text-3xl">
+              {stage.title}
+            </p>
+            {stage.detail ? (
+              <p className="mt-2 text-sm leading-relaxed text-vellum-soft">{stage.detail}</p>
+            ) : null}
+            {spendCard && (spendCard.costMp > 0 || spendCard.costGold > 0) ? (
+              <p className="mt-2 flex gap-2 text-sm">
+                使う <CardCost costMp={spendCard.costMp} costGold={spendCard.costGold} />
+              </p>
+            ) : null}
+            {needsTargetChoice ? (
+              <p className="mt-2 text-sm">上の相手を押すと、狙いを変えられます。</p>
+            ) : null}
+          </div>
+        </div>
 
-            {exchangeOpen && isMyActionTurn ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-lg bg-paper-deep p-4 text-sm">
-                <Segmented
-                  label="両替の向き"
-                  size="sm"
-                  value={exchangeDir}
-                  options={[
-                    { value: "gold_to_mp", label: "¥をMPに" },
-                    { value: "mp_to_gold", label: "MPを¥に" },
-                  ]}
-                  onChange={setExchangeDir}
-                />
-                <label className="flex items-center gap-2">
-                  量
-                  <input
-                    type="number"
-                    min={1}
-                    max={Math.max(1, maxExchangeAmount)}
-                    value={exchangeAmount}
-                    onChange={(e) =>
-                      setExchangeAmount(Math.max(1, Number.parseInt(e.target.value, 10) || 1))
-                    }
-                    className={`${INPUT_CLASS} !w-20 !py-1.5`}
-                  />
-                </label>
+        <VfxCanvas events={vfxQueue} />
+      </section>
+
+      {/* 手元 */}
+      {selfPlayer ? (
+        <section aria-label="あなたの手元" className="space-y-3">
+          <PlayerHud
+            self
+            showTeam={Boolean(selfPlayer.teamId)}
+            player={selfPlayer}
+            impact={impacts[selfPlayer.id]}
+            activeTurn={
+              playing ? view.activePlayerId === selfPlayer.id : isMyActionTurn || isMyDefenseTurn
+            }
+          />
+
+          {/* 押すボタンは、その場面で 1 つだけ */}
+          <div className="flex min-h-12 justify-center">
+            {playing ? (
+              <Button size="lg" onClick={skip}>
+                結果まで飛ばす
+              </Button>
+            ) : isMyActionTurn ? (
+              selectedCard && selectedCardIndex !== null ? (
                 <Button
-                  size="sm"
                   variant="primary"
-                  disabled={busy || maxExchangeAmount < exchangeAmount}
+                  size="lg"
+                  disabled={busy || (selectedCard.targetScope === "single" && !effectiveTargetId)}
                   onClick={() =>
                     void handleAction({
-                      type: "exchange",
-                      direction: exchangeDir,
-                      amount: exchangeAmount,
+                      type: "play_card",
+                      cardIndex: selectedCardIndex,
+                      ...(effectiveTargetId ? { targetPlayerId: effectiveTargetId } : {}),
                     })
                   }
                 >
-                  両替する
+                  {needsTargetChoice ? `${targetName}に使う` : "このカードを使う"}
                 </Button>
-                <span className="text-ink-soft">
-                  {maxExchangeAmount < exchangeAmount
-                    ? `${maxExchangeAmount}までしか両替できません。`
-                    : "1対1で交換します。"}
-                </span>
-              </div>
+              ) : (
+                <Button
+                  size="lg"
+                  variant={handUsable ? "secondary" : "primary"}
+                  disabled={busy}
+                  onClick={() => void handleAction({ type: "pray" })}
+                >
+                  使わずに1枚引く
+                </Button>
+              )
+            ) : isMyDefenseTurn ? (
+              <Button
+                variant={selectedDefenseIndex === null ? "secondary" : "primary"}
+                size="lg"
+                disabled={busy}
+                onClick={() => void handleDefense(selectedDefenseIndex ?? undefined)}
+              >
+                {selectedDefenseIndex === null ? "そのまま受ける" : "このカードで防ぐ"}
+              </Button>
             ) : null}
+          </div>
 
-            {myHandIds.length === 0 ? (
-              <p className="rounded-lg bg-paper-deep px-5 py-10 text-center text-sm text-ink-soft">
-                手札がありません。祈ると1枚引けます。
-              </p>
-            ) : (
-              <ul className="-mx-4 flex gap-2.5 overflow-x-auto px-4 pt-3 pb-3 sm:-mx-8 sm:px-8">
-                {handSlots.map(({ key, card, index }) => {
-                  const check = isMyDefenseTurn
-                    ? isCardPlayableInDefense(card, selfPlayer.mp, selfPlayer.gold)
-                    : isMyActionTurn
-                      ? isCardPlayableInAction(
-                          card,
-                          selfPlayer.mp,
-                          selfPlayer.gold,
-                          view.validTargetsByCardIndex[index],
-                        )
-                      : { playable: false, reason: undefined };
-                  const toggle = (prev: number | null) => (prev === index ? null : index);
-                  return (
-                    <li key={key} className="w-36 shrink-0">
-                      <GameCard
-                        card={card}
-                        selected={
-                          (isMyDefenseTurn ? selectedDefenseIndex : selectedCardIndex) === index
-                        }
-                        disabled={!check.playable || busy}
-                        note={check.reason}
-                        onClick={() => {
-                          playSound("select");
-                          if (isMyDefenseTurn) setSelectedDefenseIndex(toggle);
-                          else setSelectedCardIndex(toggle);
-                        }}
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        ) : null}
-      </div>
+          {exchangeOpen && isMyActionTurn ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-paper-deep p-4 text-sm">
+              <Segmented
+                label="両替の向き"
+                size="sm"
+                value={exchangeDir}
+                options={[
+                  { value: "gold_to_mp", label: "¥をMPに" },
+                  { value: "mp_to_gold", label: "MPを¥に" },
+                ]}
+                onChange={setExchangeDir}
+              />
+              <label className="flex items-center gap-2">
+                量
+                <input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, maxExchangeAmount)}
+                  value={exchangeAmount}
+                  onChange={(e) =>
+                    setExchangeAmount(Math.max(1, Number.parseInt(e.target.value, 10) || 1))
+                  }
+                  className={`${INPUT_CLASS} !w-20 !py-1.5`}
+                />
+              </label>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={busy || maxExchangeAmount < exchangeAmount}
+                onClick={() =>
+                  void handleAction({
+                    type: "exchange",
+                    direction: exchangeDir,
+                    amount: exchangeAmount,
+                  })
+                }
+              >
+                両替する
+              </Button>
+              <Button size="sm" variant="quiet" onClick={() => setExchangeOpen(false)}>
+                やめる
+              </Button>
+            </div>
+          ) : null}
+
+          <ul className="-mx-4 flex gap-2 overflow-x-auto px-4 pt-3 pb-3 sm:mx-0 sm:flex-wrap sm:justify-center sm:px-0">
+            {handSlots.map(({ key, card, index, check }) => {
+              const toggle = (prev: number | null) => (prev === index ? null : index);
+              return (
+                <li key={key} className="w-26 shrink-0">
+                  <HandCard
+                    card={card}
+                    selected={
+                      (isMyDefenseTurn ? selectedDefenseIndex : selectedCardIndex) === index
+                    }
+                    disabled={!check.playable || busy}
+                    note={check.reason}
+                    onClick={() => {
+                      playSound("select");
+                      if (isMyDefenseTurn) setSelectedDefenseIndex(toggle);
+                      else setSelectedCardIndex(toggle);
+                    }}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       {/* 決着 */}
       {isFinished ? (
@@ -767,14 +721,6 @@ export function BattleArena({
                   ? `${winnerPlayer.name}が${view.turn}ターンで制しました。`
                   : `${view.turn}ターンで全員が倒れました。`}
             </p>
-            <ul className="mt-5 border-t border-rule text-sm">
-              {view.players.map((p) => (
-                <li key={p.id} className="flex justify-between border-b border-rule py-2">
-                  <span className={p.alive ? "font-medium" : "text-ink-faint"}>{p.name}</span>
-                  <span className="text-ink-soft">{p.alive ? `残りHP ${p.hp}` : "脱落"}</span>
-                </li>
-              ))}
-            </ul>
             <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
               {onRestart ? (
                 <Button variant="primary" onClick={onRestart}>

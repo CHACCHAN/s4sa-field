@@ -134,7 +134,7 @@ export function PracticePage() {
           相手を討つ。
         </h1>
         <p className="mt-5 max-w-md leading-relaxed text-ink-soft">
-          武器で攻め、防具で受け、奇跡で戦況を覆す。相手を選べば、登録なしですぐに始められます。
+          カードを1枚ずつ出し合い、先に相手のHPを0にすれば勝ちです。
         </p>
       </header>
 
@@ -181,30 +181,6 @@ export function PracticePage() {
         <p className="text-sm text-ink-soft sm:hidden">
           {OPPONENTS.find((o) => o.id === cpuProfile)?.desc}
         </p>
-        <Segmented
-          label="対戦人数"
-          value={playerCount}
-          options={[
-            { value: 2, label: "1対1" },
-            { value: 4, label: "4人で乱戦" },
-          ]}
-          onChange={setPlayerCount}
-        />
-        <CheckRow
-          checked={allowExceptionCards}
-          onChange={setExceptionOverride}
-          label="例外枠のカードを入れる"
-          hint="めったに引けず、決まれば一撃で勝負がつく3枚です。"
-        />
-        {isRegistered ? (
-          <CheckRow
-            checked={useCustom}
-            onChange={setUseCustom}
-            label="自作カードを混ぜる"
-            hint="工房で保存したカードが山札に加わります。"
-          />
-        ) : null}
-
         {error ? <Notice tone="error">{error}</Notice> : null}
 
         <div>
@@ -216,13 +192,35 @@ export function PracticePage() {
           >
             {starting ? "準備しています…" : "対戦をはじめる"}
           </Button>
-          {game ? (
-            <p className="mt-4 text-[13px] text-ink-faint">
-              HP {game.defaultHp}、MP {game.defaultMp}、所持金 ¥{game.defaultGold}、手札{" "}
-              {game.initialHandSize}枚から始まります。
-            </p>
-          ) : null}
         </div>
+        <details>
+          <summary className="cursor-pointer text-sm text-ink-soft">くわしい設定</summary>
+          <div className="mt-4 space-y-5">
+            <Segmented
+              label="対戦人数"
+              value={playerCount}
+              options={[
+                { value: 2, label: "1対1" },
+                { value: 4, label: "4人で乱戦" },
+              ]}
+              onChange={setPlayerCount}
+            />
+            <CheckRow
+              checked={allowExceptionCards}
+              onChange={setExceptionOverride}
+              label="例外枠のカードを入れる"
+              hint="めったに引けず、決まれば一撃で勝負がつく3枚です。"
+            />
+            {isRegistered ? (
+              <CheckRow
+                checked={useCustom}
+                onChange={setUseCustom}
+                label="自作カードを混ぜる"
+                hint="工房で保存したカードが山札に加わります。"
+              />
+            ) : null}
+          </div>
+        </details>
       </div>
 
       {bringCustom && customCards ? (

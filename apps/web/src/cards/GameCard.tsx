@@ -27,8 +27,28 @@ export function CardCost({ costMp, costGold }: Pick<CardFace, "costMp" | "costGo
   );
 }
 
+/** カードの絵。画像がまだ無いカードは線画で補う。 */
+export function CardArt({
+  card,
+}: {
+  card: Pick<CardFace, "id" | "element" | "category" | "imageUrl">;
+}) {
+  const art = cardArtUrl(card);
+  return (
+    <span
+      className={`relative block aspect-[4/5] w-full overflow-hidden rounded-[5px] bg-white ${ELEMENT_META[card.element].textClass}`}
+    >
+      {art ? (
+        <img src={art} alt="" loading="lazy" className="h-full w-full object-cover" />
+      ) : (
+        <CardPlate category={card.category} element={card.element} />
+      )}
+    </span>
+  );
+}
+
 /**
- * カードの表面。手札・図鑑・編集画面のすべてで、この 1 つの部品を使う。
+ * 効果まで読めるカードの表面。図鑑と編集画面で使う。対戦中は簡潔な HandCard を使う。
  * 幅は親が決め、絵の窓は常に 4:5。
  */
 export function GameCard({
@@ -46,20 +66,11 @@ export function GameCard({
   onClick?: () => void;
 }) {
   const element = ELEMENT_META[card.element];
-  const art = cardArtUrl(card);
   const isException = card.tier === "exception";
 
   const face = (
     <>
-      <div
-        className={`relative aspect-[4/5] w-full overflow-hidden rounded-[5px] bg-white ${element.textClass}`}
-      >
-        {art ? (
-          <img src={art} alt="" loading="lazy" className="h-full w-full object-cover" />
-        ) : (
-          <CardPlate category={card.category} element={card.element} />
-        )}
-      </div>
+      <CardArt card={card} />
 
       <span
         role="img"
