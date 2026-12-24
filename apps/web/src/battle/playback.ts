@@ -38,7 +38,11 @@ export const MAX_PLAYBACK_MS = 7000;
 
 const FAST_RATE = 0.45;
 
+/** 重ねて出した 2 枚目からは、続けて素早く見せる */
+const STACK_BEAT = 450;
+
 function beatOf(event: BattleEvent): number {
+  if (event.reason === "stack") return STACK_BEAT;
   if (event.type === "vfx.emitted") {
     return Math.min(event.vfxPreset?.durationMs ?? 0, MAX_VFX_BEAT);
   }

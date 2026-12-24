@@ -131,6 +131,7 @@ export type MatchActionCommandInput =
   | {
       type: "play_card";
       cardIndex: number;
+      extraCardIndexes?: number[];
       targetPlayerId?: string;
     }
   | {
@@ -528,7 +529,7 @@ export const api = {
   submitMatchDefense(
     matchId: string,
     expectedVersion: number,
-    cardIndex?: number,
+    cardIndexes: readonly number[],
   ): Promise<MatchResponse> {
     return requestJson<MatchResponse>(`/api/matches/${encodeURIComponent(matchId)}/defenses`, {
       method: "POST",
@@ -536,7 +537,13 @@ export const api = {
         "Idempotency-Key": createIdempotencyKey(),
       },
       body: JSON.stringify(
-        cardIndex === undefined ? { expectedVersion } : { expectedVersion, cardIndex },
+        cardIndexes.length === 0
+          ? { expectedVersion }
+          : {
+              expectedVersion,
+              cardIndex: cardIndexes[0],
+              extraCardIndexes: cardIndexes.slice(1),
+            },
       ),
     });
   },

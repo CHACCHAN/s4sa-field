@@ -55,6 +55,7 @@ export type ActionCommandInput =
   | {
       type: "play_card";
       cardIndex: number;
+      extraCardIndexes?: number[];
       targetPlayerId?: string;
     }
   | {
@@ -595,6 +596,7 @@ export class MatchService {
           type: "play_card",
           playerId: viewerUserId,
           cardIndex: action.cardIndex,
+          extraCardIndexes: action.extraCardIndexes,
           targetPlayerId: action.targetPlayerId,
         };
         break;
@@ -629,6 +631,7 @@ export class MatchService {
     idempotencyKey: string | undefined,
     expectedVersion: number,
     cardIndex?: number,
+    extraCardIndexes?: number[],
   ): Promise<MatchResponse> {
     return this.executePlayerCommand({
       viewerUserId,
@@ -639,6 +642,7 @@ export class MatchService {
         type: "defend",
         playerId: viewerUserId,
         cardIndex,
+        extraCardIndexes,
       },
     });
   }

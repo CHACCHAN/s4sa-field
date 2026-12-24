@@ -103,7 +103,7 @@ export function PracticePage() {
           相手を討つ。
         </h1>
         <p className="mt-5 max-w-md leading-relaxed text-ink-soft">
-          カードを1枚ずつ出し合い、先に相手のHPを0にすれば勝ちです。
+          カードを出し合い、先に相手のHPを0にすれば勝ちです。武器や防具は3枚まで重ねられます。
         </p>
       </header>
 

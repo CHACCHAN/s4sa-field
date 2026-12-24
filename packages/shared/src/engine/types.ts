@@ -80,6 +80,8 @@ export interface PendingStatusApplication {
 export interface PendingAttack {
   sourcePlayerId: string;
   sourceCardId: string;
+  /** 重ねて出した武器（最初の 1 枚は sourceCardId） */
+  extraCardIds?: string[];
   targetPlayerIds: string[];
   currentDefenseIndex: number;
   element: Element;
@@ -96,6 +98,8 @@ export interface PendingAttack {
     {
       cardInstanceIndex?: number;
       cardId?: string;
+      /** 重ねて出した防具（最初の 1 枚は cardId） */
+      extraCardIds?: string[];
       mitigateFlat: number;
       mitigateRatio: number;
       negated: boolean;
@@ -143,6 +147,8 @@ export type PlayerCommand =
       type: "play_card";
       playerId: string;
       cardIndex: number;
+      /** 一緒に重ねて出す武器の手札番号 */
+      extraCardIndexes?: number[];
       targetPlayerId?: string;
     }
   | {
@@ -159,6 +165,8 @@ export type PlayerCommand =
       type: "defend";
       playerId: string;
       cardIndex?: number;
+      /** 一緒に重ねて出す防具の手札番号 */
+      extraCardIndexes?: number[];
     }
   | {
       type: "surrender";
@@ -253,6 +261,7 @@ export interface MaskedMatchView {
   pendingAttack: {
     sourcePlayerId: string;
     sourceCardId: string;
+    extraCardIds: string[];
     targetPlayerIds: string[];
     currentDefensePlayerId: string | null;
     element: Element;

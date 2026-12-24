@@ -1,10 +1,12 @@
 import { doesDefenseCounter, getElementMultiplier } from "./elements";
 import { nextInt } from "./prng";
+import { isDefenseCard, isStackableWeapon, MAX_STACK_CARDS } from "./stack";
 import type {
   CardDefinition,
   CpuProfile,
   EffectRegistry,
   MatchState,
+  PendingAttack,
   PlayerCommand,
   PlayerState,
 } from "./types";
@@ -212,6 +214,104 @@ function scoreActionCard(
   return score - costPenalty;
 }
 
+/** 手札から重ねる候補を選ぶ。払いきれるものだけを、値打ちの高い順に加える。 */
+function pickExtras(
+  actor: PlayerState,
+  leadIndex: number,
+  registry: EffectRegistry,
+  canStack: (card: CardDefinition) => boolean,
+  worthOf: (card: CardDefinition) => number,
+  wantsMore: (cards: readonly CardDefinition[]) => boolean,
+): number[] {
+  const lead = registry.cards[actor.hand[leadIndex] ?? ""];
+  if (!lead || !canStack(lead)) return [];
+  const candidates = actor.hand
+    .flatMap((cardId, index) => {
+      const card = registry.cards[cardId];
+      return card && index !== leadIndex && canStack(card) ? [{ card, index }] : [];
+    })
+    .sort((a, b) => worthOf(b.card) - worthOf(a.card) || a.index - b.index);
+
+  const cards = [lead];
+  const extras: number[] = [];
+  let mp = actor.mp - lead.costMp;
+  let gold = actor.gold - lead.costGold;
+  for (const { card, index } of candidates) {
+    if (cards.length >= MAX_STACK_CARDS || !wantsMore(cards)) break;
+    if (card.costMp > mp || card.costGold > gold) continue;
+    mp -= card.costMp;
+    gold -= card.costGold;
+    cards.push(card);
+    extras.push(index);
+  }
+  return extras;
+}
+
+/** 武器を重ねるか。倒しきれるなら重ね、そうでなければ性格に応じて手札を残す。 */
+function pickExtraWeapons(
+  actor: PlayerState,
+  leadIndex: number,
+  targetHp: number,
+  profile: CpuProfile,
+  registry: EffectRegistry,
+): number[] {
+  const damageOf = (cards: readonly CardDefinition[]) =>
+    cards.reduce((sum, card) => sum + estimateCardDamage(card), 0);
+  const pick = (wantsMore: (cards: readonly CardDefinition[]) => boolean) =>
+    pickExtras(
+      actor,
+      leadIndex,
+      registry,
+      isStackableWeapon,
+      (c) => estimateCardDamage(c),
+      wantsMore,
+    );
+  const toFinish = pick((cards) => damageOf(cards) < targetHp);
+  const finishing = [leadIndex, ...toFinish].flatMap(
+    (i) => registry.cards[actor.hand[i] ?? ""] ?? [],
+  );
+  if (damageOf(finishing) >= targetHp) return toFinish;
+
+  const weapons = actor.hand.filter((id) => {
+    const card = registry.cards[id];
+    return card && isStackableWeapon(card);
+  }).length;
+  const spare = profile === "aggressive" ? 1 : profile === "balanced" ? 2 : 3;
+  return pick((cards) => weapons - cards.length >= spare);
+}
+
+/** 防具を重ねるか。1 枚目で足りないぶんが大きいときだけ加える。 */
+function pickExtraGuards(
+  actor: PlayerState,
+  leadIndex: number,
+  attack: PendingAttack,
+  profile: CpuProfile,
+  registry: EffectRegistry,
+): number[] {
+  if (attack.isPercent) return [];
+  const tolerable = profile === "aggressive" ? 14 : profile === "balanced" ? 10 : 8;
+  return pickExtras(
+    actor,
+    leadIndex,
+    registry,
+    isDefenseCard,
+    (card) => estimateDefenseValue(card, attack.element),
+    (cards) => {
+      let flat = 0;
+      let left = 1;
+      for (const node of cards.flatMap((card) => card.effectGraph.nodes)) {
+        if (node.type === "action.negate" || node.type === "action.reflect") return false;
+        if (node.type !== "action.mitigate") continue;
+        const params = node.params as { amount?: number; ratio?: number };
+        flat += params.amount ?? 0;
+        left *= 1 - (params.ratio ?? 0);
+      }
+      const rest = Math.max(0, attack.baseDamage - flat) * left;
+      return rest >= actor.hp || rest > tolerable;
+    },
+  );
+}
+
 /**
  * Pure CPU decision maker supporting "balanced", "aggressive", and "tactical" profiles
  * across both `action_select` and `defense_prompt` phases.
@@ -268,7 +368,12 @@ export function decideCpuCommand(
     }
 
     return bestIndex !== undefined
-      ? { type: "defend", playerId: cpuPlayerId, cardIndex: bestIndex }
+      ? {
+          type: "defend",
+          playerId: cpuPlayerId,
+          cardIndex: bestIndex,
+          extraCardIndexes: pickExtraGuards(actor, bestIndex, pending, profile, registry),
+        }
       : { type: "defend", playerId: cpuPlayerId };
   }
 
@@ -300,10 +405,14 @@ export function decideCpuCommand(
       bestCard.targetScope === "single"
         ? pickBestTarget(state, actor, bestCard, targets, profile)
         : undefined;
+    const target = state.players.find((p) => p.id === targetPlayerId);
     return {
       type: "play_card",
       playerId: cpuPlayerId,
       cardIndex: bestIndex,
+      extraCardIndexes: target
+        ? pickExtraWeapons(actor, bestIndex, target.hp, profile, registry)
+        : [],
       targetPlayerId,
     };
   }

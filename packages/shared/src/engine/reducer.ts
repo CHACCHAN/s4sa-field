@@ -11,6 +11,7 @@ import {
   runStatusesHookForPlayer,
 } from "./interpreter";
 import { nextInt, normalizeSeed } from "./prng";
+import { isDefenseCard, isStackableWeapon, MAX_STACK_CARDS, stackElement } from "./stack";
 import type {
   BattleEvent,
   CardDefinition,
@@ -428,6 +429,7 @@ function resolvePendingAttack(
           const reflected: PendingAttack = {
             sourcePlayerId: target.id,
             sourceCardId: pending.sourceCardId,
+            extraCardIds: pending.extraCardIds,
             targetPlayerIds: [attacker.id],
             currentDefenseIndex: 0,
             element: pending.element,
@@ -508,10 +510,14 @@ function resolvePendingAttack(
       dmg *= elemMult;
 
       if (pending.kind !== "pierce" && !pending.bypassDefense) {
-        const defCard = defense.cardId ? registry.cards[defense.cardId] : undefined;
+        const guards = [defense.cardId, ...(defense.extraCardIds ?? [])];
         const flat = defense.mitigateFlat;
         let ratio = defense.mitigateRatio;
-        if (defCard && doesDefenseCounter(pending.element, defCard.element)) {
+        const counters = guards.some((id) => {
+          const guard = id ? registry.cards[id] : undefined;
+          return guard !== undefined && doesDefenseCounter(pending.element, guard.element);
+        });
+        if (counters) {
           ratio = Math.min(1, ratio + 0.15);
         }
         dmg = Math.max(0, (dmg - flat) * (1 - ratio));
@@ -562,6 +568,42 @@ function resolvePendingAttack(
   }
 
   advanceToNextTurn(state, events, registry);
+}
+
+/** 重ねて出す手札を確かめ、費用を払って捨札へ移す。1 枚目が主になる。 */
+function takeStackFromHand(
+  state: MatchState,
+  player: PlayerState,
+  indexes: readonly number[],
+  registry: EffectRegistry,
+  canStack: (card: CardDefinition) => boolean,
+): CardDefinition[] {
+  if (indexes.length > MAX_STACK_CARDS) {
+    throw new Error(`Cannot stack more than ${MAX_STACK_CARDS} cards`);
+  }
+  if (new Set(indexes).size !== indexes.length) {
+    throw new Error("Cannot stack the same hand card twice");
+  }
+  const cards = indexes.map((index) => {
+    const cardId = player.hand[index];
+    if (!cardId) throw new Error(`Invalid cardIndex: ${index}`);
+    const card = registry.cards[cardId];
+    if (!card) throw new Error(`Unknown cardId: ${cardId}`);
+    return card;
+  });
+  if (cards.length > 1 && !cards.every(canStack)) {
+    throw new Error("These cards cannot be stacked together");
+  }
+  const costMp = cards.reduce((sum, card) => sum + card.costMp, 0);
+  const costGold = cards.reduce((sum, card) => sum + card.costGold, 0);
+  if (player.mp < costMp || player.gold < costGold) {
+    throw new Error(`Insufficient resources for card "${cards.map((c) => c.id).join('", "')}"`);
+  }
+  player.mp -= costMp;
+  player.gold -= costGold;
+  player.hand = player.hand.filter((_, index) => !indexes.includes(index));
+  state.discardPile.push(...cards.map((card) => card.id));
+  return cards;
 }
 
 /**
@@ -623,51 +665,57 @@ export function step(
     let reflected = false;
     let usedCardId: string | undefined;
 
+    let extraCardIds: string[] = [];
+
     if (command.cardIndex !== undefined) {
-      const cardId = defender.hand[command.cardIndex];
-      if (!cardId) {
-        throw new Error(`Invalid defense cardIndex: ${command.cardIndex}`);
+      const lead = registry.cards[defender.hand[command.cardIndex] ?? ""];
+      if (lead && !isDefenseCard(lead)) {
+        throw new Error(`Card "${lead.id}" cannot be used for defense`);
       }
-      const cardDef = registry.cards[cardId];
-      if (!cardDef || (!cardDef.isDefense && cardDef.category !== "armor")) {
-        throw new Error(`Card "${cardId}" cannot be used for defense`);
+      const cards = takeStackFromHand(
+        nextState,
+        defender,
+        [command.cardIndex, ...(command.extraCardIndexes ?? [])],
+        registry,
+        isDefenseCard,
+      );
+      usedCardId = cards[0]?.id;
+      extraCardIds = cards.slice(1).map((card) => card.id);
+
+      for (const [nth, card] of cards.entries()) {
+        const ctx = createBaseContext(nextState, events, registry, stepBudget, {
+          hook: "defense.resolve",
+          actorId: pending.sourcePlayerId,
+          ownerId: defender.id,
+          cardDef: card,
+          selectedTargetId: defender.id,
+          targetIds: [defender.id],
+          attackElement: pending.element,
+          defenseElement: card.element,
+          damageAmount: pending.baseDamage,
+          chainDepth: pending.chainDepth,
+        });
+        evaluateEffectGraph(card.effectGraph, ctx);
+
+        // 軽減は足し、割合は残ったダメージに順に掛ける
+        mitigateFlat += ctx.defenseResult.mitigateFlat;
+        mitigateRatio = 1 - (1 - mitigateRatio) * (1 - ctx.defenseResult.mitigateRatio);
+        negated ||= ctx.defenseResult.negated;
+        reflected ||= ctx.defenseResult.reflected;
+
+        pushEvent(nextState, events, {
+          type: "defense.resolved",
+          actorId: defender.id,
+          targetId: pending.sourcePlayerId,
+          cardId: card.id,
+          element: card.element,
+          ...(nth > 0 ? { reason: "stack" } : {}),
+          message:
+            nth > 0
+              ? `${defender.name}は「${card.name}」を重ねた`
+              : `${defender.name}は「${card.name}」で防御した`,
+        });
       }
-      if (defender.mp < cardDef.costMp || defender.gold < cardDef.costGold) {
-        throw new Error(`Insufficient resources to play defense card "${cardId}"`);
-      }
-      defender.mp -= cardDef.costMp;
-      defender.gold -= cardDef.costGold;
-      defender.hand.splice(command.cardIndex, 1);
-      nextState.discardPile.push(cardId);
-      usedCardId = cardId;
-
-      const ctx = createBaseContext(nextState, events, registry, stepBudget, {
-        hook: "defense.resolve",
-        actorId: pending.sourcePlayerId,
-        ownerId: defender.id,
-        cardDef,
-        selectedTargetId: defender.id,
-        targetIds: [defender.id],
-        attackElement: pending.element,
-        defenseElement: cardDef.element,
-        damageAmount: pending.baseDamage,
-        chainDepth: pending.chainDepth,
-      });
-      evaluateEffectGraph(cardDef.effectGraph, ctx);
-
-      mitigateFlat = ctx.defenseResult.mitigateFlat;
-      mitigateRatio = ctx.defenseResult.mitigateRatio;
-      negated = ctx.defenseResult.negated;
-      reflected = ctx.defenseResult.reflected;
-
-      pushEvent(nextState, events, {
-        type: "defense.resolved",
-        actorId: defender.id,
-        targetId: pending.sourcePlayerId,
-        cardId,
-        element: cardDef.element,
-        message: `${defender.name}は「${cardDef.name}」で防御した`,
-      });
     } else {
       pushEvent(nextState, events, {
         type: "defense.resolved",
@@ -680,6 +728,7 @@ export function step(
     pending.defenseChoices[defender.id] = {
       cardInstanceIndex: command.cardIndex,
       cardId: usedCardId,
+      extraCardIds,
       mitigateFlat,
       mitigateRatio,
       negated,
@@ -791,11 +840,16 @@ export function step(
       }
     }
 
-    // Consume cost and card from hand
-    actor.mp -= cardDef.costMp;
-    actor.gold -= cardDef.costGold;
-    actor.hand.splice(command.cardIndex, 1);
-    nextState.discardPile.push(cardId);
+    // Consume cost and cards from hand
+    const cards = takeStackFromHand(
+      nextState,
+      actor,
+      [command.cardIndex, ...(command.extraCardIndexes ?? [])],
+      registry,
+      isStackableWeapon,
+    );
+    const isStack = cards.length > 1;
+    const attackElement = isStack ? stackElement(cards) : cardDef.element;
 
     const stepBudget = createStepBudget(nextState.config.engineMaxSteps);
     pushEvent(nextState, events, {
@@ -806,6 +860,17 @@ export function step(
       element: cardDef.element,
       message: `${actor.name}は「${cardDef.name}」を使用した！`,
     });
+    for (const extra of cards.slice(1)) {
+      pushEvent(nextState, events, {
+        type: "action.declared",
+        actorId: actor.id,
+        targetId: initialTargets[0],
+        cardId: extra.id,
+        element: extra.element,
+        reason: "stack",
+        message: `${actor.name}は「${extra.name}」を重ねた！`,
+      });
+    }
 
     // Check actor status hooks on action.declared (e.g., cold fizzle)
     const preCtx = runStatusesHookForPlayer(
@@ -820,7 +885,7 @@ export function step(
         selectedTargetId: initialTargets[0],
         targetIds: [...initialTargets],
         targetScope: cardDef.targetScope,
-        attackElement: cardDef.element,
+        attackElement,
         cardDef,
       },
     );
@@ -874,7 +939,7 @@ export function step(
             selectedTargetId: tid,
             targetIds: [...resolvedTargets],
             targetScope: "single",
-            attackElement: cardDef.element,
+            attackElement,
             cardDef,
           },
         );
@@ -900,7 +965,7 @@ export function step(
             selectedTargetId: resolvedTargets[0],
             targetIds: [...resolvedTargets],
             targetScope: "single",
-            attackElement: cardDef.element,
+            attackElement,
             cardDef,
           },
         );
@@ -922,21 +987,27 @@ export function step(
             n.type === "action.instant_defeat",
         ));
 
-    const cardCtx = createBaseContext(nextState, events, registry, stepBudget, {
-      hook: "action.declared",
-      actorId: actor.id,
-      ownerId: actor.id,
-      cardDef,
-      selectedTargetId: resolvedTargets[0],
-      targetIds: [...resolvedTargets],
-      targetScope: cardDef.targetScope,
-      attackElement: cardDef.element,
-      stageOffensiveActions: shouldStageAttack,
+    const contexts = cards.map((card) => {
+      const ctx = createBaseContext(nextState, events, registry, stepBudget, {
+        hook: "action.declared",
+        actorId: actor.id,
+        ownerId: actor.id,
+        cardDef: card,
+        selectedTargetId: resolvedTargets[0],
+        targetIds: [...resolvedTargets],
+        targetScope: card.targetScope,
+        attackElement: card.element,
+        stageOffensiveActions: shouldStageAttack,
+      });
+      evaluateEffectGraph(card.effectGraph, ctx);
+      return ctx;
     });
-    evaluateEffectGraph(cardDef.effectGraph, cardCtx);
+    const stagedDamages = contexts.flatMap((ctx) => ctx.stagedDamages);
+    const stagedStatuses = contexts.flatMap((ctx) => ctx.stagedStatuses);
+    const stagedInstantDefeat = contexts[0]?.stagedInstantDefeat ?? null;
 
     // Apply any self-damage drawbacks immediately
-    for (const dmg of cardCtx.stagedDamages) {
+    for (const dmg of stagedDamages) {
       if (dmg.isSelfDamage) {
         for (const tid of dmg.targetIds) {
           applyDirectDamage(
@@ -953,8 +1024,8 @@ export function step(
       }
     }
 
-    const offensiveDamages = cardCtx.stagedDamages.filter((d) => !d.isSelfDamage);
-    const hasInstantDefeat = cardCtx.stagedInstantDefeat !== null;
+    const offensiveDamages = stagedDamages.filter((d) => !d.isSelfDamage);
+    const hasInstantDefeat = stagedInstantDefeat !== null;
     const hasStagedAttack = offensiveDamages.length > 0 || hasInstantDefeat;
 
     if (shouldStageAttack && hasStagedAttack && resolvedTargets.length > 0) {
@@ -966,27 +1037,35 @@ export function step(
       const isPercent = !hasInstantDefeat && primary?.kind === "percent";
       const baseDamage = isPercent ? primary.amount : totalFlat;
       const pendingTargets = hasInstantDefeat
-        ? (cardCtx.stagedInstantDefeat?.targetIds ?? resolvedTargets)
+        ? (stagedInstantDefeat?.targetIds ?? resolvedTargets)
         : resolvedTargets;
       const bypassDefense = hasInstantDefeat
-        ? Boolean(cardCtx.stagedInstantDefeat?.bypassDefense)
-        : Boolean(primary?.ignoreDefense);
+        ? Boolean(stagedInstantDefeat?.bypassDefense)
+        : offensiveDamages.length > 0 &&
+          (isStack
+            ? offensiveDamages.every((d) => d.ignoreDefense)
+            : Boolean(primary?.ignoreDefense));
 
       nextState.pendingAttack = {
         sourcePlayerId: actor.id,
         sourceCardId: cardDef.id,
+        extraCardIds: cards.slice(1).map((card) => card.id),
         targetPlayerIds: pendingTargets.filter((id) =>
           nextState.players.some((p) => p.id === id && p.alive),
         ),
         currentDefenseIndex: 0,
-        element: primary?.element ?? cardDef.element,
-        kind: primary?.kind ?? "flat",
+        element: isStack ? attackElement : (primary?.element ?? cardDef.element),
+        // 重ねたときは、全部が貫通のときだけ貫通する
+        kind:
+          isStack && offensiveDamages.some((d) => d.kind !== "pierce")
+            ? "flat"
+            : (primary?.kind ?? "flat"),
         baseDamage,
         isPercent,
         targetScope: cardDef.targetScope,
         instantDefeat: hasInstantDefeat,
         bypassDefense,
-        pendingStatuses: cardCtx.stagedStatuses.map((s) => ({
+        pendingStatuses: stagedStatuses.map((s) => ({
           statusId: s.statusId,
           turns: s.turns,
           stacks: s.stacks,
@@ -994,7 +1073,7 @@ export function step(
         })),
         defenseChoices: {},
         chainDepth: 0,
-        vfxEmitted: cardCtx.vfxEmitted,
+        vfxEmitted: contexts.some((ctx) => ctx.vfxEmitted),
       };
 
       if (nextState.pendingAttack.targetPlayerIds.length === 0) {
@@ -1008,7 +1087,7 @@ export function step(
     }
 
     // Non-attack card: apply any staged statuses & skip defense_prompt
-    for (const st of cardCtx.stagedStatuses) {
+    for (const st of stagedStatuses) {
       for (const tid of st.targetIds) {
         applyStatusToPlayer(
           nextState,
@@ -1066,8 +1145,11 @@ export function maskMatchStateForPlayer(
     }
   }
   if (state.pendingAttack) {
-    const def = registry.cards[state.pendingAttack.sourceCardId];
-    if (def) knownCards[def.id] = def;
+    const { sourceCardId, extraCardIds = [] } = state.pendingAttack;
+    for (const cardId of [sourceCardId, ...extraCardIds]) {
+      const def = registry.cards[cardId];
+      if (def) knownCards[def.id] = def;
+    }
   }
   for (const p of state.players) {
     for (const s of p.statuses) {
@@ -1115,6 +1197,7 @@ export function maskMatchStateForPlayer(
       ? {
           sourcePlayerId: state.pendingAttack.sourcePlayerId,
           sourceCardId: state.pendingAttack.sourceCardId,
+          extraCardIds: [...(state.pendingAttack.extraCardIds ?? [])],
           targetPlayerIds: [...state.pendingAttack.targetPlayerIds],
           currentDefensePlayerId,
           element: state.pendingAttack.element,

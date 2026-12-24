@@ -1,4 +1,4 @@
-import type { ApiError } from "@s4sa-field/shared";
+import { type ApiError, MAX_STACK_CARDS } from "@s4sa-field/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { type Logger, serializeError } from "../../infra/logger";
@@ -14,10 +14,17 @@ const startPracticeSchema = z
   })
   .optional();
 
+/** 重ねて出すカード。最初の 1 枚は cardIndex で受け取る */
+const extraCardIndexesSchema = z
+  .array(z.number().int().nonnegative())
+  .max(MAX_STACK_CARDS - 1)
+  .optional();
+
 const actionCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("play_card"),
     cardIndex: z.number().int().nonnegative(),
+    extraCardIndexes: extraCardIndexesSchema,
     targetPlayerId: z.string().min(1).optional(),
   }),
   z.object({
@@ -41,6 +48,7 @@ const submitActionSchema = z.object({
 const submitDefenseSchema = z.object({
   expectedVersion: z.number().int().nonnegative(),
   cardIndex: z.number().int().nonnegative().optional(),
+  extraCardIndexes: extraCardIndexesSchema,
 });
 
 function apiError(code: string, message: string, details?: unknown): ApiError {
@@ -196,6 +204,7 @@ export function createMatchRoutes(matchService: MatchService, logger: Logger) {
         idempotencyKey,
         parsed.data.expectedVersion,
         parsed.data.cardIndex,
+        parsed.data.extraCardIndexes,
       );
       return c.json(response, 200);
     } catch (err) {

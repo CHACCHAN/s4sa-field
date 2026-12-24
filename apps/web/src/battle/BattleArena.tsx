@@ -3,6 +3,7 @@ import {
   type CardDefinition,
   type MaskedMatchView,
   OFFICIAL_REGISTRY,
+  stackElement,
   type WsSignal,
 } from "@s4sa-field/shared";
 import { ArrowLeft, ArrowRight, Menu, X } from "lucide-react";
@@ -19,9 +20,10 @@ import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
 import { getSoundLevel, playSound, SOUND_LEVELS, setSoundLevel } from "../sound/player";
 import { headlineOf, isReadable } from "./headline";
-import { formatTeamLabel } from "./labels";
+import { ELEMENT_META, formatTeamLabel } from "./labels";
 import { PlayerHud } from "./PlayerHud";
 import { didViewerWin } from "./playback";
+import { canAddToStack, type HandPick, stackDamage, stackEventsFrom, togglePick } from "./stack";
 import { readFastSetting, usePlayback, writeFastSetting } from "./usePlayback";
 import { VfxCanvas } from "./VfxCanvas";
 
@@ -103,9 +105,9 @@ export function BattleArena({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [selectedCardIndex, setSelectedCardIndex] = useState<number | null>(null);
+  /** 選んだ手札。重ねて出すときは 2 枚以上になる */
+  const [picks, setPicks] = useState<HandPick[]>([]);
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
-  const [selectedDefenseIndex, setSelectedDefenseIndex] = useState<number | null>(null);
 
   const [exchangeOpen, setExchangeOpen] = useState(false);
   const [exchangeDir, setExchangeDir] = useState<"mp_to_gold" | "gold_to_mp">("gold_to_mp");
@@ -239,8 +241,7 @@ export function BattleArena({
 
   // Reset selections when turn/view advances
   useEffect(() => {
-    setSelectedCardIndex(null);
-    setSelectedDefenseIndex(null);
+    setPicks([]);
     setExchangeOpen(false);
     const firstAliveOpponent = opponents.find((o) => o.alive);
     setSelectedTargetId((prev) => {
@@ -266,13 +267,11 @@ export function BattleArena({
     ? view.players.find((p) => p.id === view.waitingForPlayerId)
     : null;
 
-  const selectedCard =
-    selectedCardIndex !== null && selfPlayer?.hand?.[selectedCardIndex]
-      ? view.knownCards[selfPlayer.hand[selectedCardIndex]]
-      : undefined;
+  const lead = picks[0];
+  const selectedCard = lead?.card;
+  const pickedCards = picks.map((pick) => pick.card);
 
-  const selectedCardValidTargets =
-    selectedCardIndex !== null ? view.validTargetsByCardIndex[selectedCardIndex] : undefined;
+  const selectedCardValidTargets = lead ? view.validTargetsByCardIndex[lead.index] : undefined;
 
   const effectiveTargetId = useMemo(() => {
     if (selectedCard?.targetScope !== "single") {
@@ -305,12 +304,12 @@ export function BattleArena({
   );
 
   const handleDefense = useCallback(
-    async (cardIndex?: number) => {
+    async (cardIndexes: readonly number[]) => {
       if (busy) return;
       setBusy(true);
       setError(null);
       try {
-        const res = await api.submitMatchDefense(view.matchId, versionRef.current, cardIndex);
+        const res = await api.submitMatchDefense(view.matchId, versionRef.current, cardIndexes);
         applyMatchPayload(res.view, res.events, res.turnDeadlineAt ?? null);
       } catch (err) {
         setError(describeError(err, "行動を送れませんでした。もう一度お試しください。"));
@@ -325,7 +324,6 @@ export function BattleArena({
   );
 
   const incomingAttack = view.pendingAttack;
-  const incomingCard = incomingAttack ? view.knownCards[incomingAttack.sourceCardId] : undefined;
   const incomingAttacker = incomingAttack
     ? view.players.find((p) => p.id === incomingAttack.sourcePlayerId)
     : undefined;
@@ -347,7 +345,15 @@ export function BattleArena({
     })
     .sort((a, b) => compareInHand(a.card, b.card));
   const handUsable = handSlots.some((slot) => slot.check.playable);
-  const selectedDefenseCard = handSlots.find((slot) => slot.index === selectedDefenseIndex)?.card;
+  const wallet = { mp: selfPlayer?.mp ?? 0, gold: selfPlayer?.gold ?? 0 };
+  const pickPhase = isMyDefenseTurn ? "defense" : "action";
+  // まだ重ねられる札が残っているときだけ、そのことを伝える
+  const canStackMore = handSlots.some(
+    ({ card, index, check }) =>
+      check.playable &&
+      !picks.some((pick) => pick.index === index) &&
+      canAddToStack(picks, card, wallet, pickPhase),
+  );
   const winnerPlayer = view.winnerId ? view.players.find((p) => p.id === view.winnerId) : null;
   const iWon = didViewerWin(view);
 
@@ -356,23 +362,27 @@ export function BattleArena({
 
   const visibleEvents = useMemo(() => events.filter(isReadable), [events]);
 
-  // 盤面中央に置くカード: 迫っている攻撃、なければ最後に使われたカード
-  const lastPlayed = useMemo(() => {
-    const event = [...events].reverse().find((ev) => ev.type === "action.declared" && ev.cardId);
-    if (!event?.cardId) return null;
-    const card = view.knownCards[event.cardId] ?? OFFICIAL_REGISTRY.cards[event.cardId];
-    return card ? { seq: event.seq, card, from: event.actorId, to: event.targetId } : null;
-  }, [events, view.knownCards]);
-  // その攻撃を受けたカード。攻撃カードの隣に置く
-  const guardCard = useMemo(() => {
-    if (!lastPlayed) return null;
-    const event = events.find(
-      (ev) => ev.seq > lastPlayed.seq && ev.type === "defense.resolved" && ev.cardId,
+  // 盤面中央に置くカード: 最後に使われた攻撃と、それを受けたカード
+  const lastPlayed = useMemo(
+    () =>
+      stackEventsFrom(
+        events,
+        [...events]
+          .reverse()
+          .find((ev) => ev.type === "action.declared" && ev.cardId && ev.reason !== "stack"),
+      ),
+    [events],
+  );
+  const guards = useMemo(() => {
+    const after = lastPlayed[0]?.seq;
+    if (after === undefined) return [];
+    return stackEventsFrom(
+      events,
+      events.find((ev) => ev.seq > after && ev.type === "defense.resolved" && ev.cardId),
     );
-    if (!event?.cardId) return null;
-    const card = view.knownCards[event.cardId] ?? OFFICIAL_REGISTRY.cards[event.cardId];
-    return card ? { seq: event.seq, card } : null;
-  }, [events, lastPlayed, view.knownCards]);
+  }, [events, lastPlayed]);
+  const cardsOf = (cardIds: readonly (string | undefined)[]) =>
+    cardIds.flatMap((id) => (id && (view.knownCards[id] ?? OFFICIAL_REGISTRY.cards[id])) || []);
   const table = sceneArtUrl("table");
 
   const targetName = view.players.find((p) => p.id === effectiveTargetId)?.name;
@@ -380,43 +390,56 @@ export function BattleArena({
 
   // 盤面の中央に置くカードと大きな 1 行。見せるものは常に 1 つだけにする
   const lastEvent = visibleEvents.at(-1);
-  const stage: { card?: CardDefinition; key: string; title: string; detail?: string } = playing
+  const shown = guards.length > 0 ? guards : lastPlayed;
+  const stage: { cards: CardDefinition[]; key: string; title: string; detail?: string } = playing
     ? {
-        card: guardCard?.card ?? lastPlayed?.card,
-        key: `play-${guardCard?.seq ?? lastPlayed?.seq}`,
+        cards: cardsOf(shown.map((ev) => ev.cardId)),
+        key: `play-${shown[0]?.seq}`,
         title: lastEvent ? headlineOf(lastEvent, view.players, view.viewerPlayerId) : "",
       }
     : isMyDefenseTurn
       ? {
-          card: incomingCard,
-          key: `incoming-${lastPlayed?.seq}`,
+          cards: incomingAttack
+            ? cardsOf([incomingAttack.sourceCardId, ...(incomingAttack.extraCardIds ?? [])])
+            : [],
+          key: `incoming-${lastPlayed[0]?.seq}`,
           title: incomingAttack?.instantDefeat
             ? `${incomingAttacker?.name ?? "相手"}の一撃必殺！`
             : `${incomingAttacker?.name ?? "相手"}の攻撃 ${incomingAttack?.baseDamage ?? ""}`,
-          detail:
-            selectedDefenseCard?.description ??
-            (handUsable ? "防ぐカードを選べます。" : "防げるカードがありません。"),
+          detail: selectedCard
+            ? `${picks.length > 1 ? pickedCards.map((c) => c.name).join("＋") : selectedCard.description}${canStackMore ? " ほかの防具も重ねられます。" : ""}`
+            : handUsable
+              ? "防ぐカードを選べます。"
+              : "防げるカードがありません。",
         }
       : isMyActionTurn
         ? selectedCard
           ? {
-              card: selectedCard,
-              key: `select-${selectedCardIndex}`,
-              title: selectedCard.name,
-              detail: selectedCard.description,
+              cards: pickedCards,
+              key: `select-${lead?.index}`,
+              title: picks.length > 1 ? `攻撃 ${stackDamage(pickedCards)}` : selectedCard.name,
+              detail: `${
+                picks.length === 1
+                  ? selectedCard.description
+                  : new Set(pickedCards.map((c) => c.element).filter((e) => e !== "none")).size > 1
+                    ? "属性が混ざるので、無属性になります。"
+                    : `${picks.length}枚を重ねた${ELEMENT_META[stackElement(pickedCards)].label}属性の攻撃。`
+              }${canStackMore ? " ほかの武器も重ねられます。" : ""}`,
             }
           : {
+              cards: [],
               key: "choose",
               title: "あなたの番",
               detail: handUsable ? "カードを1枚選んでください。" : "使えるカードがありません。",
             }
         : {
+            cards: [],
             key: "wait",
             title: isFinished ? "決着" : `${waitingPlayer?.name ?? "相手"}が考えています…`,
           };
   // だれからだれへの一手か。自分のための札では出さない
   const route = playing
-    ? { from: lastPlayed?.from, to: lastPlayed?.to }
+    ? { from: lastPlayed[0]?.actorId, to: lastPlayed[0]?.targetId }
     : isMyDefenseTurn
       ? { from: incomingAttacker?.id, to: selfPlayer?.id }
       : isMyActionTurn && selectedCard
@@ -424,14 +447,17 @@ export function BattleArena({
         : {};
   const hitsAll =
     view.players.length > 2 &&
-    stage.card?.targetScope === "aoe" &&
+    stage.cards[0]?.targetScope === "aoe" &&
     route.from !== undefined &&
     !isMyDefenseTurn;
   const callName = (id: string) =>
     id === selfPlayer?.id
       ? "あなた"
       : (view.players.find((p) => p.id === id && p.name !== selfPlayer?.name)?.name ?? "相手");
-  const spendCard = isMyDefenseTurn ? selectedDefenseCard : selectedCard;
+  const spend = {
+    mp: pickedCards.reduce((sum, card) => sum + card.costMp, 0),
+    gold: pickedCards.reduce((sum, card) => sum + card.costGold, 0),
+  };
   const needsTargetChoice =
     selectedCard?.targetScope === "single" && (selectedCardValidTargets?.length ?? 0) > 1;
 
@@ -577,15 +603,23 @@ export function BattleArena({
         </div>
 
         <div className="flex flex-1 items-center justify-center gap-5 px-5 py-4 sm:gap-10">
-          {stage.card ? (
-            <div
-              key={stage.key}
-              className="card-reveal w-[clamp(6.5rem,15dvh,8rem)] shrink-0 sm:w-[clamp(7rem,22dvh,14rem)]"
-            >
-              <HandCard card={stage.card} />
-            </div>
+          {stage.cards.length > 0 ? (
+            <ul key={stage.key} className="flex shrink-0">
+              {stage.cards.map((card, nth) => (
+                <li
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 同じカードを重ねられるので、何枚目かで区別する
+                  key={`${card.id}#${nth}`}
+                  className="card-reveal w-[clamp(6.5rem,15dvh,8rem)] sm:w-[clamp(7rem,22dvh,14rem)] [&+&]:-ml-[4.5rem] sm:[&+&]:-ml-20"
+                >
+                  <HandCard card={card} />
+                </li>
+              ))}
+            </ul>
           ) : null}
-          <div className={`max-w-xs ${stage.card ? "" : "text-center"}`} aria-live="polite">
+          <div
+            className={`max-w-xs ${stage.cards.length > 0 ? "" : "text-center"}`}
+            aria-live="polite"
+          >
             {route.from && (hitsAll || (route.to && route.from !== route.to)) ? (
               <p className="mb-2 flex items-center gap-2 text-sm text-vellum-soft">
                 <span className="truncate">{callName(route.from)}</span>
@@ -599,9 +633,9 @@ export function BattleArena({
             {stage.detail ? (
               <p className="mt-2 text-sm leading-relaxed text-vellum-soft">{stage.detail}</p>
             ) : null}
-            {spendCard && (spendCard.costMp > 0 || spendCard.costGold > 0) ? (
+            {spend.mp > 0 || spend.gold > 0 ? (
               <p className="mt-2 flex gap-2 text-sm">
-                使う <CardCost costMp={spendCard.costMp} costGold={spendCard.costGold} />
+                使う <CardCost costMp={spend.mp} costGold={spend.gold} />
               </p>
             ) : null}
             {needsTargetChoice ? (
@@ -638,7 +672,7 @@ export function BattleArena({
                 結果まで飛ばす
               </Button>
             ) : isMyActionTurn ? (
-              selectedCard && selectedCardIndex !== null ? (
+              selectedCard && lead ? (
                 <Button
                   variant="primary"
                   size="lg"
@@ -646,12 +680,13 @@ export function BattleArena({
                   onClick={() =>
                     void handleAction({
                       type: "play_card",
-                      cardIndex: selectedCardIndex,
+                      cardIndex: lead.index,
+                      extraCardIndexes: picks.slice(1).map((pick) => pick.index),
                       ...(effectiveTargetId ? { targetPlayerId: effectiveTargetId } : {}),
                     })
                   }
                 >
-                  {needsTargetChoice ? `${targetName}に使う` : "このカードを使う"}
+                  {`${needsTargetChoice ? `${targetName}に` : picks.length > 1 ? "" : "このカードを"}${picks.length > 1 ? `${picks.length}枚重ねて使う` : "使う"}`}
                 </Button>
               ) : (
                 <Button
@@ -665,12 +700,16 @@ export function BattleArena({
               )
             ) : isMyDefenseTurn ? (
               <Button
-                variant={selectedDefenseIndex === null ? "secondary" : "primary"}
+                variant={picks.length === 0 ? "secondary" : "primary"}
                 size="lg"
                 disabled={busy}
-                onClick={() => void handleDefense(selectedDefenseIndex ?? undefined)}
+                onClick={() => void handleDefense(picks.map((pick) => pick.index))}
               >
-                {selectedDefenseIndex === null ? "そのまま受ける" : "このカードで防ぐ"}
+                {picks.length === 0
+                  ? "そのまま受ける"
+                  : picks.length > 1
+                    ? `${picks.length}枚重ねて防ぐ`
+                    : "このカードで防ぐ"}
               </Button>
             ) : null}
           </div>
@@ -722,7 +761,6 @@ export function BattleArena({
 
           <ul className="flex flex-wrap justify-center gap-1.5 pt-1.5 pb-2 sm:flex-nowrap sm:gap-2 sm:pt-3.5">
             {handSlots.map(({ key, card, index, check }) => {
-              const toggle = (prev: number | null) => (prev === index ? null : index);
               return (
                 <li
                   key={key}
@@ -731,15 +769,12 @@ export function BattleArena({
                   <HandCard
                     small
                     card={card}
-                    selected={
-                      (isMyDefenseTurn ? selectedDefenseIndex : selectedCardIndex) === index
-                    }
+                    selected={picks.some((pick) => pick.index === index)}
                     disabled={!check.playable || busy}
                     note={check.reason}
                     onClick={() => {
                       playSound("select");
-                      if (isMyDefenseTurn) setSelectedDefenseIndex(toggle);
-                      else setSelectedCardIndex(toggle);
+                      setPicks((prev) => togglePick(prev, { index, card }, wallet, pickPhase));
                     }}
                   />
                 </li>
