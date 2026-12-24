@@ -62,7 +62,12 @@ export function CardGistLine({
     >
       {gist.label}
       {gist.value ? (
-        <span className="numerals text-[1.55em] leading-none font-semibold">{gist.value}</span>
+        // 「5〜36」のような幅のある数字は、狭い札でもはみ出さない大きさにする
+        <span
+          className={`numerals leading-none font-semibold ${gist.value.length > 3 ? "text-[1.15em]" : "text-[1.55em]"}`}
+        >
+          {gist.value}
+        </span>
       ) : null}
     </span>
   );
