@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { type ButtonHTMLAttributes, type ReactNode, useEffect, useRef } from "react";
 
 /* 画面全体で使う部品。ページ側では独自のボタンや入力欄のスタイルを書かない。 */
 
@@ -219,5 +219,49 @@ export function EmptyState({ children }: { children: ReactNode }) {
     <p className="rounded-lg bg-paper-deep px-5 py-10 text-center text-sm text-ink-soft">
       {children}
     </p>
+  );
+}
+
+/** 画面の上に重ねて開く小窓。Esc キー、右上のボタン、外側を押すことで閉じる。 */
+export function Dialog({
+  label,
+  className = "",
+  onClose,
+  children,
+}: {
+  label: string;
+  className?: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement | null>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: キーボードでは Esc で閉じられる
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}
+      aria-label={label}
+      className={`m-auto rounded-xl bg-paper text-ink backdrop:bg-night/70 ${className}`}
+    >
+      {/* 長い中身を送っても、閉じるボタンは右上に残す */}
+      <div className="sticky top-3 z-10 h-0">
+        <button
+          type="button"
+          onClick={() => ref.current?.close()}
+          aria-label="閉じる"
+          className="absolute top-0 right-3 rounded-lg bg-paper p-2 text-ink-soft hover:bg-paper-edge hover:text-ink"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      <div className="p-5 sm:p-8">{children}</div>
+    </dialog>
   );
 }

@@ -5,13 +5,12 @@ import {
   OFFICIAL_CARDS,
   type VfxPresetV1,
 } from "@s4sa-field/shared";
-import { X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CATEGORY_LABELS, ELEMENT_META, TARGET_LABELS } from "../battle/labels";
 import { VfxCanvas } from "../battle/VfxCanvas";
 import { GameCard } from "../cards/GameCard";
 import { CelestialChart, ElementGlyph } from "../components/emblems";
-import { Button, EmptyState, PageHeader } from "../components/ui";
+import { Button, Dialog, EmptyState, PageHeader } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
 
@@ -131,12 +130,7 @@ export function CardsPage() {
 }
 
 function CardDialog({ card, onClose }: { card: CardDefinition; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement | null>(null);
   const [plays, setPlays] = useState<Array<{ seq: number; preset: VfxPresetV1 }>>([]);
-
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
 
   const facts: Array<[string, string]> = [
     ["種類", CATEGORY_LABELS[card.category]],
@@ -146,20 +140,7 @@ function CardDialog({ card, onClose }: { card: CardDefinition; onClose: () => vo
   ];
 
   return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      aria-label={card.name}
-      className="m-auto w-[min(46rem,calc(100vw-2rem))] rounded-xl bg-paper p-5 text-ink backdrop:bg-night/70 sm:p-8"
-    >
-      <button
-        type="button"
-        onClick={() => ref.current?.close()}
-        aria-label="閉じる"
-        className="absolute top-3 right-3 z-10 rounded-lg p-2 text-ink-soft hover:bg-paper-edge hover:text-ink"
-      >
-        <X className="h-5 w-5" />
-      </button>
+    <Dialog label={card.name} className="w-[min(46rem,calc(100vw-2rem))]" onClose={onClose}>
       <div className="grid gap-7 sm:grid-cols-[15rem_1fr]">
         <div className="mx-auto w-52 sm:w-full">
           <GameCard card={card} />
@@ -190,6 +171,6 @@ function CardDialog({ card, onClose }: { card: CardDefinition; onClose: () => vo
           </div>
         </div>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

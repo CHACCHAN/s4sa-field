@@ -19,6 +19,7 @@ import { opponentArtUrl, sceneArtUrl } from "../lib/art";
 import { describeError } from "../lib/errors";
 import { useSignalSocket } from "../lib/ws";
 import { getSoundLevel, playSound, SOUND_LEVELS, setSoundLevel } from "../sound/player";
+import { HowToPlay } from "./HowToPlay";
 import { headlineOf, isReadable } from "./headline";
 import { ELEMENT_META, formatTeamLabel } from "./labels";
 import { PlayerHud } from "./PlayerHud";
@@ -115,6 +116,7 @@ export function BattleArena({
   const [confirmSurrender, setConfirmSurrender] = useState(false);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const logRef = useRef<HTMLOListElement | null>(null);
   const boardRef = useRef<HTMLElement | null>(null);
@@ -484,6 +486,15 @@ export function BattleArena({
         {menuOpen ? (
           <div className="absolute top-full right-3 w-72 text-ink space-y-3 rounded-xl border border-rule bg-paper p-4 shadow-lg">
             <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setHelpOpen(true);
+                  setMenuOpen(false);
+                }}
+              >
+                遊び方
+              </Button>
               <Button size="sm" aria-pressed={fast} onClick={toggleFast}>
                 進み方: {fast ? "速い" : "ふつう"}
               </Button>
@@ -538,6 +549,13 @@ export function BattleArena({
           </div>
         ) : null}
       </div>
+
+      {helpOpen ? (
+        <HowToPlay
+          remainingSec={isMyActionTurn || isMyDefenseTurn ? remainingSec : null}
+          onClose={() => setHelpOpen(false)}
+        />
+      ) : null}
 
       {connectionLost || error ? (
         <div className="absolute inset-x-3 top-14 z-30 mx-auto max-w-md space-y-2 text-ink">

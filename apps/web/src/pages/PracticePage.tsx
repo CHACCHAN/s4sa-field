@@ -1,6 +1,7 @@
 import type { BattleEvent, CpuProfile, MaskedMatchView } from "@s4sa-field/shared";
 import { useCallback, useState } from "react";
 import { BattleArena } from "../battle/BattleArena";
+import { HowToPlay } from "../battle/HowToPlay";
 import { OpponentPlate } from "../components/emblems";
 import { Button, CheckRow, Notice, Segmented } from "../components/ui";
 import { useApp } from "../context/AppContext";
@@ -80,6 +81,8 @@ export function PracticePage() {
     starting,
   ]);
 
+  const [helpOpen, setHelpOpen] = useState(false);
+
   if (activeMatch) {
     return (
       <BattleArena
@@ -103,7 +106,7 @@ export function PracticePage() {
           相手を討つ。
         </h1>
         <p className="mt-5 max-w-md leading-relaxed text-ink-soft">
-          カードを出し合い、先に相手のHPを0にすれば勝ちです。武器や防具は3枚まで重ねられます。
+          カードを出し合い、先に相手のHPを0にすれば勝ちです。
         </p>
       </header>
 
@@ -152,7 +155,7 @@ export function PracticePage() {
         </p>
         {error ? <Notice tone="error">{error}</Notice> : null}
 
-        <div>
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="primary"
             size="lg"
@@ -160,6 +163,9 @@ export function PracticePage() {
             onClick={() => void handleStart()}
           >
             {starting ? "準備しています…" : "対戦をはじめる"}
+          </Button>
+          <Button size="lg" variant="quiet" onClick={() => setHelpOpen(true)}>
+            遊び方
           </Button>
         </div>
         <details>
@@ -182,6 +188,7 @@ export function PracticePage() {
             />
           </div>
         </details>
+        {helpOpen ? <HowToPlay onClose={() => setHelpOpen(false)} /> : null}
       </div>
     </div>
   );
