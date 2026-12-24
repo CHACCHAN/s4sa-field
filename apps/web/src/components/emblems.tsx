@@ -1,5 +1,7 @@
 import type { CardCategory, CpuProfile, Element } from "@s4sa-field/shared";
 import type { ReactNode } from "react";
+import type { Art } from "../lib/art";
+import { ArtImage } from "./ArtImage";
 
 /*
  * 錬金術・占星術の記号をもとにした線画。
@@ -257,11 +259,11 @@ export function OpponentPlate({ profile }: { profile: CpuProfile }) {
 }
 
 /** 情景の絵。同梱画像があればそれを、無ければ天球図を夜空に描く。 */
-export function SceneArt({ src, className = "" }: { src: string | undefined; className?: string }) {
+export function SceneArt({ art, className = "" }: { art: Art | undefined; className?: string }) {
   return (
     <div className={`overflow-hidden bg-night text-vellum/60 ${className}`}>
-      {src ? (
-        <img src={src} alt="" className="h-full w-full object-cover" />
+      {art ? (
+        <ArtImage art={art} width={320} />
       ) : (
         <CelestialChart className="h-full w-full scale-125" />
       )}

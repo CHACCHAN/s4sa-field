@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { ApiError } from "@s4sa-field/shared";
 import { Hono } from "hono";
 import { serveStatic } from "hono/bun";
+import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import type { Env } from "./config/env";
 import { buildPublicConfig } from "./config/public-config";
@@ -35,7 +36,7 @@ import {
 import { createEditorRoutes, EditorService } from "./modules/editor";
 import {
   createMatchRoutes,
-  InMemoryPracticeMatchStore,
+  InMemoryMatchStore,
   type MatchLogRepository,
   MatchService,
   type MatchStore,
@@ -103,6 +104,39 @@ function resolveDefaultStaticDir(env: Env): string | null {
   return null;
 }
 
+/** API や WebSocket の口。画面のファイルとしては探さない。 */
+function isServerPath(path: string): boolean {
+  return /^\/(api|ws|healthz|readyz)(\/|$)/.test(path);
+}
+
+/**
+ * ビルドした画面を配る。`/assets/` は中身が変わると名前も変わるので、ずっと使い回してもらう。
+ * 入口の HTML などは名前が同じままなので、毎回新しいかを確かめてもらう。
+ */
+function serveSpa(app: Hono<AuthEnv>, root: string): void {
+  // ビルド時に作った .br と .gz があれば、そちらを送る
+  const files = serveStatic({ root, precompressed: true });
+  const entry = serveStatic({ root, path: "index.html", precompressed: true });
+
+  app.get("*", async (c, next) => {
+    const { path } = c.req;
+    if (isServerPath(path)) {
+      return next();
+    }
+    const isAsset = path.startsWith("/assets/");
+    // 見つからないページは入口へ送り、画面側で行き先を決める。部品が無いときは、無いと答える
+    const res = await files(c, isAsset ? next : async () => undefined);
+    const found = res ?? (isAsset ? undefined : await entry(c, next));
+    if (found?.ok) {
+      found.headers.set(
+        "Cache-Control",
+        isAsset ? "public, max-age=31536000, immutable" : "no-cache",
+      );
+    }
+    return found;
+  });
+}
+
 export function createApp(deps: AppDeps): Hono<AuthEnv> {
   const { env, logger } = deps;
   const app = new Hono<AuthEnv>();
@@ -148,7 +182,7 @@ export function createApp(deps: AppDeps): Hono<AuthEnv> {
     deps.matchService ??
     new MatchService({
       env,
-      store: deps.matchStore ?? new InMemoryPracticeMatchStore(),
+      store: deps.matchStore ?? new InMemoryMatchStore(),
       matchLogRepository: deps.matchLogRepository,
       signalBus: deps.signalBus,
       logger,
@@ -177,18 +211,6 @@ export function createApp(deps: AppDeps): Hono<AuthEnv> {
       signalBus: deps.signalBus,
       logger,
     });
-
-  if (!deps.tournamentService) {
-    matchService.setOnMatchFinished(async (record) => {
-      if (record.tournamentContext) {
-        await tournamentService.handleLinkedMatchFinished(
-          record.tournamentContext.tournamentId,
-          record.tournamentContext.tournamentMatchId,
-          record.state.winnerId,
-        );
-      }
-    });
-  }
 
   app.onError((err, c) => {
     logger.error("Unhandled server error", {
@@ -220,6 +242,8 @@ export function createApp(deps: AppDeps): Hono<AuthEnv> {
     );
   }
 
+  // 画像と助手の途中経過は、対象の種類から外れるのでそのまま流れる
+  app.use("/api/*", compress());
   app.use("/api/*", createAttachSessionMiddleware(env, authService));
 
   // Health endpoints
@@ -285,37 +309,7 @@ export function createApp(deps: AppDeps): Hono<AuthEnv> {
       : resolveDefaultStaticDir(env);
 
   if (staticDir) {
-    app.use("/*", async (c, next) => {
-      const path = c.req.path;
-      if (
-        path.startsWith("/api/") ||
-        path === "/api" ||
-        path.startsWith("/ws/") ||
-        path === "/ws" ||
-        path === "/healthz" ||
-        path === "/readyz"
-      ) {
-        await next();
-        return;
-      }
-      return serveStatic({ root: staticDir })(c, next);
-    });
-
-    app.get("*", async (c, next) => {
-      const path = c.req.path;
-      if (
-        path.startsWith("/api/") ||
-        path === "/api" ||
-        path.startsWith("/ws/") ||
-        path === "/ws" ||
-        path === "/healthz" ||
-        path === "/readyz"
-      ) {
-        await next();
-        return;
-      }
-      return serveStatic({ root: staticDir, path: "index.html" })(c, next);
-    });
+    serveSpa(app, staticDir);
   }
 
   app.notFound((c) => {

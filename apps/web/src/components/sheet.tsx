@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useApp } from "../context/AppContext";
-import { sceneArtUrl } from "../lib/art";
+import { sceneArt } from "../lib/art";
 import type { AppRoute } from "../lib/router";
 import { SceneArt } from "./emblems";
 
@@ -36,7 +36,7 @@ export function ArchScene({
 }) {
   return (
     <div className={`overflow-hidden rounded-t-full ${className}`}>
-      <SceneArt src={sceneArtUrl(name)} className={`h-full w-full ${SCENE_CROP[name]}`} />
+      <SceneArt art={sceneArt(name)} className={`h-full w-full ${SCENE_CROP[name]}`} />
     </div>
   );
 }

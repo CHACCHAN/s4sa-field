@@ -287,10 +287,6 @@ export function getEnv(): Env {
   return cachedEnv;
 }
 
-export function resetEnvCache(): void {
-  cachedEnv = null;
-}
-
 export function isAuthentikConfigured(env: Env): boolean {
   return Boolean(
     env.AUTHENTIK_ISSUER_URL &&

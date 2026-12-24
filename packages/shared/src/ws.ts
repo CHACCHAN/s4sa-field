@@ -2,7 +2,6 @@ import { z } from "zod";
 
 export const ROOM_STATUSES = ["waiting", "starting", "playing", "closed"] as const;
 export const roomStatusSchema = z.enum(ROOM_STATUSES);
-export type RoomStatus = z.infer<typeof roomStatusSchema>;
 
 export const MATCH_PHASES = [
   "turn_start",
@@ -61,4 +60,3 @@ export type WsSignal = z.infer<typeof wsSignalSchema>;
 export const wsClientMessageSchema = z.object({
   type: z.literal("ping"),
 });
-export type WsClientMessage = z.infer<typeof wsClientMessageSchema>;

@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 export const VFX_VERSION = 1 as const;
-export type VfxVersion = typeof VFX_VERSION;
 
 export const VFX_EMITTERS = ["burst", "beam", "slash", "ring", "rain", "aura"] as const;
 export const vfxEmitterSchema = z.enum(VFX_EMITTERS);

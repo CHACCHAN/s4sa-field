@@ -7,7 +7,7 @@
 ## 入れ方
 
 1. 生成した画像を、見出しにある名前（例: `iron-sword.png`）でリポジトリ直下の `art-inbox/` に置く。PNG・JPEG・WebP・AVIFが使えます。
-2. 次を実行する。切り抜き、縮小、WebPへの変換まで行い、足りない画像の一覧も出ます。
+2. 次を実行する。切り抜き、縮小、WebPへの変換まで行い、足りない画像の一覧も出ます。小さく見せるときのための半分の大きさ（`iron-sword.small.webp`）も一緒に作ります。
 
 ```bash
 bun run art:import
@@ -15,7 +15,7 @@ bun run art:import
 
 3. `apps/web/src/assets/art/` に増えた画像をコミットする。
 
-`art-inbox/` はGitに含まれません。コマンドを使わず、`iron-sword.webp` のような名前で `apps/web/src/assets/art/cards/` に直接置いても表示されます。
+`art-inbox/` はGitに含まれません。コマンドを使わず、`iron-sword.webp` のような名前で `apps/web/src/assets/art/cards/` に直接置いても表示されます。そのあと一度コマンドを実行すると、小さい版が補われます。
 
 ## 絵柄をそろえるコツ
 

@@ -15,7 +15,7 @@ import { Hero } from "../components/sheet";
 import { Button, Dialog, EmptyState } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
-import { cardArtUrl } from "../lib/art";
+import { cardArt } from "../lib/art";
 
 type CategoryFilter = "all" | CardDefinition["category"];
 
@@ -78,7 +78,7 @@ export function CardsPage() {
           <div className="relative -mb-6 aspect-[4/5] w-full">
             {[...cards]
               // 絵のあるカードから見せる
-              .sort((a, b) => Number(!cardArtUrl(a)) - Number(!cardArtUrl(b)))
+              .sort((a, b) => Number(!cardArt(a)) - Number(!cardArt(b)))
               .slice(0, 3)
               .map((card, i) => (
                 <div

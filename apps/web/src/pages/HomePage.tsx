@@ -9,16 +9,17 @@ import {
   OFFICIAL_CARDS,
 } from "@s4sa-field/shared";
 import { useCallback, useState } from "react";
-import { BattleArena } from "../battle/BattleArena";
 import { HowToPlay } from "../battle/HowToPlay";
+import { BattleArena } from "../battle/LazyBattleArena";
 import { HandCard } from "../cards/HandCard";
+import { ArtImage } from "../components/ArtImage";
 import { CelestialChart } from "../components/emblems";
 import { Portrait } from "../components/Portrait";
 import { ArchScene, DoorTile, sheetClass } from "../components/sheet";
 import { Button, Notice, Segmented } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
-import { sceneArtUrl } from "../lib/art";
+import { sceneArt } from "../lib/art";
 import { describeError } from "../lib/errors";
 
 /** 図鑑の入口に飾る 3 枚 */
@@ -69,7 +70,7 @@ export function HomePage() {
   }
 
   const joining = cpuLineup(cpuProfile, playerCount - 1);
-  const table = sceneArtUrl("table");
+  const table = sceneArt("table");
 
   return (
     <div className="space-y-3 sm:space-y-5">
@@ -77,11 +78,7 @@ export function HomePage() {
         className={`${sheetClass("night")} grid gap-x-12 gap-y-6 px-5 pt-7 pb-6 sm:px-12 sm:py-12 lg:grid-cols-[1fr_1.15fr] lg:grid-rows-[1fr_auto] lg:py-16`}
       >
         {table ? (
-          <img
-            src={table}
-            alt=""
-            className="candle absolute inset-0 -z-10 h-full w-full object-cover opacity-35"
-          />
+          <ArtImage art={table} className="candle absolute inset-0 -z-10 opacity-35" />
         ) : (
           <CelestialChart className="absolute top-1/2 left-1/2 -z-10 w-[60rem] max-w-none -translate-x-1/2 -translate-y-1/2 text-vellum/20" />
         )}

@@ -19,7 +19,6 @@ export const guestSessionUserSchema = z.object({
   permissions: sessionPermissionsSchema,
   expiresAt: z.string(),
 });
-export type GuestSessionUser = z.infer<typeof guestSessionUserSchema>;
 
 export const registeredSessionUserSchema = z.object({
   kind: z.literal("registered"),
@@ -30,7 +29,6 @@ export const registeredSessionUserSchema = z.object({
   role: userRoleSchema,
   permissions: sessionPermissionsSchema,
 });
-export type RegisteredSessionUser = z.infer<typeof registeredSessionUserSchema>;
 
 export const sessionUserSchema = z.discriminatedUnion("kind", [
   guestSessionUserSchema,

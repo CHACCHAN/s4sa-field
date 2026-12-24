@@ -20,7 +20,6 @@ export const candidateCardSchema = z.object({
   effectGraph: effectGraphV1Schema,
   vfxPreset: vfxPresetV1Schema.nullable().optional(),
 });
-export type CandidateCard = z.infer<typeof candidateCardSchema>;
 
 export const simulateCardRequestSchema = z.object({
   candidateCard: candidateCardSchema,

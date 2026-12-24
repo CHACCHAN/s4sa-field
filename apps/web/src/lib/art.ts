@@ -1,4 +1,10 @@
-import { type CardDefinition, type CpuProfile, cardArtSlug } from "@s4sa-field/shared";
+import {
+  artSize,
+  type CardDefinition,
+  type CpuProfile,
+  cardArtSlug,
+  smallArtPath,
+} from "@s4sa-field/shared";
 
 /*
  * 同梱画像の置き場所。`src/assets/art/` に決まった名前で置くだけで画面に反映される。
@@ -13,19 +19,33 @@ const FILES = import.meta.glob<string>("../assets/art/**/*.webp", {
 
 export type SceneName = "workshop" | "tournament" | "online" | "victory" | "defeat" | "table";
 
-function bundled(path: string): string | undefined {
-  return FILES[`../assets/art/${path}.webp`];
+/** 絵 1 枚。`srcSet` があれば、見せる大きさに合うほうをブラウザが選ぶ。 */
+export interface Art {
+  src: string;
+  srcSet?: string;
 }
 
-/** 自作カードは保存された画像、標準カードは同梱画像を使う。 */
-export function cardArtUrl(card: Pick<CardDefinition, "id" | "imageUrl">): string | undefined {
-  return card.imageUrl ?? bundled(`cards/${cardArtSlug(card.id)}`);
+function fileOf(path: string | null): string | undefined {
+  return path ? FILES[`../assets/art/${path}.webp`] : undefined;
 }
 
-export function opponentArtUrl(profile: CpuProfile): string | undefined {
+function bundled(path: string): Art | undefined {
+  const src = fileOf(path);
+  if (!src) return undefined;
+  const small = fileOf(smallArtPath(path));
+  const { width } = artSize(path);
+  return { src, srcSet: small ? `${small} ${width / 2}w, ${src} ${width}w` : undefined };
+}
+
+/** つくられたカードは保存された画像、標準カードは同梱画像を使う。 */
+export function cardArt(card: Pick<CardDefinition, "id" | "imageUrl">): Art | undefined {
+  return card.imageUrl ? { src: card.imageUrl } : bundled(`cards/${cardArtSlug(card.id)}`);
+}
+
+export function opponentArt(profile: CpuProfile): Art | undefined {
   return bundled(`opponents/${profile}`);
 }
 
-export function sceneArtUrl(name: SceneName): string | undefined {
+export function sceneArt(name: SceneName): Art | undefined {
   return bundled(`scenes/${name}`);
 }

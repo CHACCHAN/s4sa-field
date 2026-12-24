@@ -33,7 +33,7 @@ packages/shared/src/      画面とサーバーが共有する、入出力のな
 
 apps/server/src/
   config/                 環境変数の検証、対戦の数値、画面に渡す設定
-  infra/                  データベース、Redis、S3、WebSocket、ログ
+  infra/                  データベース、Redis、鍵、S3、WebSocket、ログ
   modules/                auth / card / editor / ai / match / room / tournament / asset
 
 apps/web/src/
@@ -50,6 +50,7 @@ apps/web/src/
 1. 対戦の進み方と強さの計算は `packages/shared` だけに書く。本番の判定、コンピューターの先読み、工房の試し撃ち、テストが同じものを使う。
 2. サーバーの `modules/<名前>/` は、`index.ts` から出したものだけをほかから使う。表を直接読み書きするのは、その表を持つモジュールだけにする。
 3. 本番では、`apps/web` を作った結果をサーバーが配る。コンテナは1つ、ポートも1つ。
+4. 部屋、対戦、大会のように、何人もが同時に触るものを変えるときは、`infra/lock.ts` の鍵の中で読んでから書く。
 
 対戦画面（`apps/web/src/battle/`）の分担:
 
@@ -84,7 +85,7 @@ sequenceDiagram
   API-->>B: 相手から見た盤面と新しい出来事
 ```
 
-同じ対戦への操作は Redis のロックで1つずつ処理する。同じ `Idempotency-Key` の再送には前と同じ返事を返す。`expectedVersion` が古ければ `409` を返し、画面は取り直す。
+同じ対戦、部屋、大会への操作は、Redis の鍵で1つずつ処理する。同じ `Idempotency-Key` の再送には前と同じ返事を返す。`expectedVersion` が古ければ `409` を返し、画面は取り直す。
 
 出来事（`BattleEvent`）は、その直後の全員の公開状態（HP、MP、¥、手札の枚数、状態）を持つ。画面はこれを使い、1つずつ順に見せながら盤面を進める。
 
@@ -99,14 +100,26 @@ sequenceDiagram
 | 確認 | `GET /healthz`、`GET /readyz` | 動いているか、データベースと Redis につながるか |
 | 設定 | `GET /api/config/public` | 画面に渡してよい設定 |
 | ログイン | `GET /api/auth/me`、`POST /guest`、`PATCH /profile`、`GET /login`、`GET /callback`、`POST /logout` | `POST /dev-login` は開発用で、本番では使えない |
-| 部屋 | `POST /api/rooms`、`POST /join`、`GET・PATCH /:id`、`POST /:id/ready`、`/start`、`/leave` | 合言葉で集まる |
+| 部屋 | `POST /api/rooms`、`POST /join`、`GET・PATCH /:id`、`POST /:id/ready`、`/start`、`/leave` | 合言葉で集まる。対戦が終わったあとは、同じ合言葉でもう一度集まれる |
 | 対戦 | `POST /api/matches/practice`、`GET /:id/state`、`POST /:id/actions`、`/defenses`、`/leave` | |
 | カード | `GET /api/cards`、`GET /:id`、`GET /:id/revisions`、`POST /`、`PATCH /:id` | |
 | 工房 | `GET /api/editor/catalog`、`POST /validate`、`/evaluate-balance`、`/simulate` | |
 | 助手 | `POST /api/ai/chat` | 途中経過を順に流す（SSE） |
 | 画像 | `POST /api/assets/upload`、`GET /:id` | |
-| 大会 | `GET・POST /api/tournaments`、`GET /:id`、`POST /:id/join`、`/start`、`/matches/:tmId/start` | 結果は終わった対戦から自動で記録する。自己申告の口はない |
+| 大会 | `GET・POST /api/tournaments`、`GET /:id`、`POST /:id/join`、`/start`、`/matches/:tmId/start` | 試合の `start` は、もう始まっていればその対戦を返す。結果は終わった対戦から自動で記録し、自己申告の口はない |
 | 順位 | `GET /api/rankings` | |
+
+### 画面の読み込み
+
+最初の画面を早く出すために、次のようにしている。
+
+- **読むのは要るときだけ。** 入口のほかのページと対戦画面は、別のファイルに分けてある（`App.tsx`、`battle/LazyBattleArena.tsx`）。最初の画面が落ち着いたら、次に開きそうなものを先に読む。
+- **先に圧縮しておく。** ビルドのときに `.br` と `.gz` を作り、サーバーはそのまま送る（`vite.config.ts` の `precompress`）。API の返事はその場で圧縮する。
+- **変わらないものは使い回す。** `/assets/` は中身が変わると名前も変わるので、1年間使い回してもらう。`index.html` は毎回新しいかを確かめてもらう。
+- **絵は見せる大きさに合わせる。** 縦長の同梱画像には半分の大きさの版があり、ブラウザが選ぶ（`components/ArtImage.tsx`）。
+- **書体は使う文字の分だけ。** 日本語の書体は細かく分かれていて、画面に出る文字を含む部分だけが届く。小さな断片を CSS に埋め込まないよう、`assetsInlineLimit` は 0 にしておく。
+
+更新のあと、開いたままの画面が古い部品を読もうとしたときは、画面を1回だけ読み込み直す（`main.tsx`）。
 
 ## 4. だれが何をできるか
 
@@ -117,7 +130,7 @@ sequenceDiagram
 | カードをつくる、助手、画像 | できない | できる |
 
 - ゲストの Cookie は `HttpOnly` で、`SESSION_SIGNING_SECRET` で署名する。
-- ログインは Authorization Code + PKCE（S256）で、`state` と `nonce` を確かめる。
+- ログインは Authorization Code + PKCE（S256）で、`state` と `nonce` を確かめる。確かめたあとは、Authentik のトークンの期限に関わらず7日続く。すぐに締め出したい人がいるときは、Redis の `session:auth:*` を消す。
 - `AUTH_DEV_MOCK_ENABLED` と `AI_DEV_MOCK_ENABLED` は、本番で `true` にするとサーバーが起動しない。
 
 ### 画像の受け取り
@@ -215,7 +228,13 @@ sequenceDiagram
 | `WS_HEARTBEAT_INTERVAL_MS` | `25000` | ConfigMap | 生きているかを確かめる間隔 |
 | `WS_IDLE_TIMEOUT_MS` | `90000` | ConfigMap | 返事がないときに切るまでの時間 |
 
-## 6. Helm Chart
+## 6. 本番に出す
+
+`Dockerfile` で、画面とサーバーを1つのイメージにまとめる。中に入るのは、動かすのに要る依存だけ。`bun.lock` と `package.json` が合っていないと作れないので、依存を変えたら `bun install` の結果も一緒にコミットする。
+
+サーバーは起動時にデータベースのマイグレーションを当てる。確認の口は、動いているかが `/healthz`、受け付けられるかが `/readyz`。
+
+### Helm Chart
 
 - 秘密でない値は `values.yaml` の `config.*`、秘密の値は `secret.existingSecret`（あれば優先）か `secret.data` から渡す。
 - 足りない環境変数は `extraEnv`、`extraEnvFrom` で足せる。

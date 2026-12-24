@@ -2,7 +2,6 @@ import { z } from "zod";
 import { elementSchema } from "../types";
 
 export const IR_VERSION = 1 as const;
-export type IrVersion = typeof IR_VERSION;
 
 export const EVENT_HOOKS = [
   "turn.start",

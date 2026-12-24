@@ -242,20 +242,18 @@ function spawnParticlesForEvent(
   return out;
 }
 
+/** 演出を 1 つずつ順に描く。見せるものが無い間は、描き直しも止めて休む。 */
 export function VfxCanvas({
   events,
-  onQueueEmpty,
   className = "",
 }: {
   events: QueuedVfxEvent[];
-  onQueueEmpty?: () => void;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const queueRef = useRef<QueuedVfxEvent[]>([]);
   const seenSeqsRef = useRef<Set<number>>(new Set());
-  const onQueueEmptyRef = useRef(onQueueEmpty);
-  onQueueEmptyRef.current = onQueueEmpty;
+  const wakeRef = useRef<() => void>(() => undefined);
 
   const activeRef = useRef<{
     event: QueuedVfxEvent | null;
@@ -280,6 +278,7 @@ export function VfxCanvas({
       const recent = Array.from(seenSeqsRef.current).slice(-200);
       seenSeqsRef.current = new Set(recent);
     }
+    if (queueRef.current.length > 0) wakeRef.current();
   }, [events]);
 
   useEffect(() => {
@@ -288,8 +287,9 @@ export function VfxCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    /** 次の描き直しの予約。休んでいる間は 0 */
     let rafId = 0;
-    let lastTime = performance.now();
+    let lastTime = 0;
 
     const syncSize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -325,6 +325,7 @@ export function VfxCanvas({
       }
 
       ctx.clearRect(0, 0, width, height);
+      const hadEvent = active.event !== null;
 
       if (active.event) {
         active.elapsedMs += dtMs;
@@ -474,18 +475,25 @@ export function VfxCanvas({
           active.event = null;
           active.particles = [];
           active.flashRgb = null;
-          if (queueRef.current.length === 0) {
-            onQueueEmptyRef.current?.();
-          }
         }
       }
 
-      rafId = window.requestAnimationFrame(tick);
+      // 終わった次の 1 枚で残りを消してから休む
+      rafId = hadEvent || queueRef.current.length > 0 ? window.requestAnimationFrame(tick) : 0;
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    const wake = () => {
+      if (rafId !== 0) return;
+      lastTime = performance.now();
+      rafId = window.requestAnimationFrame(tick);
+    };
+    wakeRef.current = wake;
+    if (queueRef.current.length > 0) wake();
+
     return () => {
+      wakeRef.current = () => undefined;
       window.cancelAnimationFrame(rafId);
+      rafId = 0;
     };
   }, []);
 

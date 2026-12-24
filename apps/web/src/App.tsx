@@ -1,39 +1,56 @@
-import { lazy, Suspense } from "react";
+import { type ComponentType, lazy, Suspense, useEffect } from "react";
+import { preloadBattleArena } from "./battle/LazyBattleArena";
 import { Layout } from "./components/Layout";
 import { AppProvider, useApp } from "./context/AppContext";
-import { CardsPage } from "./pages/CardsPage";
+import type { AppRoute } from "./lib/router";
 import { HomePage } from "./pages/HomePage";
-import { OnlinePage } from "./pages/OnlinePage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { TournamentsPage } from "./pages/TournamentsPage";
 
-const EditorPage = lazy(() =>
-  import("./pages/EditorPage").then((module) => ({ default: module.EditorPage })),
-);
+/* 入口のほかは、開くときに読み込む。最初の画面を早く出すため。 */
+const loadCards = () => import("./pages/CardsPage");
+const loadOnline = () => import("./pages/OnlinePage");
+const loadTournaments = () => import("./pages/TournamentsPage");
+
+const CardsPage = lazy(async () => ({ default: (await loadCards()).CardsPage }));
+const OnlinePage = lazy(async () => ({ default: (await loadOnline()).OnlinePage }));
+const TournamentsPage = lazy(async () => ({ default: (await loadTournaments()).TournamentsPage }));
+const EditorPage = lazy(async () => ({ default: (await import("./pages/EditorPage")).EditorPage }));
+const SettingsPage = lazy(async () => ({
+  default: (await import("./pages/SettingsPage")).SettingsPage,
+}));
+
+const PAGES: Record<AppRoute, ComponentType> = {
+  "/": HomePage,
+  "/online": OnlinePage,
+  "/tournaments": TournamentsPage,
+  "/cards": CardsPage,
+  "/editor": EditorPage,
+  "/settings": SettingsPage,
+};
+
+/** 最初の画面が落ち着いたら、次に開きそうなものを先に読んでおく。 */
+function usePreload() {
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const load of [preloadBattleArena, loadCards, loadOnline, loadTournaments]) {
+        // 読めなくても、開くときにもう一度読む
+        load().catch(() => undefined);
+      }
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, []);
+}
 
 function RouteView() {
   const { route } = useApp();
-
-  switch (route) {
-    case "/":
-      return <HomePage />;
-    case "/online":
-      return <OnlinePage />;
-    case "/tournaments":
-      return <TournamentsPage />;
-    case "/cards":
-      return <CardsPage />;
-    case "/editor":
-      return (
-        <Suspense
-          fallback={<p className="py-20 text-center text-sm text-ink-faint">読み込んでいます…</p>}
-        >
-          <EditorPage />
-        </Suspense>
-      );
-    case "/settings":
-      return <SettingsPage />;
-  }
+  usePreload();
+  const Page = PAGES[route];
+  return (
+    <Suspense
+      fallback={<p className="py-20 text-center text-sm text-ink-faint">読み込んでいます…</p>}
+    >
+      <Page />
+    </Suspense>
+  );
 }
 
 export function App() {
@@ -45,5 +62,3 @@ export function App() {
     </AppProvider>
   );
 }
-
-export default App;

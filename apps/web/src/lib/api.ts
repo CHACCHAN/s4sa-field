@@ -282,10 +282,6 @@ export const api = {
     return requestJson<CardsCatalogResponse>("/api/cards");
   },
 
-  getCard(cardId: string): Promise<{ card: CardSummary }> {
-    return requestJson<{ card: CardSummary }>(`/api/cards/${encodeURIComponent(cardId)}`);
-  },
-
   createCard(input: CreateCardInput): Promise<{ card: CardSummary; revision?: CardRevision }> {
     return requestJson<{ card: CardSummary; revision?: CardRevision }>("/api/cards", {
       method: "POST",
@@ -304,13 +300,6 @@ export const api = {
         body: JSON.stringify(input),
       },
     );
-  },
-
-  async getCardRevisions(cardId: string): Promise<{ items: CardRevision[] }> {
-    const res = await requestJson<{ items?: CardRevision[]; revisions?: CardRevision[] }>(
-      `/api/cards/${encodeURIComponent(cardId)}/revisions`,
-    );
-    return { items: res.items ?? res.revisions ?? [] };
   },
 
   // Editor (Phase 4)

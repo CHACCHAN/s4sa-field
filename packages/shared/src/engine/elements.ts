@@ -61,13 +61,3 @@ export function doesDefenseCounter(attackElement: Element, defenseElement: Eleme
   }
   return false;
 }
-
-export const ELEMENT_LABELS_JA: Record<Element, string> = {
-  none: "無",
-  fire: "火",
-  water: "水",
-  wood: "木",
-  earth: "土",
-  light: "光",
-  dark: "闇",
-};

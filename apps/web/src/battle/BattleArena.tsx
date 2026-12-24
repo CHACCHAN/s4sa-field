@@ -4,11 +4,12 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { CardCost } from "../cards/GameCard";
 import { compareInHand } from "../cards/gist";
 import { HandCard } from "../cards/HandCard";
+import { ArtImage } from "../components/ArtImage";
 import { CelestialChart } from "../components/emblems";
 import { Button, Notice } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
-import { sceneArtUrl } from "../lib/art";
+import { sceneArt } from "../lib/art";
 import { playSound } from "../sound/player";
 import { BattleMenu } from "./BattleMenu";
 import { ExchangeDialog } from "./ExchangeDialog";
@@ -137,7 +138,7 @@ export function BattleArena({
 
   const log = useMemo(() => events.filter(isReadable), [events]);
   const duel = opponents.length === 1;
-  const table = sceneArtUrl("table");
+  const table = sceneArt("table");
   const canLoseByLeaving = mode !== "practice" && !isFinished && Boolean(self?.alive);
 
   const handleLeave = () => {
@@ -150,7 +151,7 @@ export function BattleArena({
     <div className="on-night relative isolate flex min-h-dvh flex-col overflow-x-clip bg-night short:h-dvh short:min-h-0 short:flex-row">
       <div aria-hidden="true" className="absolute inset-0 -z-10 overflow-hidden">
         {table ? (
-          <img src={table} alt="" className="candle h-full w-full object-cover opacity-40" />
+          <ArtImage art={table} className="candle opacity-40" />
         ) : (
           <CelestialChart
             drift

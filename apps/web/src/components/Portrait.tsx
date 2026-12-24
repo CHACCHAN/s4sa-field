@@ -1,5 +1,6 @@
 import type { CpuProfile } from "@s4sa-field/shared";
-import { opponentArtUrl } from "../lib/art";
+import { opponentArt } from "../lib/art";
+import { ArtImage } from "./ArtImage";
 import { CelestialChart, OpponentPlate } from "./emblems";
 
 /** 肖像の地の色。人どうしの対戦では、名前から決めて毎回同じ色にする。 */
@@ -21,14 +22,14 @@ export function Portrait({
   cpuProfile?: CpuProfile;
   className?: string;
 }) {
-  const art = cpuProfile ? opponentArtUrl(cpuProfile) : undefined;
+  const art = cpuProfile ? opponentArt(cpuProfile) : undefined;
   return (
     <span
       className={`arch @container relative block overflow-hidden text-vellum ${className}`}
       style={art ? undefined : { backgroundColor: groundOf(name) }}
     >
       {art ? (
-        <img src={art} alt="" className="h-full w-full object-cover object-[50%_20%]" />
+        <ArtImage art={art} width={120} className="object-[50%_20%]" />
       ) : cpuProfile ? (
         <OpponentPlate profile={cpuProfile} />
       ) : (

@@ -1,6 +1,6 @@
 import type { RoomView } from "@s4sa-field/shared";
 import { type FormEvent, useCallback, useState } from "react";
-import { BattleArena } from "../battle/BattleArena";
+import { BattleArena } from "../battle/LazyBattleArena";
 import { OnlineRoomLobby } from "../battle/OnlineRoomLobby";
 import { ArchScene, Hero } from "../components/sheet";
 import { Button, Field, INPUT_CLASS, Notice } from "../components/ui";

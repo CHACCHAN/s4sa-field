@@ -1,7 +1,8 @@
 import type { CardDefinition } from "@s4sa-field/shared";
 import { ELEMENT_META } from "../battle/labels";
+import { ArtImage } from "../components/ArtImage";
 import { CardPlate, ElementGlyph } from "../components/emblems";
-import { cardArtUrl } from "../lib/art";
+import { cardArt } from "../lib/art";
 import { cardGist } from "./gist";
 
 /* カードの見た目。標準カード・つくられたカード・編集中の下書きのどれも、同じ部品で描く。 */
@@ -33,16 +34,12 @@ export function CardArt({
   /** 絵の窓の縦横比 */
   windowClass?: string;
 }) {
-  const art = cardArtUrl(card);
+  const art = cardArt(card);
   return (
     <span
       className={`relative block ${windowClass} w-full overflow-hidden rounded-lg bg-field ${ELEMENT_META[card.element].textClass}`}
     >
-      {art ? (
-        <img src={art} alt="" loading="lazy" className="h-full w-full object-cover" />
-      ) : (
-        <CardPlate category={card.category} element={card.element} />
-      )}
+      {art ? <ArtImage art={art} /> : <CardPlate category={card.category} element={card.element} />}
     </span>
   );
 }

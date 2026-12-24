@@ -11,7 +11,7 @@
 
 [Dev Container](.devcontainer/devcontainer.json) で開くと、必要なものがそろいます。データベースなどは Compose で起動します。
 
-1. 設定ファイルを用意する。ログインと助手を外部サービスなしで試すなら、`AUTH_DEV_MOCK_ENABLED` と `AI_DEV_MOCK_ENABLED` を `true` にします。
+1. 設定ファイルを用意する。ログインと助手を外部サービスなしで試すなら、`.env` の `AUTH_DEV_MOCK_ENABLED` と `AI_DEV_MOCK_ENABLED` を `true` にします。
 
 ```bash
 cp .env.example .env
@@ -54,4 +54,6 @@ bun run dev
 - [画像プロンプト集](docs/04-art-prompts.md)
 - [見た目と言葉の決まり](docs/05-design.md)
 
-本番用には `Dockerfile` と Helm Chart（`charts/s4sa-field`）があります。設定はすべて環境変数で渡します。
+## 本番に出す
+
+`Dockerfile` と Helm Chart（`charts/s4sa-field`）を使います。設定はすべて環境変数で渡します。詳しくは[構成、通信、設定](docs/01-architecture.md#6-本番に出す)を見てください。

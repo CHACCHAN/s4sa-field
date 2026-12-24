@@ -1,7 +1,7 @@
 import type { MaskedMatchView } from "@s4sa-field/shared";
 import { SceneArt } from "../components/emblems";
 import { Button } from "../components/ui";
-import { sceneArtUrl } from "../lib/art";
+import { sceneArt } from "../lib/art";
 import { formatTeamLabel } from "./labels";
 import { didViewerWin } from "./playback";
 
@@ -35,7 +35,7 @@ export function ResultScreen({
       className="on-night fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 overflow-y-auto bg-night p-6 text-center short:flex-row short:gap-10 short:text-left"
     >
       <SceneArt
-        src={sceneArtUrl(won ? "victory" : "defeat")}
+        art={sceneArt(won ? "victory" : "defeat")}
         className="arch card-reveal aspect-[4/5] h-[min(40dvh,26rem)] shrink-0 short:h-[72dvh]"
       />
       <div>

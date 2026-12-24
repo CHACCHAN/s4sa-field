@@ -7,10 +7,13 @@ import type {
 import {
   createContext,
   type ReactNode,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { api } from "../lib/api";
@@ -79,29 +82,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setNotice(null);
   }, []);
 
-  const navigate = useCallback((to: AppRoute) => {
-    const target = normalizeRoute(to);
-    if (typeof window !== "undefined" && window.location.pathname !== target) {
-      window.history.pushState(null, "", target);
-    }
-    setRoute(target);
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "instant" });
-    }
+  /** 次のページを読み終えるまでは、いまのページを見せておく */
+  const showRoute = useCallback((target: AppRoute) => {
+    startTransition(() => setRoute(target));
   }, []);
 
+  const navigate = useCallback(
+    (to: AppRoute) => {
+      const target = normalizeRoute(to);
+      if (window.location.pathname !== target) {
+        window.history.pushState(null, "", target);
+      }
+      showRoute(target);
+    },
+    [showRoute],
+  );
+
+  // ページが入れ替わってから、いちばん上へ戻す
+  const shownRoute = useRef(route);
+  useLayoutEffect(() => {
+    if (shownRoute.current === route) return;
+    shownRoute.current = route;
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [route]);
+
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const handlePopState = () => {
-      setRoute(getCurrentRoute());
-    };
+    const handlePopState = () => showRoute(getCurrentRoute());
     window.addEventListener("popstate", handlePopState);
-    return () => {
-      window.removeEventListener("popstate", handlePopState);
-    };
-  }, []);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [showRoute]);
 
   const refreshConfig = useCallback(async () => {
     setConfigLoading(true);

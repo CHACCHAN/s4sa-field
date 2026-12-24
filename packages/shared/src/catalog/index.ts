@@ -5,6 +5,7 @@ import type { CardTier, Element } from "../types";
 import { type VfxPresetV1, vfxPresetV1Schema } from "../vfx";
 import { inferCardMechanics } from "./mechanics";
 
+export * from "./art";
 export * from "./mechanics";
 
 /**
