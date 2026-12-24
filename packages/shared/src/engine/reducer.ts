@@ -1014,7 +1014,7 @@ export function step(
     const stagedStatuses = contexts.flatMap((ctx) => ctx.stagedStatuses);
     const stagedInstantDefeat = contexts[0]?.stagedInstantDefeat ?? null;
 
-    // Apply any self-damage drawbacks immediately
+    // 反動は先に受ける。とどめの一撃が相打ちにならないよう、反動では倒れない
     for (const dmg of stagedDamages) {
       if (dmg.isSelfDamage) {
         for (const tid of dmg.targetIds) {
@@ -1027,6 +1027,7 @@ export function step(
             dmg.element,
             dmg.kind,
             "drawback",
+            1,
           );
         }
       }

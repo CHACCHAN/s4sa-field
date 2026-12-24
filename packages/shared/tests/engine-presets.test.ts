@@ -684,4 +684,22 @@ describe("手札の流れ", () => {
     expect(after.phase).toBe("action_select");
     expect(after.players[after.activePlayerIndex]?.id).toBe("p2");
   });
+
+  test("反動では倒れず、とどめを刺せば勝ちになる", () => {
+    const state = start();
+    const [attacker, target] = state.players;
+    if (!attacker || !target) throw new Error("missing player");
+    attacker.hand = ["card_cursed_axe"];
+    attacker.hp = 3;
+    target.hp = 5;
+    const attacked = step(
+      state,
+      { type: "play_card", playerId: "p0", cardIndex: 0 },
+      OFFICIAL_REGISTRY,
+    ).nextState;
+    expect(attacked.players[0]?.hp).toBe(1);
+    const after = step(attacked, { type: "defend", playerId: "p1" }, OFFICIAL_REGISTRY).nextState;
+    expect(after.phase).toBe("finished");
+    expect(after.winnerId).toBe("p0");
+  });
 });

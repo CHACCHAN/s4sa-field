@@ -99,7 +99,7 @@ export function describeStage(
       cards: cardsOf([attack.sourceCardId, ...(attack.extraCardIds ?? [])]),
       title: attack.instantDefeat ? "一撃必殺！" : `攻撃 ${attack.baseDamage}`,
       detail: lead
-        ? `${picks.cards.length > 1 ? picks.cards.map((c) => c.name).join("＋") : lead.description}${picks.canStackMore ? " ほかの防具も重ねられます。" : ""}`
+        ? `${picks.cards.length > 1 ? picks.cards.map((c) => c.name).join("＋") : lead.description}${picks.canStackMore ? "ほかの防具も重ねられます。" : ""}`
         : picks.anyUsable
           ? "防ぐカードを選べます。"
           : "防げるカードがありません。",
@@ -130,7 +130,7 @@ export function describeStage(
       key: `select-${lead.id}`,
       cards: [...picks.cards],
       title: count > 1 ? `攻撃 ${stackDamage(picks.cards)}` : lead.name,
-      detail: `${effect}${picks.canStackMore ? " ほかの武器も重ねられます。" : ""}`,
+      detail: `${effect}${picks.canStackMore ? "ほかの武器も重ねられます。" : ""}`,
       // 1 対 1 では狙いが決まっているので、わざわざ示さない
       route:
         picks.choosesTarget && picks.targetId

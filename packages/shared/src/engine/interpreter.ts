@@ -391,10 +391,13 @@ export function applyDirectDamage(
   element: Element,
   kind: DamageKind,
   reason = "damage",
+  /** これより下には HP を減らさない */
+  minHp = 0,
 ): number {
   const target = getPlayer(state, targetId);
   if (!target?.alive) return 0;
-  const amount = Math.max(0, Math.round(kind === "percent" ? target.maxHp * rawAmount : rawAmount));
+  const full = Math.round(kind === "percent" ? target.maxHp * rawAmount : rawAmount);
+  const amount = Math.max(0, minHp > 0 ? Math.min(full, target.hp - minHp) : full);
   if (amount <= 0) return 0;
 
   target.hp = Math.max(0, target.hp - amount);

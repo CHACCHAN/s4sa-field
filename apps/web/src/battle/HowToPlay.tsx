@@ -3,7 +3,7 @@ import { Dialog } from "../components/ui";
 import { getStatusMeta } from "./labels";
 
 const RULES: Array<[string, string]> = [
-  ["勝ち方", "相手のHPを0にすれば勝ちです。"],
+  ["勝ち方", "相手のHPを0にすれば勝ちです。武器の反動で、自分が倒れることはありません。"],
   [
     "自分の番",
     "番のはじめに1枚引き、MPと¥が1ずつ増えます。それからカードを使うか、祈るかを選びます。",
