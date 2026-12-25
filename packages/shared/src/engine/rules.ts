@@ -1,4 +1,5 @@
-import type { Element } from "../types";
+import type { EffectGraphV1 } from "../ir";
+import type { CardCategory, Element } from "../types";
 import type { CardDefinition } from "./types";
 
 /*
@@ -54,7 +55,10 @@ export function canCombineWeapons(cards: readonly CardDefinition[]): boolean {
 }
 
 /** 自分の番に使えるカードか。守りの効果しか持たないカードは、攻撃されたときにだけ使う。 */
-export function canUseOnTurn(card: CardDefinition): boolean {
+export function canUseOnTurn(card: {
+  category: CardCategory;
+  effectGraph: EffectGraphV1;
+}): boolean {
   if (card.category === "armor") return false;
   return card.effectGraph.nodes.some(
     (node) => node.type === "trigger.on_event" && node.params.event !== "defense.resolve",

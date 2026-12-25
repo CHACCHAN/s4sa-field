@@ -7,7 +7,7 @@ import { api } from "../lib/api";
 import { describeError } from "../lib/errors";
 import { formatBytes } from "../lib/format";
 import { NumberInput } from "./NumberInput";
-import { changeCategory, MAX_DESCRIPTION } from "./partOps";
+import { MAX_DESCRIPTION } from "./partOps";
 import { changeElement } from "./quickEffects";
 import type { EditableCardCategory, EditorCardDraft } from "./types";
 
@@ -19,6 +19,7 @@ export function CardDetails({
   uploadLimitBytes,
   saving,
   onChange,
+  onChangeCategory,
   onRemoveFromDeck,
   onDelete,
   onError,
@@ -27,6 +28,7 @@ export function CardDetails({
   uploadLimitBytes?: number;
   saving: boolean;
   onChange: (updater: (prev: EditorCardDraft) => EditorCardDraft) => void;
+  onChangeCategory: (category: EditableCardCategory) => void;
   /** 山札に入っているカードにだけ渡す */
   onRemoveFromDeck?: () => void;
   /** 保存してあるカードにだけ渡す */
@@ -85,10 +87,7 @@ export function CardDetails({
           <select
             id="card-category"
             value={draft.category}
-            onChange={(e) => {
-              const category = e.target.value as EditableCardCategory;
-              onChange((prev) => changeCategory(prev, category));
-            }}
+            onChange={(e) => onChangeCategory(e.target.value as EditableCardCategory)}
             className={INPUT_CLASS}
           >
             {CATEGORIES.map((category) => (

@@ -30,7 +30,7 @@ import { EditorSheet } from "../editor/EditorSheet";
 import { getCatalogEntry } from "../editor/flowConverter";
 import { arrange, prepareGraph } from "../editor/layout";
 import { NodeParamEditor } from "../editor/NodeParamEditor";
-import { updatePart } from "../editor/partOps";
+import { changeCategory, updatePart } from "../editor/partOps";
 import type { RadialItem } from "../editor/RadialMenu";
 import { StrengthPane } from "../editor/StrengthPane";
 import { TrialPane } from "../editor/TrialPane";
@@ -41,6 +41,7 @@ import {
   cardSummaryToDraft,
   createStarterDraft,
   draftToCandidateCard,
+  type EditableCardCategory,
   type EditableCardStatus,
   type EditorCardDraft,
   type EditorHistoryState,
@@ -254,6 +255,17 @@ export function EditorPage() {
     setArranged((n) => n + 1);
   };
 
+  const handleCategory = (category: EditableCardCategory) => {
+    const next = changeCategory(draft, category);
+    commitDraft(() => prepared(next, vertical));
+    // 効果がそのままなら、見ているところを動かさない
+    if (next.effectGraph === draft.effectGraph) return;
+    setArranged((n) => n + 1);
+    if (category === "armor") {
+      setToast({ kind: "success", text: "防具として使える形に直しました。" });
+    }
+  };
+
   const rearrange = () => {
     const tidy = (graph: EffectGraphV1) => arrange(graph, vertical);
     commitDraft((prev) => ({ ...prev, effectGraph: tidy(prev.effectGraph) }));
@@ -378,14 +390,17 @@ export function EditorPage() {
     wiringError ??
     balanceError ??
     balanceReport?.violations.find((v) => v.severity === "error")?.message;
-  const advice =
-    !balanceReport || blocked
+  const adviceOf = (report: BalanceReport): string | null => {
+    const warning = report.violations.find((v) => v.severity === "warning");
+    if (warning) return warning.message;
+    if (draft.category === "miracle" && draft.costMp < report.recommendedMp) {
+      return `MPの目安は${report.recommendedMp}以上`;
+    }
+    return draft.price === report.recommendedPrice
       ? null
-      : draft.category === "miracle" && draft.costMp < balanceReport.recommendedMp
-        ? `MPの目安は${balanceReport.recommendedMp}以上`
-        : draft.price !== balanceReport.recommendedPrice
-          ? `値段の目安は¥${balanceReport.recommendedPrice}`
-          : null;
+      : `値段の目安は¥${report.recommendedPrice}`;
+  };
+  const advice = !balanceReport || blocked ? null : adviceOf(balanceReport);
 
   const show = (kind: Exclude<Panel["kind"], "part">) => () => {
     if (kind === "ai") setAiOpened(true);
@@ -490,6 +505,7 @@ export function EditorPage() {
             uploadLimitBytes={publicConfig?.upload.maxBytes}
             saving={saving || deleting}
             onChange={commitDraft}
+            onChangeCategory={handleCategory}
             onRemoveFromDeck={inDeck ? () => void handleSave("draft") : undefined}
             onDelete={draft.persistedId ? () => void handleDelete() : undefined}
             onError={(text) => setToast({ kind: "error", text })}

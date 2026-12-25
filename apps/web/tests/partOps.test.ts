@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  canUseOnTurn,
   createInitialMatchState,
   DEFAULT_MATCH_CONFIG,
   OFFICIAL_CARDS,
@@ -20,7 +21,9 @@ import {
   updatePart,
 } from "../src/editor/partOps";
 import { PART_GROUPS, partsFor } from "../src/editor/parts";
+import { changeElement } from "../src/editor/quickEffects";
 import {
+  applyProposalToDraft,
   cardDefinitionToDraft,
   createStarterDraft,
   draftToCandidateCard,
@@ -170,6 +173,41 @@ describe("部品を直す・消す・写す", () => {
     );
   });
 
+  test("良い効果は、武器や攻めるカードでは使った人に、そうでなければ選んだ人に効く", () => {
+    const aimed = (draft: ReturnType<typeof starter>, part: Parameters<typeof insertPart>[1]) => {
+      const { effectGraph } = insertPart(draft, part, here).draft;
+      const { nodes, edges } = effectGraph;
+      const wires = edges.filter(({ to, toPort }) => toPort === "target" && to !== "dmg1");
+      return wires.map(({ from }) => nodes.find(({ id }) => id === from)?.params);
+    };
+    const potion = removePart(changeCategory(starter(), "item"), "dmg1");
+    for (const part of [
+      partOf("gain", "heal"),
+      partOf("status", "taunt"),
+      partOf("status", "cure"),
+    ]) {
+      expect(aimed(starter(), part)).toEqual([{ mode: "self" }]);
+      expect(aimed(changeCategory(starter(), "miracle"), part)).toEqual([{ mode: "self" }]);
+      expect(aimed(potion, part)).toEqual([{ mode: "selected" }]);
+    }
+    expect(aimed(starter(), partOf("gain", "discard"))).toEqual([{ mode: "selected" }]);
+  });
+
+  test("よく似た文が並んでいても、直した部品の文だけが変わる", () => {
+    const heal = partOf("gain", "heal");
+    const { draft, nodeId } = insertPart(starter(), heal, here);
+    const twice = insertPart({ ...draft, category: "item" }, heal, here, {
+      from: { nodeId: "sel1", port: "target" },
+    });
+    expect(twice.draft.description).toBe(
+      "火の8ダメージを与える。自分のHPが6回復する。HPが6回復する。",
+    );
+    expect(removePart(twice.draft, nodeId).description).toBe(
+      "火の8ダメージを与える。HPが6回復する。",
+    );
+    expect(removePart(twice.draft, twice.nodeId).description).toBe(draft.description);
+  });
+
   test("説明文は、上限を超えるところからは書き足さない", () => {
     let draft = starter();
     let nodeId = "dmg1";
@@ -184,42 +222,46 @@ describe("部品を直す・消す・写す", () => {
   });
 });
 
-describe("種類ごとに選べる部品", () => {
-  const cardNamed = (name: string) => {
-    const card = OFFICIAL_CARDS.find((one) => one.name === name);
-    if (!card) throw new Error(name);
-    return card;
-  };
-  const base = cardDefinitionToDraft(cardNamed("革の頭巾"));
-  const armor = { ...base, effectGraph: prepareGraph(base.effectGraph, false) };
+const cardNamed = (name: string) => {
+  const card = OFFICIAL_CARDS.find((one) => one.name === name);
+  if (!card) throw new Error(name);
+  return card;
+};
+const copyOf = (card: (typeof OFFICIAL_CARDS)[number]) => {
+  const draft = cardDefinitionToDraft(card);
+  return { ...draft, effectGraph: prepareGraph(draft.effectGraph, false) };
+};
 
-  /** 風邪をひいた b が、a の攻撃をこの防具で受けたあとの、3 人のようす */
-  const guardWith = (draft: typeof armor) => {
-    const card = { ...draftToCandidateCard(draft), id: "custom" };
-    const club = cardNamed("青銅の棍棒");
-    const registry = { ...OFFICIAL_REGISTRY, cards: { ...OFFICIAL_REGISTRY.cards, custom: card } };
-    const state = createInitialMatchState({
-      matchId: "test",
-      seed: 7,
-      config: DEFAULT_MATCH_CONFIG,
-      registry,
-      players: ["a", "b", "c"].map((id) => ({ id, name: id })),
-    });
-    for (const player of state.players) {
-      const hand = { a: [club.id, base.id], b: ["custom"] }[player.id] ?? [base.id];
-      Object.assign(player, { hp: 30, hand: hand.map((id) => ({ id })) });
-      if (player.id === "b") player.statuses = [{ statusId: "cold", remainingTurns: null }];
-    }
-    const { nextState } = step(
-      state,
-      { type: "play_card", playerId: "a", cardIndex: 0, targetPlayerId: "b" },
-      registry,
-    );
-    const guard = { type: "defend", playerId: "b", cardIndexes: [0] } as const;
-    return step(nextState, guard, registry).nextState.players.map(
-      ({ hp, mp, gold, hand, statuses }) => ({ hp, mp, gold, hand: hand.length, statuses }),
-    );
-  };
+/** 風邪をひいた b が、a の攻撃をこの防具で受けたあとの、3 人のようす */
+const guardWith = (draft: ReturnType<typeof starter>) => {
+  const card = { ...draftToCandidateCard(draft), id: "custom" };
+  const spare = cardNamed("革の頭巾").id;
+  const registry = { ...OFFICIAL_REGISTRY, cards: { ...OFFICIAL_REGISTRY.cards, custom: card } };
+  const state = createInitialMatchState({
+    matchId: "test",
+    seed: 7,
+    config: DEFAULT_MATCH_CONFIG,
+    registry,
+    players: ["a", "b", "c"].map((id) => ({ id, name: id })),
+  });
+  for (const player of state.players) {
+    const hand = { a: [cardNamed("青銅の棍棒").id, spare], b: ["custom"] }[player.id] ?? [spare];
+    Object.assign(player, { hp: 30, hand: hand.map((id) => ({ id })) });
+    if (player.id === "b") player.statuses = [{ statusId: "cold", remainingTurns: null }];
+  }
+  const { nextState } = step(
+    state,
+    { type: "play_card", playerId: "a", cardIndex: 0, targetPlayerId: "b" },
+    registry,
+  );
+  const guard = { type: "defend", playerId: "b", cardIndexes: [0] } as const;
+  return step(nextState, guard, registry).nextState.players.map(
+    ({ hp, mp, gold, hand, statuses }) => ({ hp, mp, gold, hand: hand.length, statuses }),
+  );
+};
+
+describe("種類ごとに選べる部品", () => {
+  const armor = copyOf(cardNamed("革の頭巾"));
 
   // 流れを組むだけの部品は、それだけでは何も起こさない
   for (const group of PART_GROUPS.filter(({ key }) => key !== "branch" && key !== "wire")) {
@@ -250,6 +292,129 @@ describe("種類ごとに選べる部品", () => {
     expect(miracle.description).toBe("火の8ダメージを与える。火の4ダメージを与える。");
     expect(draftToCandidateCard(miracle)).toMatchObject({ isPlus: false, attack: 12 });
     expect(changeCategory(miracle, "weapon")).toEqual(draft);
+  });
+});
+
+describe("防具に変える", () => {
+  type Draft = ReturnType<typeof starter>;
+  /** 画面と同じように、種類を変えてから並べる */
+  const turned = (draft: Draft, category: Draft["category"]) => {
+    const next = changeCategory(draft, category);
+    return { ...next, effectGraph: prepareGraph(next.effectGraph, false) };
+  };
+  /** 種類を行き来するために覚えているものを除いた中身 */
+  const shown = ({ sides: _sides, ...draft }: Draft) => draft;
+  const nodeOf = (draft: Draft, type: string) => {
+    const node = draft.effectGraph.nodes.find((one) => one.type === type);
+    if (!node) throw new Error(type);
+    return node;
+  };
+  const withAmount = (draft: Draft, type: string, amount: number) => {
+    const node = nodeOf(draft, type);
+    return updatePart(draft, { ...node, params: { ...node.params, amount } } as typeof node);
+  };
+
+  test("効果は攻撃した人への反撃になり、「守」が1つ付く", () => {
+    const armor = turned(starter(), "armor");
+    expect(armor.description).toBe("ダメージを4減らす。攻撃した人に火の8ダメージを与える。");
+    expect(errorsOf(armor)).toEqual([]);
+    expect(armor.effectGraph.nodes.every(({ position }) => position)).toBe(true);
+    const card = draftToCandidateCard(armor);
+    expect(card).toMatchObject({ guard: 4, attack: 0, guardStyle: "block" });
+    expect(canUseOnTurn(card)).toBe(false);
+    const plain = withAmount(copyOf(cardNamed("革の頭巾")), "action.mitigate", 4);
+    const [attacker, ...others] = guardWith(plain);
+    if (!attacker) throw new Error("a");
+    expect(guardWith(armor)).toEqual([{ ...attacker, hp: attacker.hp - 8 }, ...others]);
+  });
+
+  test("運だめしのあるカードでも、守りは必ず働く", () => {
+    const start = starter().effectGraph.edges.find(({ from }) => from === "t1");
+    const luck = insertPart(starter(), partOf("branch", "chance"), here, { edgeId: start?.id });
+    const { nodes, edges } = turned(luck.draft, "armor").effectGraph;
+    const after = (id: string | undefined) =>
+      nodes.find((node) => node.id === edges.find((edge) => edge.from === id)?.to);
+    const guard = after("t1");
+    expect([guard?.type, after(guard?.id)?.type]).toEqual(["action.mitigate", "cond.chance"]);
+  });
+
+  test("良い効果は自分に、調べる相手は攻撃した人に向く", () => {
+    const { draft } = insertPart(starter(), partOf("branch", "status"), here);
+    const potion = insertPart(draft, partOf("gain", "heal"), here, {
+      from: { nodeId: "sel1", port: "target" },
+    }).draft;
+    const armor = turned(potion, "armor");
+    expect(nodeOf(armor, "cond.has_status").params).toMatchObject({ target: "attacker" });
+    const modes = armor.effectGraph.nodes.flatMap((node) =>
+      node.type === "target.select" ? [node.params.mode] : [],
+    );
+    expect(modes.toSorted()).toEqual(["attacker", "self"]);
+    expect(armor.description).toContain("自分のHPが6回復する。");
+  });
+
+  test("もう守る部品があれば、足さない", () => {
+    const { draft } = insertPart(starter(), partOf("guard", "negate"), here);
+    const armor = turned(draft, "armor");
+    expect(armor.effectGraph.nodes.some(({ type }) => type === "action.mitigate")).toBe(false);
+    expect(draftToCandidateCard(armor).guardStyle).toBe("stop");
+  });
+
+  test("どの標準カードも、防具として使える形になり、種類を戻せば元どおりになる", () => {
+    for (const card of OFFICIAL_CARDS.filter(({ trade }) => !trade)) {
+      const draft = copyOf(card);
+      const armor = turned(draft, "armor");
+      const made = draftToCandidateCard(armor);
+      const starts = armor.effectGraph.nodes.flatMap((node) =>
+        node.type === "trigger.on_event" ? [node.params.event] : [],
+      );
+      expect({
+        name: card.name,
+        errors: errorsOf(armor),
+        starts: [...new Set(starts)],
+        canGuard: made.guardStyle !== null,
+        aimless: armor.effectGraph.nodes.some(
+          (node) => node.type === "target.select" && node.params.mode === "selected",
+        ),
+      }).toEqual({
+        name: card.name,
+        errors: [],
+        starts: ["defense.resolve"],
+        canGuard: true,
+        aimless: false,
+      });
+      if (card.category === "armor") expect(armor).toEqual(draft);
+      else expect(shown(turned(armor, draft.category))).toEqual(draft);
+    }
+  });
+
+  test("直したあとに種類を行き来しても、それぞれの直しが残る", () => {
+    const armor = withAmount(turned(starter(), "armor"), "action.mitigate", 9);
+    expect(armor.description).toStartWith("ダメージを9減らす。");
+    const weapon = turned(armor, "weapon");
+    expect(draftToCandidateCard(weapon)).toMatchObject({ attack: 8, guard: 0 });
+    expect(shown(turned(weapon, "armor"))).toEqual(shown(armor));
+    // 武器のほうを直したら、いまの武器から防具を作り直す
+    const strong = withAmount(weapon, "action.deal_damage", 12);
+    expect(turned(strong, "armor").description).toBe(
+      "ダメージを4減らす。攻撃した人に火の12ダメージを与える。",
+    );
+  });
+
+  test("防具の間に属性を変えても、戻した効果の属性がそろう", () => {
+    const wet = changeElement(turned(starter(), "armor"), "water");
+    const weapon = turned(wet, "weapon");
+    expect(weapon).toMatchObject({ element: "water", description: "水の8ダメージを与える。" });
+    expect(nodeOf(weapon, "action.deal_damage").params).toMatchObject({ element: "water" });
+  });
+
+  test("助手が種類だけを変えたときも直す。効果ごと渡されたら、そのまま使う", () => {
+    const summary = "防具にする";
+    const armor = applyProposalToDraft(starter(), { category: "armor", summary });
+    expect(draftToCandidateCard(armor)).toMatchObject({ guard: 4, attack: 0 });
+    const { effectGraph } = cardNamed("革の頭巾");
+    const given = applyProposalToDraft(armor, { effectGraph, summary });
+    expect(given.effectGraph.nodes).toEqual(effectGraph.nodes);
+    expect(given.sides).toBeUndefined();
   });
 });
 

@@ -1,3 +1,5 @@
+import { inferCardMechanics } from "../catalog/mechanics";
+import { canUseOnTurn } from "../engine/rules";
 import { currentStatusId, DEFAULT_BLESSING_TURNS, isBlessing } from "../engine/statuses";
 import {
   type EffectEdge,
@@ -41,6 +43,7 @@ export type BalanceViolationCode =
   | "INVALID_IR"
   | "EXCEEDS_STANDARD_HP_CAP"
   | "CONTAINS_INSTANT_DEFEAT"
+  | "NEEDS_GUARD"
   | "EXCEEDS_MAX_STANDARD_POWER"
   | "EXCEPTION_PROC_RATE_EXCEEDED"
   | "EXCEPTION_NOT_MIRACLE"
@@ -541,6 +544,15 @@ export function evaluateCardBalance(
         message: `例外枠の引きやすさは${config.exceptionMaxDrawWeight}までです（現在${effectiveDrawWeight}）`,
       });
     }
+  }
+
+  // 止めはしない。守る部品を足すまで、だれも使えないことだけを知らせる
+  if (!canUseOnTurn(input) && !inferCardMechanics(graph, input.category).guardStyle) {
+    violations.push({
+      code: "NEEDS_GUARD",
+      severity: "warning",
+      message: "守る部品が無いと使えません",
+    });
   }
 
   const valid = violations.every((v) => v.severity !== "error");

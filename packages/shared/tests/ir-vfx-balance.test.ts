@@ -254,6 +254,30 @@ describe("強さの目安", () => {
     expect(status("stealth", "everyone")).toBe(0);
   });
 
+  it("だれも使えないカードは、止めずに注意する", () => {
+    const warned = (graph: EffectGraphV1, category: Parameters<typeof evaluate>[1]) => {
+      const { valid, violations } = evaluate(graph, category);
+      expect(valid).toBe(true);
+      return violations.some(({ code }) => code === "NEEDS_GUARD");
+    };
+    const block: Node = { id: "block", type: "action.mitigate", params: { amount: 4 } };
+    const defending = (...nodes: Node[]): EffectGraphV1 => {
+      const graph = graphOf(...nodes);
+      const start = graph.nodes.map((node) =>
+        node.type === "trigger.on_event"
+          ? { ...node, params: { event: "defense.resolve" as const } }
+          : node,
+      );
+      return { ...graph, nodes: start };
+    };
+    expect(warned(graphOf(hit(8)), "weapon")).toBe(false);
+    expect(warned(graphOf(hit(8)), "armor")).toBe(true);
+    expect(warned(defending(hit(8)), "armor")).toBe(true);
+    expect(warned(defending(hit(8)), "weapon")).toBe(true);
+    expect(warned(defending(block, hit(8)), "armor")).toBe(false);
+    expect(warned(defending(block), "weapon")).toBe(false);
+  });
+
   it("HPの8割を超えるダメージは例外枠になる", () => {
     expect(evaluate(graphOf(hit(32))).exceptionReasons).toEqual(["EXCEEDS_MAX_STANDARD_POWER"]);
     const over = evaluate(graphOf(hit(33)));

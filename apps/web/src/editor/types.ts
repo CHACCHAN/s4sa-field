@@ -12,6 +12,7 @@ import type {
 } from "@s4sa-field/shared";
 import { buildCard, IR_VERSION, OFFICIAL_CARDS, VFX_TEMPLATES } from "@s4sa-field/shared";
 import { CATEGORY_LABELS, ELEMENT_META } from "../battle/labels";
+import { changeCategory } from "./partOps";
 
 export type EditableCardCategory = Exclude<CardCategory, "status" | "trade">;
 /** 工房でつくれる種類に直す。取引は標準カードだけのもの */
@@ -20,6 +21,12 @@ function editableCategory(category: CardCategory): EditableCardCategory {
 }
 
 export type EditableCardStatus = "draft" | "published" | "archived";
+
+/** カードのうち、種類によって形が変わるところ */
+export type CardEffect = Pick<
+  EditorCardDraft,
+  "category" | "element" | "description" | "effectGraph"
+>;
 
 export interface EditorCardDraft {
   /** Database card UUID once saved; null for unsaved new drafts */
@@ -41,6 +48,8 @@ export interface EditorCardDraft {
   imageCardId: string | null;
   effectGraph: EffectGraphV1;
   vfxPreset: VfxPresetV1;
+  /** 防具のときの効果と、ほかの種類のときの効果。種類を戻したときに使う。保存はしない */
+  sides?: { armor: CardEffect; other: CardEffect };
 }
 
 export interface EditorHistoryState {
@@ -275,23 +284,24 @@ export function applyProposalToDraft(
   current: EditorCardDraft,
   proposal: CardPatchProposalData,
 ): EditorCardDraft {
-  const nextGraph = proposal.effectGraph
+  const category = proposal.category ?? current.category;
+  const base: EditorCardDraft = proposal.effectGraph
     ? {
-        ...structuredClone(proposal.effectGraph),
-        id: current.graphId,
+        ...current,
+        category,
+        effectGraph: { ...structuredClone(proposal.effectGraph), id: current.graphId },
+        sides: undefined,
       }
-    : current.effectGraph;
+    : changeCategory(current, category);
 
   return {
-    ...current,
+    ...base,
     name: proposal.name ?? current.name,
-    description: proposal.description ?? current.description,
-    category: proposal.category ?? current.category,
+    description: proposal.description ?? base.description,
     element: proposal.element ?? current.element,
     costMp: proposal.costMp ?? current.costMp,
     price: proposal.price ?? current.price,
     drawWeight: proposal.drawWeight ?? current.drawWeight,
-    effectGraph: nextGraph,
     vfxPreset: proposal.vfxPreset ? structuredClone(proposal.vfxPreset) : current.vfxPreset,
   };
 }
