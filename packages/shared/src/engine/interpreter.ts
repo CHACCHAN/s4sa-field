@@ -663,8 +663,9 @@ function computeMath(op: MathOp, a: number, b: number, min?: number, max?: numbe
 }
 
 function selectTargets(mode: TargetSelectMode, ctx: ExecutionContext): string[] {
-  const actor = getPlayer(ctx.state, ctx.actorId);
-  if (!actor) return [];
+  // 防いでいるときの actor は攻撃した人なので、敵はカードを使った人から見て決める
+  const owner = getPlayer(ctx.state, ctx.ownerId);
+  if (!owner) return [];
   switch (mode) {
     case "self":
       return [ctx.ownerId];
@@ -673,11 +674,11 @@ function selectTargets(mode: TargetSelectMode, ctx: ExecutionContext): string[] 
     case "selected":
       return [...ctx.targetIds];
     case "all_enemies":
-      return getEnemyPlayers(ctx.state, actor).map((p) => p.id);
+      return getEnemyPlayers(ctx.state, owner).map((p) => p.id);
     case "all_alive":
       return ctx.state.players.filter((p) => p.alive).map((p) => p.id);
     case "random_enemy": {
-      const chosen = pickRandom(ctx.state, getEnemyPlayers(ctx.state, actor));
+      const chosen = pickRandom(ctx.state, getEnemyPlayers(ctx.state, owner));
       return chosen ? [chosen.id] : [];
     }
   }

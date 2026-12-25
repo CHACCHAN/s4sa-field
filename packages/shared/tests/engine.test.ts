@@ -648,6 +648,42 @@ describe("工房のカードでも、札の数字と結果が合う", () => {
     } as const;
     expect(playerOf(step(state, command, registry).nextState, "a").hp).toBe(32);
   });
+
+  test("防具の「敵全員」は、攻撃した人に当たり、防いだ人と味方には当たらない", () => {
+    const state = setUp(
+      [
+        { hand: ["鉄の剣"], hp: 40, teamId: "x" },
+        { hand: ["革の頭巾"], hp: 40, teamId: "y" },
+        { hp: 40, teamId: "x" },
+        { hp: 40, teamId: "y" },
+      ],
+      {},
+    );
+    const hood = cardOf("革の頭巾");
+    const effectGraph: EffectGraphV1 = {
+      irVersion: IR_VERSION,
+      id: "g",
+      nodes: [
+        { id: "t", type: "trigger.on_event", params: { event: "defense.resolve" } },
+        { id: "m", type: "action.mitigate", params: { amount: 30 } },
+        hit("a", 5),
+        { id: "s", type: "target.select", params: { mode: "all_enemies" } },
+      ],
+      edges: [
+        flow("t", "m"),
+        flow("m", "a"),
+        { from: "s", fromPort: "target", to: "a", toPort: "target" },
+      ],
+    };
+    const registry = {
+      ...OFFICIAL_REGISTRY,
+      cards: { ...OFFICIAL_REGISTRY.cards, [hood.id]: { ...hood, effectGraph } },
+    };
+    const attacked = play(state, "a", ["鉄の剣"], { targetPlayerId: "b" }).nextState;
+    const command = { type: "defend", playerId: "b", cardIndexes: [0] } as const;
+    const { players } = step(attacked, command, registry).nextState;
+    expect(players.map(({ hp }) => hp)).toEqual([35, 40, 35, 40]);
+  });
 });
 
 describe("上限を超えない", () => {
