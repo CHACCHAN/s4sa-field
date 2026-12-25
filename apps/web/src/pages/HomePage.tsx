@@ -49,7 +49,12 @@ export function HomePage() {
         initialView={activeMatch.view}
         initialEvents={activeMatch.events}
         onRestart={() => void handleStart()}
-        onBackToSetup={() => setActiveMatch(null)}
+        restarting={starting}
+        restartError={error}
+        onBackToSetup={() => {
+          setActiveMatch(null);
+          setError(null);
+        }}
       />
     );
   }

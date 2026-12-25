@@ -382,13 +382,21 @@ export function pushHistory(
   };
 }
 
+/** 戻すのはカードの中身だけ。どのカードとして保存してあるかは、いまのものを引き継ぐ。 */
+function keepSaved(
+  draft: EditorCardDraft,
+  { persistedId, graphId, revision, status }: EditorCardDraft,
+): EditorCardDraft {
+  return { ...draft, persistedId, graphId, revision, status };
+}
+
 export function undoHistory(history: EditorHistoryState): EditorHistoryState {
   if (history.past.length === 0) return history;
   const previous = history.past[history.past.length - 1];
   if (!previous) return history;
   return {
     past: history.past.slice(0, -1),
-    present: previous,
+    present: keepSaved(previous, history.present),
     future: [history.present, ...history.future].slice(0, MAX_UNDO_HISTORY),
   };
 }
@@ -399,7 +407,7 @@ export function redoHistory(history: EditorHistoryState): EditorHistoryState {
   if (!next) return history;
   return {
     past: [...history.past, history.present].slice(-MAX_UNDO_HISTORY),
-    present: next,
+    present: keepSaved(next, history.present),
     future: history.future.slice(1),
   };
 }

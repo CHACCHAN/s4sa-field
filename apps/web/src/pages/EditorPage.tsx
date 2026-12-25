@@ -54,6 +54,7 @@ import { useBalanceReport, useWiringError } from "../editor/useBalanceReport";
 import { VfxPane } from "../editor/VfxPane";
 import { api, type EditorCatalogResponse } from "../lib/api";
 import { describeError } from "../lib/errors";
+import { useLeaveGuard } from "../lib/leaveGuard";
 import { useDeleteCard } from "../lib/useDeleteCard";
 
 /** 引き出しに出しているもの。部品はその名前で表す */
@@ -113,6 +114,9 @@ export function EditorPage() {
   }, [isRegistered, setFullScreen]);
 
   const draft = history.present;
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  useLeaveGuard(dirty ? "保存していない変更があります。捨てて移動しますか？" : null);
   const { report: balanceReport, error: balanceError } = useBalanceReport(draft, isRegistered);
   const wiringError = useWiringError(draft.effectGraph, isRegistered);
 
@@ -301,6 +305,8 @@ export function EditorPage() {
           : await api.createCard(payload);
 
         const savedCard = res.card;
+        /** 返事を待つ間に直されていなければ、いまの中身は保存されている */
+        const unchanged = latestDraft.current === draft;
         setMyCards((prev) => {
           const exists = prev.some((c) => c.id === savedCard.id);
           if (exists) {
@@ -316,10 +322,10 @@ export function EditorPage() {
             graphId: savedCard.effectGraph.id,
             revision: savedCard.currentRevisionNo,
             status: savedCard.status,
-            ...pictureOf(savedCard),
+            ...(unchanged ? pictureOf(savedCard) : {}),
           },
         }));
-        setDirty(false);
+        if (unchanged) setDirty(false);
         setToast({
           kind: "success",
           text:

@@ -84,11 +84,35 @@ function connect(graph: EffectGraphV1, from: string, fromPort: string, to: strin
   graph.edges.push({ id, from, fromPort, to, toPort });
 }
 
+/** カードの説明の長さの上限。自動で書き足すときも、これを超えない */
+export const MAX_DESCRIPTION = 400;
+
+function addSentence(text: string, sentence: string): string {
+  const next = `${text}${sentence}`;
+  return next.length > MAX_DESCRIPTION ? text : next;
+}
+
 const GUARDS: ReadonlySet<NodeType> = new Set([
   "action.mitigate",
   "action.reflect",
   "action.negate",
 ]);
+
+/** 受けた人が損をする部品か */
+function isHarmful(node: EffectNode): boolean {
+  switch (node.type) {
+    case "action.deal_damage":
+    case "action.instant_defeat":
+    case "action.discard":
+      return true;
+    case "action.resource":
+      return node.params.amount < 0;
+    case "status.apply":
+      return !isBlessing(node.params.statusId);
+    default:
+      return false;
+  }
+}
 
 /** 新しい部品を、線の途中に割り込ませる */
 function splice(graph: EffectGraphV1, edge: EffectEdge, node: EffectNode) {
@@ -110,8 +134,10 @@ function pushAfter(graph: EffectGraphV1, pushed: EffectNode, before: EffectNode,
 }
 
 /** 流れの終わりにつなぐ。最後が演出なら、その手前に入れる */
-function appendToFlow(graph: EffectGraphV1, node: EffectNode) {
-  const event = GUARDS.has(node.type) ? "defense.resolve" : "action.declared";
+function appendToFlow(graph: EffectGraphV1, node: EffectNode, category: Draft["category"]) {
+  // 防具が働くのは、攻撃されたときだけ
+  const event =
+    category === "armor" || GUARDS.has(node.type) ? "defense.resolve" : "action.declared";
   const isStart = (one: EffectNode) =>
     one.type === "trigger.on_event" && one.params.event === event;
   let last =
@@ -181,14 +207,16 @@ export function insertPart(
   if (edge && hasInput(node, "flow")) splice(graph, edge, node);
   else if (from && socket) connect(graph, from.nodeId, from.port, node.id, socket.name);
   if (hasInput(node, "flow") && !graph.edges.some((e) => e.to === node.id && e.toPort === "flow")) {
-    appendToFlow(graph, node);
+    appendToFlow(graph, node, draft.category);
   }
   if (part.aim && !graph.edges.some((e) => e.to === node.id && e.toPort === "target")) {
-    aimAt(graph, node, part.aim);
+    // 守るときの「選んだ相手」は自分になるので、害のあるものは攻撃した人へ向ける
+    const isCounter = draft.category === "armor" && part.aim === "selected" && isHarmful(node);
+    aimAt(graph, node, isCounter ? "attacker" : part.aim);
   }
   const next = { ...draft, effectGraph: graph };
   return {
-    draft: { ...next, description: `${draft.description}${describePart(graph, node)}` },
+    draft: { ...next, description: addSentence(draft.description, describePart(graph, node)) },
     nodeId: node.id,
   };
 }
@@ -250,7 +278,7 @@ export function duplicatePart(draft: Draft, nodeId: string): { draft: Draft; nod
     draft: {
       ...draft,
       effectGraph: graph,
-      description: `${draft.description}${describePart(graph, copy)}`,
+      description: addSentence(draft.description, describePart(graph, copy)),
     },
     nodeId: copy.id,
   };
@@ -297,7 +325,9 @@ export function updatePart(draft: Draft, node: EffectNode): Draft {
 function swapSentence(text: string, from: string, to: string): string {
   if (!from || from === to) return text;
   const at = text.lastIndexOf(from);
-  return at < 0 ? text : text.slice(0, at) + to + text.slice(at + from.length);
+  if (at < 0) return text;
+  const next = text.slice(0, at) + to + text.slice(at + from.length);
+  return next.length > Math.max(MAX_DESCRIPTION, text.length) ? text : next;
 }
 
 const percent = (rate: number) => `${Math.round(rate * 100)}%`;

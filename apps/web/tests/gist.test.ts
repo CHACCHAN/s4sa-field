@@ -44,6 +44,26 @@ describe("カードのひとこと表示", () => {
     expect(gistOf(name)).toBe(expected);
   });
 
+  test("割合で効くカードは、％で出す", () => {
+    const withRate = (name: string, type: string) => {
+      const card = cardOf(name);
+      const nodes = card.effectGraph.nodes.map((node) =>
+        node.type === type
+          ? { ...node, params: { ...node.params, kind: "percent", amount: 0.5 } }
+          : node,
+      );
+      return { ...card, attack: 0, effectGraph: { ...card.effectGraph, nodes } } as typeof card;
+    };
+    expect(cardGist(withRate("癒しの霊泉", "action.heal"))).toEqual({
+      label: "回復",
+      value: "50%",
+    });
+    expect(cardGist(withRate("鉄の剣", "action.deal_damage"))).toMatchObject({
+      label: "攻",
+      value: "50%",
+    });
+  });
+
   test("どの標準カードも、カードの幅に収まる長さになる", () => {
     for (const card of OFFICIAL_CARDS) {
       const { label, value = "", also } = cardGist(card);

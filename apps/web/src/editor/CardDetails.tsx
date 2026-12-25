@@ -6,6 +6,8 @@ import { Button, Field, INPUT_CLASS } from "../components/ui";
 import { api } from "../lib/api";
 import { describeError } from "../lib/errors";
 import { formatBytes } from "../lib/format";
+import { NumberInput } from "./NumberInput";
+import { MAX_DESCRIPTION } from "./partOps";
 import { changeElement } from "./quickEffects";
 import type { EditableCardCategory, EditorCardDraft } from "./types";
 
@@ -56,14 +58,12 @@ export function CardDetails({
 
   const numberInput = (id: string, label: string, key: "costMp" | "price", min: number) => (
     <Field label={label} htmlFor={id}>
-      <input
+      <NumberInput
         id={id}
-        type="number"
-        inputMode="numeric"
         min={min}
+        max={99}
         value={draft[key]}
-        onChange={(e) => patch({ [key]: Math.max(min, Number(e.target.value) || min) })}
-        className={INPUT_CLASS}
+        onChange={(value) => patch({ [key]: value })}
       />
     </Field>
   );
@@ -120,7 +120,7 @@ export function CardDetails({
           id="card-description"
           rows={3}
           value={draft.description}
-          maxLength={400}
+          maxLength={MAX_DESCRIPTION}
           onChange={(e) => patch({ description: e.target.value })}
           className={`${INPUT_CLASS} resize-none`}
         />

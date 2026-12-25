@@ -304,11 +304,12 @@ function considerTrades(
   const spare = actor.mp + actor.gold;
   if (exchange && actor.hp <= 22 && spare >= 8) {
     const hp = Math.min(state.config.maxHpCap, actor.hp + spare);
+    const gold = Math.min(state.config.maxMpCap, actor.hp + spare - hp);
     consider((hp - actor.hp) * (actor.hp <= 12 ? 1 : 0.5), {
       type: "play_card",
       playerId,
       cardIndex: exchange.index,
-      split: { hp, mp: 0, gold: actor.hp + spare - hp },
+      split: { hp, mp: actor.hp + spare - hp - gold, gold },
     });
   }
 }

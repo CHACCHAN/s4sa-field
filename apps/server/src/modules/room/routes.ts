@@ -20,7 +20,7 @@ const updateRoomSchema = z.object({
   mode: z.enum(["ffa", "team"]).optional(),
   maxPlayers: z.number().int().min(2).max(8).optional(),
   rulesetId: z.string().min(1).optional(),
-  teamId: z.string().min(1).max(16).nullable().optional(),
+  teamId: z.enum(["A", "B"]).nullable().optional(),
 });
 
 const readySchema = z

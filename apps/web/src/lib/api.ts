@@ -118,6 +118,14 @@ export interface MatchResponse {
   view: MaskedMatchView;
   events: BattleEvent[];
   turnDeadlineAt?: string | null;
+  turnRemainingMs?: number | null;
+}
+
+/** 締め切りを、この端末の時計での時刻に直す。サーバーの時計とずれていても、残り時間が合う。 */
+async function requestMatch(path: string, init?: RequestInit): Promise<MatchResponse> {
+  const res = await requestJson<MatchResponse>(path, init);
+  if (typeof res.turnRemainingMs !== "number") return res;
+  return { ...res, turnDeadlineAt: new Date(Date.now() + res.turnRemainingMs).toISOString() };
 }
 
 export interface StartPracticeMatchInput {
@@ -475,7 +483,7 @@ export const api = {
 
   // Matches (Phase 2 & 3)
   startPracticeMatch(input: StartPracticeMatchInput = {}): Promise<MatchResponse> {
-    return requestJson<MatchResponse>("/api/matches/practice", {
+    return requestMatch("/api/matches/practice", {
       method: "POST",
       body: JSON.stringify(input),
     });
@@ -483,7 +491,7 @@ export const api = {
 
   getMatchState(matchId: string, sinceEventSeq = 0): Promise<MatchResponse> {
     const qs = `?sinceEventSeq=${encodeURIComponent(String(sinceEventSeq))}`;
-    return requestJson<MatchResponse>(`/api/matches/${encodeURIComponent(matchId)}/state${qs}`);
+    return requestMatch(`/api/matches/${encodeURIComponent(matchId)}/state${qs}`);
   },
 
   submitMatchAction(
@@ -491,7 +499,7 @@ export const api = {
     expectedVersion: number,
     command: MatchActionCommandInput,
   ): Promise<MatchResponse> {
-    return requestJson<MatchResponse>(`/api/matches/${encodeURIComponent(matchId)}/actions`, {
+    return requestMatch(`/api/matches/${encodeURIComponent(matchId)}/actions`, {
       method: "POST",
       headers: {
         "Idempotency-Key": createIdempotencyKey(),
@@ -505,7 +513,7 @@ export const api = {
     expectedVersion: number,
     cardIndexes: readonly number[],
   ): Promise<MatchResponse> {
-    return requestJson<MatchResponse>(`/api/matches/${encodeURIComponent(matchId)}/defenses`, {
+    return requestMatch(`/api/matches/${encodeURIComponent(matchId)}/defenses`, {
       method: "POST",
       headers: {
         "Idempotency-Key": createIdempotencyKey(),
@@ -515,7 +523,7 @@ export const api = {
   },
 
   leaveMatch(matchId: string): Promise<MatchResponse> {
-    return requestJson<MatchResponse>(`/api/matches/${encodeURIComponent(matchId)}/leave`, {
+    return requestMatch(`/api/matches/${encodeURIComponent(matchId)}/leave`, {
       method: "POST",
     });
   },

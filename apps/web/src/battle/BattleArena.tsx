@@ -11,6 +11,7 @@ import { Button, Notice } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
 import { artAt } from "../lib/art";
+import { useLeaveGuard } from "../lib/leaveGuard";
 import { playSound } from "../sound/player";
 import { BattleMenu } from "./BattleMenu";
 import { ExchangeDialog } from "./ExchangeDialog";
@@ -57,6 +58,8 @@ export function BattleArena({
   initialTurnDeadlineAt = null,
   heartbeatIntervalMs,
   onRestart,
+  restarting,
+  restartError,
   onBackToSetup,
   onMatchFinished,
 }: {
@@ -66,6 +69,8 @@ export function BattleArena({
   initialTurnDeadlineAt?: string | null;
   heartbeatIntervalMs?: number;
   onRestart?: () => void;
+  restarting?: boolean;
+  restartError?: string | null;
   onBackToSetup: () => void;
   onMatchFinished?: (finalView: MaskedMatchView) => void;
 }) {
@@ -183,6 +188,7 @@ export function BattleArena({
   const duel = seats === 2;
   /** 狭い画面で、名札を横に何枚まで並べるか。5 人からは 2 段にする */
   const seatsPerRow = seats > 4 ? Math.ceil(seats / 2) : seats;
+  useLeaveGuard(isFinished ? null : "対戦の途中です。ぬけますか？");
   const canLoseByLeaving = mode !== "practice" && !isFinished && Boolean(self?.alive);
 
   const handleLeave = () => {
@@ -432,6 +438,8 @@ export function BattleArena({
           view={view}
           backLabel={mode === "practice" ? "人数を選び直す" : "戻る"}
           onRestart={onRestart}
+          restarting={restarting}
+          restartError={restartError}
           onBack={onBackToSetup}
         />
       ) : null}

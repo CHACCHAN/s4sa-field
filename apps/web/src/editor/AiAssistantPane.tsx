@@ -53,6 +53,9 @@ const TOOL_LABELS: Record<string, string> = {
   simulate_card: "試し撃ちする",
 };
 
+/** 一度に送れる発言の数。古いものから落とす */
+const MAX_MESSAGES = 40;
+
 export function AiAssistantPane({
   draft,
   publicConfig,
@@ -143,7 +146,10 @@ export function AiAssistantPane({
     };
 
     const historyMessages: AiChatMessage[] = [
-      ...entries.map((e) => ({ role: e.role, content: e.text })),
+      ...entries
+        .filter((e) => e.text.trim())
+        .slice(1 - MAX_MESSAGES)
+        .map((e) => ({ role: e.role, content: e.text })),
       { role: "user", content: text },
     ];
 

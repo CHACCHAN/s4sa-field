@@ -18,6 +18,7 @@ import {
   seenId,
   tickBlessings,
   tickDisease,
+  toHp,
 } from "./interpreter";
 import { normalizeSeed } from "./prng";
 import {
@@ -505,8 +506,9 @@ function takeTurn(
 
   const damages = contexts.flatMap((ctx) => ctx.stagedDamages);
   // 反動は先に受ける。とどめの一撃が相打ちにならないよう、反動では倒れない
-  for (const { amount, element } of damages.filter((damage) => damage.isSelfDamage)) {
-    applyDirectDamage(state, events, actor.id, actor.id, amount, element, "drawback", 1);
+  for (const { amount, element, kind } of damages.filter((damage) => damage.isSelfDamage)) {
+    const hp = toHp(state, amount, kind);
+    applyDirectDamage(state, events, actor.id, actor.id, hp, element, "drawback", 1);
   }
 
   const hits = damages.filter((damage) => !damage.isSelfDamage);
@@ -888,6 +890,7 @@ function surrender(
   player: PlayerState,
 ): void {
   const wasActive = getActivePlayer(state).id === player.id;
+  const wasWaited = getWaitingPlayer(state)?.id === player.id;
   pushEvent(state, events, {
     type: "action.surrendered",
     actorId: player.id,
@@ -899,8 +902,8 @@ function surrender(
     state.pendingAttack = null;
     state.attackQueue = [];
     proceed(state, events, registry);
-  } else if (state.phase === "defense_prompt") {
-    // 攻撃を受けている途中で抜けた人をとばし、残りの人の防御と結果へ進める
+  } else if (wasWaited) {
+    // 防御を選んでいた本人が抜けたときだけ、次の人の防御へ進める
     proceed(state, events, registry);
   }
 }
@@ -1032,7 +1035,10 @@ export function maskEventsForPlayer(
     return {
       ...visible,
       players,
-      message: event.message.replace(/「[^」]*」を授かった$/, "カードを1枚授かった"),
+      // カードの名前に「」が入っていても残らないよう、いちばん外側で切る
+      message: event.message
+        .replace(/「.*」を授かった$/, "カードを1枚授かった")
+        .replace(/「.*」は、力を失って消えた$/, "カードが1枚、力を失って消えた"),
     };
   });
 }

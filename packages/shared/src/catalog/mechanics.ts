@@ -35,6 +35,59 @@ function givesOnlyGifts({ nodes, edges }: EffectGraphV1): boolean {
   );
 }
 
+/** 条件の結果で分かれる、どちらか片方だけに進む出口 */
+const BRANCHES = [
+  ["true", "false"],
+  ["then", "else"],
+] as const;
+
+/** 対象の部品がつながっていれば、だれに効くか */
+function aimOf({ nodes, edges }: EffectGraphV1, id: string) {
+  const wire = edges.find((edge) => edge.to === id && edge.toPort === "target");
+  const aim = nodes.find((node) => node.id === wire?.from);
+  return aim?.type === "target.select" ? aim.params.mode : undefined;
+}
+
+/** 使った人だけが受けるダメージか */
+function isRecoil(graph: EffectGraphV1, node: EffectNode): boolean {
+  return (
+    node.type === "action.deal_damage" &&
+    (node.params.selfDamage === true || aimOf(graph, node.id) === "self")
+  );
+}
+
+/**
+ * 1 回使ったときに届く大きさ。順に起こることは足し、分かれ道では大きいほうだけを数える。
+ * 対戦での合計のしかた（`takeTurn` と `defend`）にそろえてある。
+ */
+function largestTotal(
+  { nodes, edges }: EffectGraphV1,
+  hook: "action.declared" | "defense.resolve",
+  sizeOf: (node: EffectNode) => number,
+): number {
+  const known = new Map<string, number>();
+  const totalFrom = (id: string): number => {
+    const seen = known.get(id);
+    if (seen !== undefined) return seen;
+    known.set(id, 0);
+    const node = nodes.find((one) => one.id === id);
+    if (!node) return 0;
+    const after = (port: string) =>
+      edges
+        .filter((edge) => edge.from === id && edge.fromPort === port)
+        .reduce((sum, edge) => sum + totalFrom(edge.to), 0);
+    const total =
+      sizeOf(node) +
+      after("flow") +
+      BRANCHES.reduce((sum, [yes, no]) => sum + Math.max(after(yes), after(no)), 0);
+    known.set(id, total);
+    return total;
+  };
+  return nodes
+    .filter((node) => node.type === "trigger.on_event" && node.params.event === hook)
+    .reduce((sum, node) => sum + totalFrom(node.id), 0);
+}
+
 /**
  * 効果グラフから、カードの使い方（対象・攻撃の大きさ・防ぎ方など）を読み取る。
  *
@@ -73,11 +126,8 @@ export function inferCardMechanics(
         break;
       }
       case "action.deal_damage": {
-        if (node.params.selfDamage) break;
+        if (isRecoil(effectGraph, node)) break;
         mechanics.isAttack = true;
-        if (node.params.kind !== "percent") {
-          mechanics.attack = Math.max(mechanics.attack, node.params.amount);
-        }
         mechanics.hitRate = Math.min(mechanics.hitRate, node.params.hitRate ?? 1);
         mechanics.isPlus ||= node.params.plus === true;
         break;
@@ -87,7 +137,6 @@ export function inferCardMechanics(
         break;
       case "action.mitigate":
         mechanics.isDefense = true;
-        mechanics.guard += node.params.amount ?? 0;
         mechanics.guardStyle ??= "block";
         break;
       case "action.reflect":
@@ -108,6 +157,17 @@ export function inferCardMechanics(
         break;
     }
   }
+
+  mechanics.attack = largestTotal(effectGraph, "action.declared", (node) =>
+    node.type === "action.deal_damage" &&
+    node.params.kind !== "percent" &&
+    !isRecoil(effectGraph, node)
+      ? node.params.amount
+      : 0,
+  );
+  mechanics.guard = largestTotal(effectGraph, "defense.resolve", (node) =>
+    node.type === "action.mitigate" ? (node.params.amount ?? 0) : 0,
+  );
 
   // ＋攻は、1 人を狙う武器だけの性質
   mechanics.isPlus &&= category === "weapon" && mechanics.targetScope !== "aoe";

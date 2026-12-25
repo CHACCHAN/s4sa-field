@@ -1,16 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { OFFICIAL_CARDS, validateEffectGraph } from "@s4sa-field/shared";
 import { arrange, prepareGraph } from "../src/editor/layout";
+import { changeKind } from "../src/editor/NodeParamEditor";
 import {
   describePart,
   duplicatePart,
   insertPart,
+  MAX_DESCRIPTION,
   removePart,
   removeWire,
   updatePart,
 } from "../src/editor/partOps";
 import { PART_GROUPS } from "../src/editor/parts";
-import { cardDefinitionToDraft, createStarterDraft } from "../src/editor/types";
+import {
+  cardDefinitionToDraft,
+  createStarterDraft,
+  pushHistory,
+  redoHistory,
+  undoHistory,
+} from "../src/editor/types";
 
 const starter = () => {
   const draft = createStarterDraft();
@@ -132,6 +140,34 @@ describe("部品を直す・消す・写す", () => {
     expect(next.effectGraph.nodes).toEqual(base.effectGraph.nodes);
   });
 
+  test("防具に足した部品は、攻撃されたときに働く", () => {
+    const boots = OFFICIAL_CARDS.find((card) => card.name === "革の頭巾");
+    if (!boots) throw new Error("革の頭巾");
+    const base = cardDefinitionToDraft(boots);
+    const armor = { ...base, effectGraph: prepareGraph(base.effectGraph, false) };
+    for (const part of [partOf("gain", "heal"), partOf("status", "cold")]) {
+      const { draft, nodeId } = insertPart(armor, part, here);
+      const { nodes, edges } = draft.effectGraph;
+      const starts = nodes.filter((node) => node.type === "trigger.on_event");
+      expect(starts.map((node) => node.params)).toEqual([{ event: "defense.resolve" }]);
+      expect(edges.some((edge) => edge.to === nodeId && edge.toPort === "flow")).toBe(true);
+      expect(errorsOf(draft)).toEqual([]);
+    }
+    const healed = insertPart(armor, partOf("gain", "heal"), here).draft.effectGraph;
+    const aims = healed.nodes.flatMap((n) => (n.type === "target.select" ? n.params.mode : []));
+    expect(aims).not.toContain("attacker");
+    expect(insertPart(armor, partOf("status", "cold"), here).draft.description).toContain(
+      "攻撃した人に風邪をつける。",
+    );
+  });
+
+  test("説明文は、上限を超えるところからは書き足さない", () => {
+    let draft = starter();
+    let nodeId = "dmg1";
+    for (let i = 0; i < 60; i++) ({ draft, nodeId } = duplicatePart(draft, nodeId));
+    expect(draft.description.length).toBeLessThanOrEqual(MAX_DESCRIPTION);
+  });
+
   test("流れを組むだけの部品は、説明文に何も足さない", () => {
     const { draft, nodeId } = insertPart(starter(), partOf("branch", "chance"), here);
     const node = draft.effectGraph.nodes.find((n) => n.id === nodeId);
@@ -148,4 +184,22 @@ describe("並べ方", () => {
       }
     });
   }
+});
+
+test("保存したあとに戻しても、同じカードのまま中身だけが戻る", () => {
+  const first = createStarterDraft();
+  const edited = pushHistory({ past: [], present: first, future: [] }, { ...first, price: 20 });
+  const saved = { persistedId: "c1", graphId: "g1", revision: 1, status: "published" } as const;
+  const undone = undoHistory({ ...edited, present: { ...edited.present, ...saved } });
+  expect(undone.present).toMatchObject({ ...saved, price: first.price });
+  expect(redoHistory(undone).present).toMatchObject({ ...saved, price: 20 });
+});
+
+test("量と割合を切り替えると、同じくらいの大きさに直る", () => {
+  expect(changeKind({ amount: 8, kind: "flat" }, "percent")).toEqual({
+    kind: "percent",
+    amount: 0.2,
+  });
+  expect(changeKind({ amount: 0.2, kind: "percent" }, "flat")).toEqual({ kind: "flat", amount: 8 });
+  expect(changeKind({ amount: 8, kind: "flat" }, "pierce")).toEqual({ kind: "pierce" });
 });

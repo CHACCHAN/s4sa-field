@@ -4,8 +4,11 @@ import {
   createInitialMatchState,
   DEFAULT_MATCH_CONFIG,
   decideCpuCommand,
+  type EffectGraphV1,
   getValidTargets,
   getWaitingPlayer,
+  IR_VERSION,
+  inferCardMechanics,
   type MatchState,
   maskEventsForPlayer,
   maskMatchStateForPlayer,
@@ -585,3 +588,106 @@ const FIRST_HAND = [
   "両替",
   "紅蓮の火球",
 ];
+
+describe("工房のカードでも、札の数字と結果が合う", () => {
+  type Node = EffectGraphV1["nodes"][number];
+  const flow = (from: string, to: string, fromPort = "flow") => ({
+    from,
+    fromPort,
+    to,
+    toPort: "flow",
+  });
+  const hit = (id: string, amount: number, extra = {}): Node => ({
+    id,
+    type: "action.deal_damage",
+    params: { amount, element: "none", kind: "flat", ...extra },
+  });
+  const start: Node = { id: "t", type: "trigger.on_event", params: { event: "action.declared" } };
+  const graphOf = (nodes: Node[], edges: EffectGraphV1["edges"]): EffectGraphV1 => ({
+    irVersion: IR_VERSION,
+    id: "g",
+    nodes: [start, ...nodes],
+    edges,
+  });
+  const attackOf = (graph: EffectGraphV1) => inferCardMechanics(graph, "weapon");
+
+  test("続けて当たるダメージは足し、分かれ道では大きいほうを取る", () => {
+    const twice = graphOf([hit("a", 8), hit("b", 8)], [flow("t", "a"), flow("a", "b")]);
+    expect(attackOf(twice).attack).toBe(16);
+    const either = graphOf(
+      [{ id: "c", type: "cond.chance", params: { probability: 0.5 } }, hit("a", 8), hit("b", 3)],
+      [flow("t", "c"), flow("c", "a", "true"), flow("c", "b", "false")],
+    );
+    expect(attackOf(either).attack).toBe(8);
+  });
+
+  test("自分だけが受けるダメージは、攻撃に数えない", () => {
+    const graph = graphOf(
+      [hit("a", 8), { id: "s", type: "target.select", params: { mode: "self" } }],
+      [flow("t", "a"), { from: "s", fromPort: "target", to: "a", toPort: "target" }],
+    );
+    expect(attackOf(graph)).toMatchObject({ isAttack: false, attack: 0, targetScope: "self" });
+  });
+
+  test("割合の反動は、はじめの HP に対する大きさで受ける", () => {
+    const state = setUp([{ hand: ["鉄の剣"], hp: 40 }, {}]);
+    const sword = cardOf("鉄の剣");
+    const effectGraph = graphOf(
+      [hit("a", 8), hit("r", 0.2, { kind: "percent", selfDamage: true })],
+      [flow("t", "a"), flow("a", "r")],
+    );
+    const registry = {
+      ...OFFICIAL_REGISTRY,
+      cards: { ...OFFICIAL_REGISTRY.cards, [sword.id]: { ...sword, effectGraph } },
+    };
+    const command = {
+      type: "play_card",
+      playerId: "a",
+      cardIndex: 0,
+      targetPlayerId: "b",
+    } as const;
+    expect(playerOf(step(state, command, registry).nextState, "a").hp).toBe(32);
+  });
+});
+
+describe("上限を超えない", () => {
+  test("CPU の両替は、入りきらない分を MP に残す", () => {
+    const state = setUp([{ hand: ["両替"], hp: 22, mp: 90, gold: 99, isCpu: true }, {}]);
+    const { nextState } = step(
+      state,
+      decideCpuCommand(state, "a", OFFICIAL_REGISTRY),
+      OFFICIAL_REGISTRY,
+    );
+    const { hp, mp, gold } = playerOf(nextState, "a");
+    expect(hp + mp + gold).toBe(211);
+    expect(Math.max(mp, gold)).toBeLessThanOrEqual(99);
+  });
+
+  test("奇跡だけで手札がいっぱいの人に売ると、いちばん古い奇跡が消える", () => {
+    const kept = Array.from({ length: DEFAULT_MATCH_CONFIG.maxHandSize }, () => ({
+      id: cardId("紅蓮の火球"),
+      kept: true,
+    }));
+    const state = setUp([{ hand: ["売る", "鉄の剣"] }, { hand: kept }]);
+    const { hand } = playerOf(
+      play(state, "a", ["売る", "鉄の剣"], { targetPlayerId: "b" }).nextState,
+      "b",
+    );
+    expect(hand).toHaveLength(DEFAULT_MATCH_CONFIG.maxHandSize);
+    expect(hand.at(-1)?.id).toBe(cardId("鉄の剣"));
+  });
+
+  test("関係のない人が抜けても、防御をたずね直さない", () => {
+    const state = play(setUp([{ hand: ["鉄の剣"] }, {}, {}]), "a", ["鉄の剣"], {
+      targetPlayerId: "b",
+    }).nextState;
+    expect(state.phase).toBe("defense_prompt");
+    const { nextState, events } = step(
+      state,
+      { type: "surrender", playerId: "c" },
+      OFFICIAL_REGISTRY,
+    );
+    expect(nextState.phase).toBe("defense_prompt");
+    expect(events.some((event) => event.type === "defense.prompted")).toBe(false);
+  });
+});

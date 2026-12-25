@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   type ApiError,
+  createOfficialRegistry,
+  getWaitingPlayer,
   type MaskedMatchView,
   NODE_CATALOG,
   OFFICIAL_CARDS,
@@ -318,6 +320,81 @@ describe("match service", () => {
     }
     // 以前の上限（80 手）では足りない長さの戦いも含まれている
     expect(longest).toBeGreaterThan(200);
+  });
+
+  const startThree = async (service: MatchService) => {
+    const { matchId } = await service.startOnlineMatch({
+      mode: "online",
+      seed: 5,
+      players: ["a", "b", "c"].map((id) => ({ id, name: id.toUpperCase(), isCpu: false })),
+    });
+    return matchId;
+  };
+
+  test("ほかの人が抜けても、選んでいる人の持ち時間は巻き戻らない", async () => {
+    const { store, service } = makeService();
+    const matchId = await startThree(service);
+    const record = assertPresent(await store.getMatch(matchId), "record");
+    const waiting = getWaitingPlayer(record.state)?.id;
+    const leaver = assertPresent(
+      ["a", "b", "c"].find((id) => id !== waiting),
+      "leaver",
+    );
+    const turnDeadlineAt = new Date(Date.now() + 5_000).toISOString();
+    await store.saveMatch({ ...record, turnDeadlineAt }, []);
+    const left = await service.leaveMatch(leaver, matchId);
+    expect(left.turnDeadlineAt).toBe(turnDeadlineAt);
+    expect(assertPresent(left.turnRemainingMs, "remaining")).toBeLessThanOrEqual(5_000);
+  });
+
+  test("ほかの人の控えの鍵を送っても、その人への返事は返らない", async () => {
+    const { store, service } = makeService();
+    const matchId = await startThree(service);
+    const { state } = assertPresent(await store.getMatch(matchId), "record");
+    const first = assertPresent(getWaitingPlayer(state)?.id, "waiting");
+    const other = first === "a" ? "b" : "a";
+    const pray = (id: string) =>
+      service.submitAction(id, matchId, "same", state.version, { type: "pray" });
+    const mine = await pray(first);
+    expect(await pray(first)).toEqual(mine);
+    expect(pray(other)).rejects.toMatchObject({ status: 409 });
+  });
+
+  test("CPUの手が拒まれても、対戦は先へ進む", async () => {
+    const store = new InMemoryMatchStore();
+    const official = createOfficialRegistry();
+    let broken = false;
+    const cards = Object.fromEntries(
+      Object.entries(official.cards).map(([id, card]) => [
+        id,
+        Object.defineProperty({ ...card }, "costMp", {
+          enumerable: true,
+          get() {
+            // CPU が手を考えるときだけ失敗させる
+            if (broken && new Error().stack?.includes("decideCpuCommand"))
+              throw new Error("broken");
+            return card.costMp;
+          },
+        }),
+      ]),
+    );
+    const service = new MatchService({
+      env,
+      store,
+      logger: createSilentLogger(),
+      baseRegistry: { ...official, cards },
+    });
+    const { view } = await service.startPracticeMatch(human, { playerCount: 2, seed: 3 });
+    broken = true;
+    const action = view.phase === "defense_prompt" ? "submitDefense" : "submitAction";
+    const next =
+      action === "submitDefense"
+        ? await service.submitDefense(human.id, view.matchId, undefined, view.version, [])
+        : await service.submitAction(human.id, view.matchId, undefined, view.version, {
+            type: "pray",
+          });
+    expect(next.view.waitingForPlayerId).toBe(human.id);
+    expect(next.view.version).toBeGreaterThan(view.version);
   });
 
   test("前のルールで始まった対戦は、見つからないものとして片づける", async () => {

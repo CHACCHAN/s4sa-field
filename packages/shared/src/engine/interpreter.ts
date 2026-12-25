@@ -313,8 +313,17 @@ export function giveCard(
   player: PlayerState,
   cardId: string,
 ): void {
-  if (player.hand.length >= state.config.maxHandSize) discardRandomCard(state, events, player);
+  if (player.hand.length >= state.config.maxHandSize) {
+    if (player.hand.every((held) => held.kept)) dropOldestKept(state, events, player);
+    else discardRandomCard(state, events, player);
+  }
   player.hand.push({ id: cardId });
+}
+
+/** 起こした奇跡だけで手札が埋まっているときは、いちばん古いものを手放す */
+function dropOldestKept(state: MatchState, events: BattleEvent[], player: PlayerState): void {
+  const [oldest] = player.hand.splice(0, 1);
+  if (oldest) pushLost(state, events, player, oldest);
 }
 
 export function discardRandomCard(
@@ -326,6 +335,15 @@ export function discardRandomCard(
   const lost = pickRandom(state, loose);
   if (!lost) return;
   player.hand = player.hand.filter((held) => held !== lost);
+  pushLost(state, events, player, lost);
+}
+
+function pushLost(
+  state: MatchState,
+  events: BattleEvent[],
+  player: PlayerState,
+  lost: HandCard,
+): void {
   pushEvent(state, events, {
     type: "card.discarded",
     actorId: player.id,
@@ -494,7 +512,7 @@ export function markPlayerDefeated(
 }
 
 /** 割合は、はじめの HP に対する大きさ */
-function toHp(state: MatchState, amount: number, kind: DamageKind): number {
+export function toHp(state: MatchState, amount: number, kind: DamageKind): number {
   return Math.max(0, Math.round(kind === "percent" ? state.config.defaultHp * amount : amount));
 }
 

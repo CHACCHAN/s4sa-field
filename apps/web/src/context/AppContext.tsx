@@ -18,6 +18,7 @@ import {
 } from "react";
 import { api } from "../lib/api";
 import { describeError } from "../lib/errors";
+import { mayLeave } from "../lib/leaveGuard";
 import { type AppRoute, getCurrentRoute, normalizeRoute } from "../lib/router";
 
 export interface NoticeMessage {
@@ -107,7 +108,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [route]);
 
   useEffect(() => {
-    const handlePopState = () => showRoute(getCurrentRoute());
+    const handlePopState = () => {
+      if (mayLeave()) showRoute(getCurrentRoute());
+      else window.history.pushState(null, "", shownRoute.current);
+    };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, [showRoute]);

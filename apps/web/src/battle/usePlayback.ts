@@ -183,6 +183,8 @@ export function usePlayback({
     (nextView: MaskedMatchView, incoming: readonly BattleEvent[]): boolean => {
       if (nextView.version < versionRef.current) return false;
       const fresh = incoming.filter((event) => event.seq > lastEventSeqRef.current);
+      const { phase, waitingForPlayerId } = latestRef.current;
+      const answered = phase === "defense_prompt" && waitingForPlayerId === nextView.viewerPlayerId;
       versionRef.current = nextView.version;
       lastEventSeqRef.current = Math.max(lastEventSeqRef.current, nextView.lastEventSeq);
       latestRef.current = nextView;
@@ -194,7 +196,9 @@ export function usePlayback({
         fastRef.current,
         timed ? MAX_PLAYBACK_MS.timed : MAX_PLAYBACK_MS.practice,
       );
-      for (const seq of blowsToAccept(fresh, nextView.viewerPlayerId)) blowsRef.current.add(seq);
+      for (const seq of blowsToAccept(fresh, nextView.viewerPlayerId, answered)) {
+        blowsRef.current.add(seq);
+      }
       if (timerRef.current !== null || awaitingRef.current) return true;
       if (stepsRef.current.length === 0) {
         settle();

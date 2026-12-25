@@ -1,8 +1,15 @@
 import type { BalanceReport, EffectGraphV1 } from "@s4sa-field/shared";
 import { useEffect, useState } from "react";
-import { api } from "../lib/api";
+import { ApiRequestError, api } from "../lib/api";
 import { describeError } from "../lib/errors";
 import type { EditorCardDraft } from "./types";
+
+const RETRY_MS = 3000;
+
+/** 通信やサーバーの一時的な失敗か。カードのまちがいではないので、保存を止めずに確かめ直す */
+function isTemporary(err: unknown): boolean {
+  return !(err instanceof ApiRequestError) || err.status >= 500 || err.status === 429;
+}
 
 /** 編集中のカードの強さを、手が止まるたびに測り直す。 */
 export function useBalanceReport(draft: EditorCardDraft, enabled: boolean) {
@@ -13,7 +20,8 @@ export function useBalanceReport(draft: EditorCardDraft, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    const timer = window.setTimeout(async () => {
+    let timer = 0;
+    const measure = async () => {
       try {
         const next = await api.evaluateCardBalance({
           effectGraph: { ...effectGraph, id: graphId },
@@ -27,9 +35,13 @@ export function useBalanceReport(draft: EditorCardDraft, enabled: boolean) {
         setReport(next);
         setError(null);
       } catch (err) {
-        if (!cancelled) setError(describeError(err, "強さを計算できませんでした。"));
+        if (cancelled) return;
+        const temporary = isTemporary(err);
+        setError(temporary ? null : describeError(err, "強さを計算できませんでした。"));
+        if (temporary) timer = window.setTimeout(measure, RETRY_MS);
       }
-    }, 300);
+    };
+    timer = window.setTimeout(measure, 300);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -45,14 +57,19 @@ export function useWiringError(graph: EffectGraphV1, enabled: boolean): string |
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    const timer = window.setTimeout(async () => {
+    let timer = 0;
+    const check = async () => {
       try {
         const { errors } = await api.validateEffectGraph({ effectGraph: graph });
         if (!cancelled) setMessage(errors?.[0]?.message ?? null);
       } catch (err) {
-        if (!cancelled) setMessage(describeError(err, "配線を確かめられませんでした。"));
+        if (cancelled) return;
+        const temporary = isTemporary(err);
+        setMessage(temporary ? null : describeError(err, "配線を確かめられませんでした。"));
+        if (temporary) timer = window.setTimeout(check, RETRY_MS);
       }
-    }, 300);
+    };
+    timer = window.setTimeout(check, 300);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);

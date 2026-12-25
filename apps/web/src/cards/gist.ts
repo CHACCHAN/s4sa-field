@@ -21,6 +21,7 @@ type GistCard = Pick<
   | "name"
   | "category"
   | "effectGraph"
+  | "isAttack"
   | "attack"
   | "isPlus"
   | "targetScope"
@@ -43,7 +44,9 @@ export function cardGist(card: GistCard): CardGist {
   if (find("action.instant_defeat")) {
     return { label: "即死", value: chance ? percent(chance) : undefined };
   }
-  if (card.attack > 0) {
+  const hit = find("action.deal_damage");
+  const ratio = hit?.kind === "percent" && !hit.selfDamage ? hit.amount : 0;
+  if (card.attack > 0 || (card.isAttack && ratio > 0)) {
     // 当たり外れで大きさが変わる攻撃は、いちばん大きいときの確率も添えられないので最大だけを出す
     const label = card.isPlus ? "＋攻" : card.targetScope === "aoe" ? "全員" : "攻";
     const also = !card.guardStyle
@@ -51,7 +54,7 @@ export function cardGist(card: GistCard): CardGist {
       : card.guardStyle === "block"
         ? { label: "守", value: `${card.guard}` }
         : { label: SHORT_GUARDS[card.guardStyle] };
-    return { label, value: `${card.attack}`, also };
+    return { label, value: card.attack > 0 ? `${card.attack}` : percent(ratio), also };
   }
 
   if (card.guardStyle && card.guardStyle !== "block") {
@@ -65,7 +68,12 @@ export function cardGist(card: GistCard): CardGist {
   }
 
   const heal = find("action.heal");
-  if (heal) return { label: "回復", value: `${heal.amount}` };
+  if (heal) {
+    return {
+      label: "回復",
+      value: heal.kind === "percent" ? percent(heal.amount) : `${heal.amount}`,
+    };
+  }
   const resource = find("action.resource");
   if (resource) {
     return {

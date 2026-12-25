@@ -124,6 +124,13 @@ describe("maskEventsForPlayer", () => {
     expect(masked.every((e) => e.cardId === undefined)).toBe(true);
   });
 
+  test("hides the name of a card an opponent lost to a full hand", () => {
+    const lost = { ...discarded, message: "相手の「鉄の剣」は、力を失って消えた" };
+    expect(maskEventsForPlayer([lost], "p1")[0]?.message).toBe(
+      "相手のカードが1枚、力を失って消えた",
+    );
+  });
+
   test("keeps the details for the player who owns the hand", () => {
     expect(maskEventsForPlayer([drawn, discarded], "p2")).toEqual([drawn, discarded]);
   });

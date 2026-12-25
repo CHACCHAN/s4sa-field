@@ -369,11 +369,14 @@ export function evaluateCardBalance(
           });
         }
         const weight = resource === "max_hp" ? 0.9 : resource === "mp" ? 0.8 : 0.4;
-        if (amount >= 0) {
-          positivePower += amount * weight * prob;
-        } else {
-          rawDrawbackDiscount += Math.abs(amount) * weight * 0.75 * prob;
-        }
+        const targetMode = resolveTargetMode(node.id);
+        const value = Math.abs(amount) * weight * prob;
+        // 自分から減るのは弱点、相手から減らすのは強み
+        const isOwn =
+          targetMode === "self" || (input.category === "armor" && targetMode === "selected");
+        if (amount >= 0) positivePower += value;
+        else if (isOwn) rawDrawbackDiscount += value * 0.75;
+        else positivePower += value * getScopeMultiplier(targetMode);
         break;
       }
 

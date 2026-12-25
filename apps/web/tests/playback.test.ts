@@ -88,7 +88,7 @@ describe("対戦の順送り再生", () => {
       targetId: VIEWER,
       ...extra,
     });
-    const blows = (...events: BattleEvent[]) => blowsToAccept(events, VIEWER);
+    const blows = (...events: BattleEvent[]) => blowsToAccept(events, VIEWER, false);
     // 災いは、たずねられずに届く。続けて 2 つ付いても、止まるのは 1 回
     expect(
       blows(
@@ -101,7 +101,17 @@ describe("対戦の順送り再生", () => {
     // 売りつけられて HP で払うときは、払う前に止まる
     expect(blows(at(1, "trade.sold"), at(2, "damage.applied"))).toEqual([1]);
     // 防ぐかどうかを答えた攻撃の続き
-    expect(blows(at(1, "defense.resolved"), at(2, "damage.applied"))).toEqual([]);
+    const rest = [at(1, "defense.resolved"), at(2, "damage.applied")];
+    expect(blowsToAccept(rest, VIEWER, true)).toEqual([]);
+    // ほかの人が防いだあとに、分散で回ってきたダメージ
+    expect(blowsToAccept(rest, VIEWER, false)).toEqual([2]);
+    expect(
+      blowsToAccept(
+        [...rest, at(3, "defense.prompted", { targetId: "p3" }), at(4, "damage.applied")],
+        VIEWER,
+        true,
+      ),
+    ).toEqual([4]);
     expect(blows(at(1, "action.declared"), at(2, "defense.prompted"))).toEqual([]);
     // 加護や、ほかの人に起きたこと、自分の反動
     expect(

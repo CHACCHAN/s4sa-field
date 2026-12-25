@@ -234,6 +234,14 @@ describe("強さの目安", () => {
     expect(evaluate(recoil)).toMatchObject({ positivePower: 10, drawbackDiscount: 5, netPower: 5 });
   });
 
+  it("MPを減らすのは、相手からなら強み、自分からなら弱点に数える", () => {
+    const drain = { id: "mp", type: "action.resource", params: { resource: "mp", amount: -10 } };
+    const power = (target: string) =>
+      evaluate(aimedAt(graphOf(hit(20), drain as EffectGraphV1["nodes"][number]), target, "mp"));
+    expect(power("enemy").netPower).toBeGreaterThan(20);
+    expect(power("me").netPower).toBeLessThan(20);
+  });
+
   it("加護は自分か選んだ人に、災いは相手につけたときだけ強さに数える", () => {
     const status = (statusId: string, target: string) =>
       evaluate(

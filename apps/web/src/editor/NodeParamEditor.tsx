@@ -13,6 +13,7 @@ import {
   COMPARE_OPS,
   DAMAGE_KINDS,
   DEFAULT_BLESSING_TURNS,
+  DEFAULT_MATCH_CONFIG,
   ELEMENTS,
   EVENT_HOOKS,
   isBlessing,
@@ -22,6 +23,7 @@ import {
 } from "@s4sa-field/shared";
 import { ELEMENT_META } from "../battle/labels";
 import { INPUT_CLASS, Notice } from "../components/ui";
+import { NumberInput } from "./NumberInput";
 import {
   COMPARE_OP_LABELS,
   EVENT_LABELS,
@@ -31,6 +33,17 @@ import {
 } from "./nodeLabels";
 
 const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-1.5`;
+
+/** 量と割合を切り替えるときは、はじめの HP をもとに、同じくらいの大きさへ直す */
+export function changeKind(params: { amount: number; kind: DamageKind }, kind: DamageKind) {
+  const { defaultHp } = DEFAULT_MATCH_CONFIG;
+  const wasPercent = params.kind === "percent";
+  if (wasPercent === (kind === "percent")) return { kind };
+  const amount = wasPercent
+    ? Math.round(params.amount * defaultHp)
+    : Math.min(100, Math.round((params.amount / defaultHp) * 100)) / 100;
+  return { kind, amount };
+}
 
 function FieldLabel({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -120,17 +133,11 @@ export function NodeParamEditor({
                 onChange={(e) => updateParams({ probability: Number(e.target.value) })}
                 className="flex-1 accent-ink"
               />
-              <input
-                type="number"
-                min={0}
-                max={1}
-                step={0.05}
+              <NumberInput
+                percent
+                max={100}
                 value={node.params.probability}
-                onChange={(e) =>
-                  updateParams({
-                    probability: Math.max(0, Math.min(1, Number(e.target.value) || 0)),
-                  })
-                }
+                onChange={(probability) => updateParams({ probability })}
                 className={`${INPUT_CLS} !w-20`}
               />
             </div>
@@ -239,11 +246,9 @@ export function NodeParamEditor({
               </select>
             </FieldLabel>
             <FieldLabel label="残り人数">
-              <input
-                type="number"
-                min={0}
+              <NumberInput
                 value={node.params.count}
-                onChange={(e) => updateParams({ count: Math.max(0, Number(e.target.value) || 0) })}
+                onChange={(count) => updateParams({ count })}
                 className={INPUT_CLS}
               />
             </FieldLabel>
@@ -314,15 +319,12 @@ export function NodeParamEditor({
         return (
           <div className="space-y-2">
             <div className="grid grid-cols-3 gap-2">
-              <FieldLabel label={node.params.kind === "percent" ? "割合（0〜1）" : "ダメージ量"}>
-                <input
-                  type="number"
-                  min={0}
-                  step={node.params.kind === "percent" ? 0.05 : 1}
+              <FieldLabel label={node.params.kind === "percent" ? "割合（%）" : "ダメージ量"}>
+                <NumberInput
+                  percent={node.params.kind === "percent"}
+                  max={node.params.kind === "percent" ? 100 : undefined}
                   value={node.params.amount}
-                  onChange={(e) =>
-                    updateParams({ amount: Math.max(0, Number(e.target.value) || 0) })
-                  }
+                  onChange={(amount) => updateParams({ amount })}
                   className={INPUT_CLS}
                 />
               </FieldLabel>
@@ -332,7 +334,9 @@ export function NodeParamEditor({
               <FieldLabel label="種別">
                 <select
                   value={node.params.kind}
-                  onChange={(e) => updateParams({ kind: e.target.value as DamageKind })}
+                  onChange={(e) =>
+                    updateParams(changeKind(node.params, e.target.value as DamageKind))
+                  }
                   className={INPUT_CLS}
                 >
                   {DAMAGE_KINDS.map((k) => (
@@ -389,20 +393,21 @@ export function NodeParamEditor({
       case "action.heal":
         return (
           <div className="grid grid-cols-2 gap-2">
-            <FieldLabel label={node.params.kind === "percent" ? "回復する割合（0〜1）" : "回復量"}>
-              <input
-                type="number"
-                min={0}
-                step={node.params.kind === "percent" ? 0.05 : 1}
+            <FieldLabel label={node.params.kind === "percent" ? "回復する割合（%）" : "回復量"}>
+              <NumberInput
+                percent={node.params.kind === "percent"}
+                max={node.params.kind === "percent" ? 100 : undefined}
                 value={node.params.amount}
-                onChange={(e) => updateParams({ amount: Math.max(0, Number(e.target.value) || 0) })}
+                onChange={(amount) => updateParams({ amount })}
                 className={INPUT_CLS}
               />
             </FieldLabel>
             <FieldLabel label="種別">
               <select
                 value={node.params.kind}
-                onChange={(e) => updateParams({ kind: e.target.value })}
+                onChange={(e) =>
+                  updateParams(changeKind(node.params, e.target.value as DamageKind))
+                }
                 className={INPUT_CLS}
               >
                 <option value="flat">決まった量</option>
@@ -426,10 +431,10 @@ export function NodeParamEditor({
               </select>
             </FieldLabel>
             <FieldLabel label="量（マイナスで減る）">
-              <input
-                type="number"
+              <NumberInput
+                min={Number.NEGATIVE_INFINITY}
                 value={node.params.amount}
-                onChange={(e) => updateParams({ amount: Number(e.target.value) || 0 })}
+                onChange={(amount) => updateParams({ amount })}
                 className={INPUT_CLS}
               />
             </FieldLabel>
@@ -439,11 +444,10 @@ export function NodeParamEditor({
       case "action.draw":
         return (
           <FieldLabel label="枚数">
-            <input
-              type="number"
+            <NumberInput
               min={1}
               value={node.params.count}
-              onChange={(e) => updateParams({ count: Math.max(1, Number(e.target.value) || 1) })}
+              onChange={(count) => updateParams({ count })}
               className={INPUT_CLS}
             />
           </FieldLabel>
@@ -453,11 +457,10 @@ export function NodeParamEditor({
         return (
           <div className="grid grid-cols-2 gap-2">
             <FieldLabel label="枚数">
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 value={node.params.count}
-                onChange={(e) => updateParams({ count: Math.max(1, Number(e.target.value) || 1) })}
+                onChange={(count) => updateParams({ count })}
                 className={INPUT_CLS}
               />
             </FieldLabel>
@@ -479,26 +482,18 @@ export function NodeParamEditor({
         return (
           <div className="grid grid-cols-2 gap-2">
             <FieldLabel label="減らす量">
-              <input
-                type="number"
-                min={0}
+              <NumberInput
                 value={node.params.amount ?? 0}
-                onChange={(e) => updateParams({ amount: Math.max(0, Number(e.target.value) || 0) })}
+                onChange={(amount) => updateParams({ amount })}
                 className={INPUT_CLS}
               />
             </FieldLabel>
-            <FieldLabel label="減らす割合（0〜1）">
-              <input
-                type="number"
-                min={0}
-                max={1}
-                step={0.05}
+            <FieldLabel label="減らす割合（%）">
+              <NumberInput
+                percent
+                max={100}
                 value={node.params.ratio ?? 0}
-                onChange={(e) =>
-                  updateParams({
-                    ratio: Math.max(0, Math.min(1, Number(e.target.value) || 0)),
-                  })
-                }
+                onChange={(ratio) => updateParams({ ratio })}
                 className={INPUT_CLS}
               />
             </FieldLabel>
@@ -558,13 +553,10 @@ export function NodeParamEditor({
             </FieldLabel>
             {isBlessing(node.params.statusId) ? (
               <FieldLabel label="続く長さ（自分の番の回数）">
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   value={node.params.turns ?? DEFAULT_BLESSING_TURNS}
-                  onChange={(e) =>
-                    updateParams({ turns: Math.max(1, Number(e.target.value) || 1) })
-                  }
+                  onChange={(turns) => updateParams({ turns })}
                   className={INPUT_CLS}
                 />
               </FieldLabel>

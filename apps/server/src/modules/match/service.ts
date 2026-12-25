@@ -53,6 +53,8 @@ export interface MatchResponse {
   view: MaskedMatchView;
   events: BattleEvent[];
   turnDeadlineAt: string | null;
+  /** 締め切りまでの残り。端末の時計がずれていても正しく数えられるように送る */
+  turnRemainingMs: number | null;
 }
 
 /** 対戦がいまどうなっているか。記録が残っていなければ `missing`。 */
@@ -199,8 +201,7 @@ export class MatchService {
       if (!cpuId) {
         break;
       }
-      const cmd = decideCpuCommand(state, cpuId, registry);
-      const stepped = step(state, cmd, registry);
+      const stepped = this.stepCpu(state, cpuId, registry);
       state = stepped.nextState;
       events.push(...stepped.events);
     }
@@ -209,6 +210,23 @@ export class MatchService {
     }
 
     return { state, events };
+  }
+
+  /** CPU の手が審判に拒まれても、必ず通る手に替えて対戦を止めない。 */
+  private stepCpu(state: MatchState, cpuId: string, registry: EffectRegistry) {
+    try {
+      return step(state, decideCpuCommand(state, cpuId, registry), registry);
+    } catch (err) {
+      this.deps.logger.error("CPU command was rejected", {
+        matchId: state.matchId,
+        error: serializeError(err),
+      });
+      const fallback: PlayerCommand =
+        state.phase === "defense_prompt"
+          ? { type: "defend", playerId: cpuId, cardIndexes: [] }
+          : { type: "pray", playerId: cpuId };
+      return step(state, fallback, registry);
+    }
   }
 
   private async publishMatchUpdated(state: MatchState): Promise<void> {
@@ -331,7 +349,13 @@ export class MatchService {
       const card = cardId ? registry.cards[cardId] : undefined;
       if (card) view.knownCards[card.id] = card;
     }
-    return { view, events: visibleEvents, turnDeadlineAt: record.turnDeadlineAt ?? null };
+    const turnDeadlineAt = record.turnDeadlineAt ?? null;
+    return {
+      view,
+      events: visibleEvents,
+      turnDeadlineAt,
+      turnRemainingMs: turnDeadlineAt ? Math.max(0, Date.parse(turnDeadlineAt) - Date.now()) : null,
+    };
   }
 
   /**
@@ -520,10 +544,18 @@ export class MatchService {
 
     const advanced = this.advanceCpuLoop(stepped.nextState, registry);
     const newEvents = [...stepped.events, ...advanced.events];
+    // ほかの人が抜けただけなら、選んでいる人の持ち時間は巻き戻さない
+    const stillChoosing =
+      command.type === "surrender" &&
+      advanced.state.phase === record.state.phase &&
+      advanced.state.turn === record.state.turn &&
+      getWaitingPlayer(advanced.state)?.id === getWaitingPlayer(record.state)?.id;
     const updated: StoredMatchRecord = {
       ...record,
       state: advanced.state,
-      turnDeadlineAt: computeDeadline(record.mode, advanced.state, this.deps.env, nowMs),
+      turnDeadlineAt: stillChoosing
+        ? record.turnDeadlineAt
+        : computeDeadline(record.mode, advanced.state, this.deps.env, nowMs),
     };
 
     await this.deps.store.saveMatch(updated, newEvents);
@@ -544,11 +576,13 @@ export class MatchService {
   }): Promise<MatchResponse> {
     return this.withMatchLock(input.matchId, async () => {
       const record = await this.loadOwnedMatch(input.viewerUserId, input.matchId);
+      // 返事には手札が入るので、控えは送った本人のものだけを返す
+      const replayKey = input.idempotencyKey && `${input.viewerUserId}:${input.idempotencyKey}`;
 
-      if (input.idempotencyKey) {
+      if (replayKey) {
         const cached = await this.deps.store.getIdempotencyResponse<MatchResponse>(
           input.matchId,
-          input.idempotencyKey,
+          replayKey,
         );
         if (cached) {
           return cached;
@@ -569,8 +603,8 @@ export class MatchService {
 
       const { updated, newEvents } = await this.applyCommand(record, input.command);
       const response = this.toResponse(updated, input.viewerUserId, newEvents);
-      if (input.idempotencyKey) {
-        await this.deps.store.setIdempotencyResponse(input.matchId, input.idempotencyKey, response);
+      if (replayKey) {
+        await this.deps.store.setIdempotencyResponse(input.matchId, replayKey, response);
       }
       return response;
     });

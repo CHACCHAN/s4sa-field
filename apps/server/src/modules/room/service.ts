@@ -159,8 +159,8 @@ export class RoomService {
       if (existing && existing.view.status !== "closed") {
         return this.changeRoom(existing.view.roomId, async (record) => {
           if (await this.isMatchOver(record)) {
-            this.reopenFor(record, user);
             record.view.settings = settings;
+            this.reopenFor(record, user);
           } else if (!record.view.members.some((m) => m.playerId === user.id)) {
             throw new RoomError(
               409,
@@ -233,8 +233,8 @@ export class RoomService {
       if (view.members.length >= view.settings.maxPlayers) {
         throw new RoomError(409, "ROOM_FULL", "Room is full");
       }
-      const teamId =
-        view.settings.mode === "team" ? (view.members.length % 2 === 0 ? "A" : "B") : null;
+      const sizeOf = (team: string) => view.members.filter((m) => m.teamId === team).length;
+      const teamId = view.settings.mode === "team" ? (sizeOf("B") < sizeOf("A") ? "B" : "A") : null;
       view.members.push(newMember(user, { isHost: false, teamId }));
     });
   }

@@ -1,6 +1,6 @@
 import type { MaskedMatchView } from "@s4sa-field/shared";
 import { SceneArt } from "../components/emblems";
-import { Button } from "../components/ui";
+import { Button, Notice } from "../components/ui";
 import { sceneArt } from "../lib/art";
 import { formatTeamLabel } from "./labels";
 import { didViewerWin } from "./playback";
@@ -10,11 +10,15 @@ export function ResultScreen({
   view,
   backLabel,
   onRestart,
+  restarting = false,
+  restartError,
   onBack,
 }: {
   view: MaskedMatchView;
   backLabel: string;
   onRestart?: () => void;
+  restarting?: boolean;
+  restartError?: string | null;
   onBack: () => void;
 }) {
   const won = didViewerWin(view);
@@ -47,10 +51,15 @@ export function ResultScreen({
             ? `${winnerName}が、${view.turn}ターンで制しました。`
             : `${view.turn}ターンで、全員が倒れました。`}
         </p>
+        {restartError ? (
+          <Notice tone="error" className="mt-5">
+            {restartError}
+          </Notice>
+        ) : null}
         <div className="mt-8 flex flex-wrap justify-center gap-3 short:mt-5 short:justify-start">
           {onRestart ? (
-            <Button variant="primary" size="lg" onClick={onRestart}>
-              もう一度戦う
+            <Button variant="primary" size="lg" disabled={restarting} onClick={onRestart}>
+              {restarting ? "準備しています…" : "もう一度戦う"}
             </Button>
           ) : null}
           <Button size="lg" variant={onRestart ? "quiet" : "primary"} onClick={onBack}>

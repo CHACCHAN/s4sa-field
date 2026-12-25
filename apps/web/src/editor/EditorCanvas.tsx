@@ -2,6 +2,7 @@ import {
   addEdge,
   Background,
   type Connection,
+  type Edge,
   type FinalConnectionState,
   type Node,
   type NodeProps,
@@ -16,7 +17,12 @@ import { Copy, Plus, Scissors, SlidersHorizontal, Trash2, Wrench } from "lucide-
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { HandCard } from "../cards/HandCard";
 import { readPref, writePref } from "../lib/prefs";
-import { effectGraphToFlow, flowToEffectGraph, type IrFlowNode } from "./flowConverter";
+import {
+  effectGraphToFlow,
+  flowToEffectGraph,
+  getCatalogEntry,
+  type IrFlowNode,
+} from "./flowConverter";
 import { IrFlowNodeComponent } from "./IrFlowNode";
 import { duplicatePart, insertPart, type Junction, removePart, removeWire } from "./partOps";
 import { PART_GROUPS } from "./parts";
@@ -183,10 +189,33 @@ export function EditorCanvas({
     setNodes((prev) => changes.applyTo(prev));
   };
 
+  const portTypeOf = (
+    nodeId: string | null,
+    side: "inputs" | "outputs",
+    name: string | null | undefined,
+  ) => {
+    const type = graph.nodes.find((node) => node.id === nodeId)?.type ?? "";
+    return getCatalogEntry(type)?.[side].find((port) => port.name === name)?.type;
+  };
+
+  /** 同じ種類の口どうしだけをつなげる */
+  const canConnect = ({ source, sourceHandle, target, targetHandle }: Connection | Edge) => {
+    const type = portTypeOf(source, "outputs", sourceHandle);
+    return (
+      source !== target && type !== undefined && type === portTypeOf(target, "inputs", targetHandle)
+    );
+  };
+
   const onConnect = (connection: Connection) => {
-    if (connection.source === connection.target) return;
+    if (!canConnect(connection)) return;
+    const { target, targetHandle } = connection;
+    // 流れのほかの口は 1 本しか使わないので、前の線と置き換える
+    const kept =
+      portTypeOf(target, "inputs", targetHandle) === "flow"
+        ? edges
+        : edges.filter((edge) => edge.target !== target || edge.targetHandle !== targetHandle);
     const id = `e_${connection.source}_${connection.sourceHandle}_${connection.target}_${connection.targetHandle}`;
-    commitFlow(nodes, addEdge({ ...connection, id }, edges));
+    commitFlow(nodes, addEdge({ ...connection, id }, kept));
   };
 
   const openMenu = (next: Menu) => {
@@ -376,6 +405,7 @@ export function EditorCanvas({
           if (moved.id !== CARD_ID) commitFlow(nodes, edges);
         }}
         onConnect={onConnect}
+        isValidConnection={canConnect}
         onConnectEnd={onConnectEnd}
         onNodeClick={(_, node) => {
           if (!menu) onOpen(node.id === CARD_ID ? "card" : node.id);

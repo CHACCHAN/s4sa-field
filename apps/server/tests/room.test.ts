@@ -288,6 +288,30 @@ describe("online rooms, locks, timers, and WebSocket hub", () => {
     expect(joined.members.length).toBe(2);
   });
 
+  test("チーム戦では、人が入れ替わっても少ないほうのチームに入る", async () => {
+    const { app } = makeRoomTestEnv();
+    const [a, b, c, d] = await Promise.all(
+      ["A", "B", "C", "D"].map((name) => createGuest(app, name)),
+    );
+    if (!a || !b || !c || !d) throw new Error("guests");
+    const send = (cookie: string, path: string, body: object, method = "POST") =>
+      app.request(path, {
+        method,
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+    const word = { passphrase: "swap teams" };
+    const made = await send(a.cookie, "/api/rooms", { ...word, mode: "team", maxPlayers: 4 });
+    const { roomId } = (await made.json()) as RoomView;
+    await send(b.cookie, "/api/rooms/join", word);
+    await send(c.cookie, "/api/rooms/join", word);
+    await send(b.cookie, `/api/rooms/${roomId}/leave`, {});
+    const room = (await (await send(d.cookie, "/api/rooms/join", word)).json()) as RoomView;
+    expect(room.members.map((m) => m.teamId)).toEqual(["A", "A", "B"]);
+    const odd = await send(d.cookie, `/api/rooms/${roomId}`, { teamId: "C" }, "PATCH");
+    expect(odd.status).toBe(400);
+  });
+
   test("turn timeout tickExpiredMatches auto-advances expired human turn", async () => {
     const { app, matchService, matchStore } = makeRoomTestEnv();
     const p1 = await createGuest(app, "T1");

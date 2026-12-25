@@ -99,11 +99,15 @@ function isBlowTo(viewerId: string, event: BattleEvent): boolean {
 /**
  * 見せたあとに止まり、「受け入れる」を待つ出来事の番号。
  * 防ぐかどうかをたずねられた攻撃は、もう自分で受け止めているので止まらない。
+ * `answered` は、この列の直前に自分が防御を答えていたか。
  */
-export function blowsToAccept(events: readonly BattleEvent[], viewerId: string): number[] {
+export function blowsToAccept(
+  events: readonly BattleEvent[],
+  viewerId: string,
+  answered: boolean,
+): number[] {
   const seqs: number[] = [];
-  // 一手の途中から届いた列は、自分が答えた攻撃の続き
-  let unasked = false;
+  let unasked = !answered;
   let blow: number | undefined;
   /** 取引は、払う前に、何を売られたか・買われたかを見せて止まる */
   let traded = false;
@@ -117,7 +121,7 @@ export function blowsToAccept(events: readonly BattleEvent[], viewerId: string):
       unasked = true;
       traded = event.type === "trade.sold" || event.type === "trade.bought";
     }
-    if (event.type === "defense.prompted" && event.targetId === viewerId) unasked = false;
+    if (event.type === "defense.prompted") unasked = event.targetId !== viewerId;
     if (unasked && !(traded && blow !== undefined) && isBlowTo(viewerId, event)) blow = event.seq;
   }
   close();
