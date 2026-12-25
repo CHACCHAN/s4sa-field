@@ -207,17 +207,30 @@ function aimAt(graph: EffectGraphV1, node: EffectNode, mode: TargetSelectMode) {
 const isHostile = (graph: EffectGraphV1) =>
   graph.nodes.some((node) => isHarmful(node) && aimOf(graph, node) !== "self");
 
-/** 「選んだ相手」に効く部品を、その種類ではだれに向けるか。標準カードと同じ決まりにする */
+/** 攻撃を防いだときにだけ働く部品か。流れをさかのぼって、きっかけを調べる */
+function isCounter(graph: EffectGraphV1, node: EffectNode): boolean {
+  const passed = new Set([node.id]);
+  // 見つけた部品も、続けてさかのぼる
+  for (const id of passed) {
+    for (const edge of graph.edges) {
+      if (edge.to === id && edge.toPort === "flow") passed.add(edge.from);
+    }
+  }
+  const starts = graph.nodes.filter((one) => one.type === "trigger.on_event" && passed.has(one.id));
+  return starts.length > 0 && starts.every((one) => isStartOf(one, "defense.resolve"));
+}
+
+/** 「選んだ相手」に効く部品を、そのカードではだれに向けるか。標準カードと同じ決まりにする */
 function aimFor(
   graph: EffectGraphV1,
   node: EffectNode,
   category: Draft["category"],
 ): TargetSelectMode {
-  // 防具を使うときに、選んだ相手はいない
-  if (isHarmful(node)) return category === "armor" ? "attacker" : "selected";
-  // 攻めるカードや防具の良い効果は、使った人のもの
-  const isMine = category === "armor" || category === "weapon" || isHostile(graph);
-  return isMine ? "self" : "selected";
+  const isDefending = category === "armor" || isCounter(graph, node);
+  // 防ぐときに、選んだ相手はいない
+  if (isHarmful(node)) return isDefending ? "attacker" : "selected";
+  // 攻めるカードの良い効果や、防ぐときの良い効果は、使った人のもの
+  return isDefending || category === "weapon" || isHostile(graph) ? "self" : "selected";
 }
 
 const editable = (graph: EffectGraphV1): EffectGraphV1 => ({
@@ -234,13 +247,6 @@ export interface Junction {
   edgeId?: string;
 }
 
-/** 部品のはじめの設定のうち、カードによって変わるもの */
-function startingParams(part: Part, { category, element }: Draft): Record<string, unknown> {
-  if (part.type === "action.deal_damage") return { element };
-  // 防具を使うときに、選んだ相手はいない
-  return part.type === "cond.has_status" && category === "armor" ? { target: "attacker" } : {};
-}
-
 export function insertPart(
   draft: Draft,
   part: Part,
@@ -248,12 +254,9 @@ export function insertPart(
   { from, edgeId }: Junction = {},
 ): { draft: Draft; nodeId: string } {
   const graph = editable(draft.effectGraph);
-  const node = place(
-    graph,
-    part.type,
-    { ...startingParams(part, draft), ...part.params },
-    position,
-  );
+  const params =
+    part.type === "action.deal_damage" ? { element: draft.element, ...part.params } : part.params;
+  const node = place(graph, part.type, params, position);
   const edge = graph.edges.find((one) => one.id === edgeId);
   const pulled = from && nodeOf(graph, from.nodeId);
   const pulledType = entryOf(pulled)?.outputs.find((port) => port.name === from?.port)?.type;
@@ -266,6 +269,10 @@ export function insertPart(
   }
   if (part.aim && !graph.edges.some((e) => e.to === node.id && e.toPort === "target")) {
     aimAt(graph, node, part.aim === "selected" ? aimFor(graph, node, draft.category) : part.aim);
+  }
+  // 防ぐときに調べるのは、攻撃した人のこと
+  if (node.type === "cond.has_status" && (draft.category === "armor" || isCounter(graph, node))) {
+    node.params.target = "attacker";
   }
   const next = { ...draft, effectGraph: graph };
   return {

@@ -193,6 +193,21 @@ describe("部品を直す・消す・写す", () => {
     expect(aimed(starter(), partOf("gain", "discard"))).toEqual([{ mode: "selected" }]);
   });
 
+  test("武器の「守」に続けて足した部品は、攻撃した人への反撃になる", () => {
+    const { draft, nodeId } = insertPart(starter(), partOf("guard", "block"), here);
+    const after = (part: Parameters<typeof insertPart>[1]) =>
+      insertPart(draft, part, here, { from: { nodeId, port: "flow" } }).draft;
+    const hit = after(partOf("attack", "hit"));
+    expect(hit.description).toEndWith("攻撃した人に火の8ダメージを与える。");
+    const [attacker, ...others] = guardWith(draft);
+    if (!attacker) throw new Error("a");
+    expect(guardWith(hit)).toEqual([{ ...attacker, hp: attacker.hp - 8 }, ...others]);
+    expect(after(partOf("gain", "heal")).description).toEndWith("自分のHPが6回復する。");
+    expect(after(partOf("branch", "status")).effectGraph.nodes.at(-1)?.params).toMatchObject({
+      target: "attacker",
+    });
+  });
+
   test("よく似た文が並んでいても、直した部品の文だけが変わる", () => {
     const heal = partOf("gain", "heal");
     const { draft, nodeId } = insertPart(starter(), heal, here);
