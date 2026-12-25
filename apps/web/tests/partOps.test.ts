@@ -6,6 +6,7 @@ import {
   OFFICIAL_CARDS,
   OFFICIAL_REGISTRY,
   step,
+  type TargetSelectMode,
   validateEffectGraph,
 } from "@s4sa-field/shared";
 import { arrange, prepareGraph } from "../src/editor/layout";
@@ -249,6 +250,13 @@ const copyOf = (card: (typeof OFFICIAL_CARDS)[number]) => {
   return { ...draft, effectGraph: prepareGraph(draft.effectGraph, false) };
 };
 
+/** その「対象」の部品で、狙う相手を選び直す */
+const aimedAt = (draft: ReturnType<typeof starter>, id: string, mode: TargetSelectMode) => {
+  const node = draft.effectGraph.nodes.find((one) => one.id === id);
+  if (node?.type !== "target.select") throw new Error(id);
+  return updatePart(draft, { ...node, params: { mode } });
+};
+
 /** 「攻める」の輪に、その部品が出るか */
 const offers = (
   draft: ReturnType<typeof starter>,
@@ -281,6 +289,32 @@ const guardWith = (draft: ReturnType<typeof starter>) => {
   const guard = { type: "defend", playerId: "b", cardIndexes: [0] } as const;
   return step(nextState, guard, registry).nextState.players.map(
     ({ hp, mp, gold, hand, statuses }) => ({ hp, mp, gold, hand: hand.length, statuses }),
+  );
+};
+
+/** a が b を狙って使い、だれも防がなかったあとの、4 人の HP と状態 */
+const playedAt = (draft: ReturnType<typeof starter>) => {
+  const card = { ...draftToCandidateCard(draft), id: "custom" };
+  const registry = { ...OFFICIAL_REGISTRY, cards: { ...OFFICIAL_REGISTRY.cards, custom: card } };
+  let state = createInitialMatchState({
+    matchId: "test",
+    seed: 7,
+    config: DEFAULT_MATCH_CONFIG,
+    registry,
+    players: ["a", "b", "c", "d"].map((id) => ({ id, name: id })),
+  });
+  for (const player of state.players) {
+    Object.assign(player, { hp: 30, mp: 30, hand: player.id === "a" ? [{ id: "custom" }] : [] });
+  }
+  const command = { type: "play_card", playerId: "a", cardIndex: 0, targetPlayerId: "b" } as const;
+  state = step(state, command, registry).nextState;
+  while (state.phase === "defense_prompt") {
+    const playerId = state.pendingAttack?.targetPlayerIds[state.pendingAttack.currentDefenseIndex];
+    if (!playerId) throw new Error("defense_prompt");
+    state = step(state, { type: "defend", playerId, cardIndexes: [] }, registry).nextState;
+  }
+  return state.players.map(({ hp, statuses }) =>
+    [hp, ...statuses.map(({ statusId }) => statusId)].join(" "),
   );
 };
 
@@ -427,16 +461,15 @@ describe("重ねる", () => {
     expect(setStacking(stacked(before), false)).toEqual(before);
   });
 
-  test("全員を狙うようにすると重ならなくなり、やめるとまた重なる", () => {
+  test("全員に当たるようにすると重ならなくなり、ひとりに戻すとまた重なる", () => {
     const base = stacked();
-    const { draft, nodeId } = insertPart(base, partOf("attack", "sweep"), here);
-    expect(draft.description).toBe("火の8ダメージを与える。全員に火の5ダメージ。");
-    expect(draftToCandidateCard(draft).isPlus).toBe(false);
+    const { draft } = insertPart(base, partOf("attack", "sweep"), here);
+    expect(draft.description).toBe("全員に火の8ダメージ。");
+    expect(draftToCandidateCard(draft)).toMatchObject({ isPlus: false, attack: 8 });
     expect(draft.effectGraph.nodes.map((node) => stackingOf(draft, node)).filter(Boolean)).toEqual(
       [],
     );
-    const { description } = removePart(draft, nodeId);
-    expect(description).toBe(base.description);
+    expect(aimedAt(draft, "sel1", "selected")).toEqual(base);
   });
 
   test("選んでも何も変わらないときは、輪に出さない", () => {
@@ -456,6 +489,160 @@ describe("重ねる", () => {
     expect(miracle.description).toBe("火の8ダメージを与える。");
     expect(draftToCandidateCard(miracle)).toMatchObject({ isPlus: false, attack: 8 });
     expect(changeCategory(miracle, "weapon")).toEqual(draft);
+  });
+});
+
+describe("全員を攻撃", () => {
+  const sweep = partOf("attack", "sweep");
+  const swept = (draft = starter()) => insertPart(draft, sweep, here).draft;
+
+  test("いまの攻撃が、そのままの大きさで全員に当たるようになる。ダメージは増えない", () => {
+    const before = starter();
+    const { draft, nodeId } = insertPart(before, sweep, here);
+    expect(nodeId).toBe("dmg1");
+    expect(draft).toEqual({
+      ...aimedAt(before, "sel1", "all_enemies"),
+      description: "全員に火の8ダメージ。",
+    });
+    expect(draftToCandidateCard(draft)).toMatchObject({ targetScope: "aoe", attack: 8 });
+    expect(playedAt(before)).toEqual(["30", "22", "30", "30"]);
+    expect(playedAt(draft)).toEqual(["30", "22", "22", "22"]);
+  });
+
+  test("いっしょに届く病も、先でも後でも全員に向く", () => {
+    const cold = partOf("status", "cold");
+    const told = "全員に火の8ダメージ。敵全員に風邪をつける。";
+    for (const draft of [
+      swept(insertPart(starter(), cold, here).draft),
+      insertPart(swept(), cold, here).draft,
+    ]) {
+      expect(draft.description).toBe(told);
+      expect(playedAt(draft)).toEqual(["30", "22 cold", "22 cold", "22 cold"]);
+    }
+  });
+
+  test("標準カードのどの攻撃も全員に当たるようになり、ひとりに戻すと元どおりになる", () => {
+    const attacks = OFFICIAL_CARDS.filter((card) => card.isAttack);
+    expect(attacks.length).toBeGreaterThan(100);
+    // 「ダメージ。」と言い切る文は、ひとりに戻すと「ダメージを与える。」になる
+    const spelledOut = ({ description, ...rest }: ReturnType<typeof starter>) => ({
+      ...rest,
+      description: description.replaceAll("ダメージ。", "ダメージを与える。"),
+    });
+    for (const card of attacks) {
+      const draft = copyOf(card);
+      expect([card.name, offers(draft, "sweep")]).toEqual([card.name, card.targetScope !== "aoe"]);
+      if (!offers(draft, "sweep")) continue;
+      const next = swept(draft);
+      const { attack, hitRate } = card;
+      expect(errorsOf(next)).toEqual([]);
+      expect(draftToCandidateCard(next)).toMatchObject({ targetScope: "aoe", attack, hitRate });
+      // 文は増えず、全員に当たることだけが変わる
+      const sentencesOf = (text: string) => text.split("。").length;
+      expect(next.description).toContain("全員");
+      expect(sentencesOf(next.description)).toBe(sentencesOf(draft.description));
+      const aim = next.effectGraph.nodes.find(
+        (node) => node.type === "target.select" && node.params.mode === "all_enemies",
+      );
+      expect(spelledOut(aimedAt(next, aim?.id ?? "", "selected"))).toEqual(spelledOut(draft));
+    }
+  });
+
+  test("標準カードの言い回しのまま、だれに当たるかだけを書き直す", () => {
+    const told = (name: string) => swept(copyOf(cardNamed(name))).description;
+    expect(told("寒風の剣")).toBe("全員に6ダメージを与え、風邪をひかせる。");
+    expect(told("火花の糸車")).toBe("全員に4ダメージを与え、目を閃光でくらませる。");
+    expect(told("日蝕ノヴァ")).toBe("18%で全員に火の36ダメージ。外れると全員に火の5ダメージ。");
+    expect(told("天罰の雷霆")).toBe("20%で全員を倒す。外れると全員に光の3ダメージ。");
+    expect(told("死神の大鎌")).toStartWith("全員に闇の7ダメージ。防ぎきれなければ、相手は倒れる。");
+  });
+
+  test("自分の言葉で書いた説明には、全員に当たることを書き足す", () => {
+    const told = (description: string) => swept({ ...starter(), description }).description;
+    expect(told("燃える剣。")).toBe("燃える剣。全員に火の8ダメージ。");
+    expect(told("相手の心を読む剣。火の8ダメージを与える。")).toBe(
+      "相手の心を読む剣。全員に火の8ダメージ。",
+    );
+    expect(told("相手に火の粉を浴びせる。")).toBe("全員に火の粉を浴びせる。全員に火の8ダメージ。");
+  });
+
+  test("攻撃の無いカードには、全員への攻撃を足す。病は全員に、良い効果は自分に向ける", () => {
+    const fog = swept(copyOf(cardNamed("白霧の帳")));
+    expect(fog.description).toBe("全員を霧で包む。全員に5ダメージ。");
+    expect(playedAt(fog)).toEqual(["30", "25 fog", "25 fog", "25 fog"]);
+    const water = copyOf(cardNamed("生命の聖水瓶"));
+    for (const [key, hurt] of [
+      ["sweep", ["25", "25", "25"]],
+      ["hit", ["22", "30", "30"]],
+    ] as const) {
+      const { draft } = insertPart(water, partOf("attack", key), here);
+      expect(draft.description).toStartWith("自分のHPが10回復する。");
+      expect(playedAt(draft)).toEqual(["40", ...hurt]);
+    }
+  });
+
+  test("全員を攻めるカードに足した攻撃は、全員に当たる", () => {
+    const { draft } = insertPart(swept(), partOf("attack", "hit"), here);
+    expect(draft.description).toBe("全員に火の8ダメージ。全員に火の8ダメージ。");
+    expect(playedAt(draft)).toEqual(["30", "14", "14", "14"]);
+  });
+
+  test("前に作った、一部の攻撃だけが全員を狙うカードも、足したほうを消せば作り直せる", () => {
+    const { draft, nodeId } = insertPart(starter(), partOf("attack", "hit"), here);
+    const graph = draft.effectGraph;
+    const everyone = {
+      id: "everyone",
+      type: "target.select",
+      params: { mode: "all_enemies" },
+    } as const;
+    const mixed = {
+      ...draft,
+      description: "火の8ダメージを与える。全員に火の8ダメージ。",
+      effectGraph: {
+        ...graph,
+        nodes: [...graph.nodes, everyone],
+        edges: graph.edges.map((edge) =>
+          edge.to === nodeId && edge.toPort === "target" ? { ...edge, from: everyone.id } : edge,
+        ),
+      },
+    };
+    // 対戦では、ひとりに向けたほうも全員に当たる
+    expect(playedAt(mixed)).toEqual(["30", "14", "14", "14"]);
+    expect(offers(mixed, "sweep")).toBe(false);
+    const plain = removePart(mixed, nodeId);
+    expect(plain.description).toBe("火の8ダメージを与える。");
+    expect(playedAt(plain)).toEqual(["30", "22", "30", "30"]);
+    expect(playedAt(swept(plain))).toEqual(["30", "22", "22", "22"]);
+  });
+
+  test("防ぐときの反撃としては、新しく足す", () => {
+    const { draft, nodeId } = insertPart(starter(), partOf("guard", "block"), here);
+    const from = { nodeId, port: "flow" };
+    expect(offers(draft, "sweep", { from })).toBe(true);
+    const weapon = insertPart(draft, sweep, here, { from }).draft;
+    expect(weapon.description).toBe(`${draft.description}全員に火の5ダメージ。`);
+    // 自分の番の攻撃は、ひとりに当たるまま
+    expect(draftToCandidateCard(weapon)).toMatchObject({ targetScope: "single", attack: 8 });
+    expect(playedAt(weapon)).toEqual(playedAt(starter()));
+    const armor = copyOf(cardNamed("革の頭巾"));
+    const hpOf = (one: typeof armor) => guardWith(one).map(({ hp }) => hp);
+    expect(hpOf(swept(armor)).map((hp, nth) => hp - (hpOf(armor)[nth] ?? 0))).toEqual([-5, 0, -5]);
+  });
+
+  test("選んでも何も変わらないときは、輪に出さない", () => {
+    expect(offers(starter(), "sweep")).toBe(true);
+    expect(offers(swept(), "sweep")).toBe(false);
+    // 線の先や間には、新しく置く攻撃があるときだけ
+    const from = { nodeId: "t1", port: "flow" };
+    expect(offers(starter(), "sweep", { from })).toBe(false);
+    expect(offers(removePart(starter(), "dmg1"), "sweep", { from })).toBe(true);
+  });
+
+  test("対象の線を切ると、選んだ相手に当たる攻撃に戻る", () => {
+    const wire = swept().effectGraph.edges.find((edge) => edge.toPort === "target");
+    const draft = removeWire(swept(), wire?.id ?? "");
+    expect(draft.description).toBe("火の8ダメージを与える。");
+    expect(playedAt(draft)).toEqual(["30", "22", "30", "30"]);
   });
 });
 

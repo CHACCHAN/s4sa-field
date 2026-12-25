@@ -1,4 +1,6 @@
 import {
+  aimOf,
+  countersIn,
   type EffectEdge,
   type EffectGraphV1,
   type EffectNode,
@@ -6,9 +8,11 @@ import {
   type EventHook,
   inferCardMechanics,
   isBlessing,
+  isHarmful,
   NODE_CATALOG,
   type NodeCatalogEntry,
   type NodeType,
+  readReach,
   type TargetSelectMode,
 } from "@s4sa-field/shared";
 import { ELEMENT_META, getStatusMeta } from "../battle/labels";
@@ -23,6 +27,8 @@ import type { CardEffect, EditorCardDraft } from "./types";
 
 type Position = { x: number; y: number };
 type Draft = EditorCardDraft;
+/** カードが何をするかを読み取るのに要るところ */
+type Effect = Pick<Draft, "effectGraph" | "category">;
 
 /** 部品 1 つが占める大きさのめやす */
 const ROOM = { x: 190, y: 110 };
@@ -83,9 +89,10 @@ function place(
 }
 
 function connect(graph: EffectGraphV1, from: string, fromPort: string, to: string, toPort: string) {
-  const id = `e_${from}_${fromPort}_${to}_${toPort}`;
-  if (graph.edges.some((edge) => edge.id === id)) return;
-  graph.edges.push({ id, from, fromPort, to, toPort });
+  const isSame = (edge: EffectEdge) =>
+    edge.from === from && edge.fromPort === fromPort && edge.to === to && edge.toPort === toPort;
+  if (graph.edges.some(isSame)) return;
+  graph.edges.push({ id: `e_${from}_${fromPort}_${to}_${toPort}`, from, fromPort, to, toPort });
 }
 
 /** カードの説明の長さの上限。自動で書き足すときも、これを超えない */
@@ -105,31 +112,6 @@ const GUARDS: ReadonlySet<NodeType> = new Set([
 /** だれかに働く部品か。だれのことを調べるかの部品は含めない */
 const isAimed = (node: EffectNode) =>
   hasInput(node, "target") && entryOf(node)?.category !== "condition";
-
-/** だれに効くか。対象をつないでいなければ、選んだ相手に効く */
-function aimOf(graph: EffectGraphV1, node: EffectNode): TargetSelectMode {
-  if (node.type === "action.deal_damage" && node.params.selfDamage) return "self";
-  if (node.type === "action.discard" && node.params.target === "self") return "self";
-  const wire = graph.edges.find((edge) => edge.to === node.id && edge.toPort === "target");
-  const aim = wire && nodeOf(graph, wire.from);
-  return aim?.type === "target.select" ? aim.params.mode : "selected";
-}
-
-/** 受けた人が損をする部品か */
-function isHarmful(node: EffectNode): boolean {
-  switch (node.type) {
-    case "action.deal_damage":
-    case "action.instant_defeat":
-    case "action.discard":
-      return true;
-    case "action.resource":
-      return node.params.amount < 0;
-    case "status.apply":
-      return !isBlessing(node.params.statusId);
-    default:
-      return false;
-  }
-}
 
 /** 新しい部品を、線の途中に割り込ませる */
 function splice(graph: EffectGraphV1, edge: EffectEdge, node: EffectNode) {
@@ -187,69 +169,79 @@ function dropIdle(graph: EffectGraphV1, aims: ReadonlySet<string>) {
   );
 }
 
-/** だれに効くかの部品をつなぐ。同じ対象がもうあれば、それを使う */
-function aimAt(graph: EffectGraphV1, node: EffectNode, mode: TargetSelectMode) {
-  const isOld = (edge: EffectEdge) => edge.to === node.id && edge.toPort === "target";
+/** 部品を、同じ相手に向ける。その対象がもうあれば、それを使う */
+function aimAt(graph: EffectGraphV1, nodes: readonly EffectNode[], mode: TargetSelectMode) {
+  const [first] = nodes;
+  if (!first) return;
+  const ids = new Set(nodes.map(({ id }) => id));
+  const isOld = (edge: EffectEdge) => ids.has(edge.to) && edge.toPort === "target";
   const old = new Set(graph.edges.filter(isOld).map((edge) => edge.from));
-  graph.edges = graph.edges.filter((edge) => !isOld(edge));
-  const aim =
-    graph.nodes.find((one) => one.type === "target.select" && one.params.mode === mode) ??
-    place(
-      graph,
-      "target.select",
-      { mode },
-      { x: (node.position?.x ?? 0) - ROOM.x - 20, y: (node.position?.y ?? 0) + ROOM.y / 2 },
-    );
-  connect(graph, aim.id, "target", node.id, "target");
+  const known = graph.nodes.find((one) => one.type === "target.select" && one.params.mode === mode);
+  // つないだ部品がみな向きを変える対象は、置き直さずに書き換える
+  const turned = graph.nodes.find(
+    (one) => old.has(one.id) && graph.edges.every((edge) => edge.from !== one.id || isOld(edge)),
+  );
+  let aimId = known?.id ?? turned?.id;
+  if (!known && turned) {
+    const aim = { ...turned, params: { mode } } as EffectNode;
+    graph.nodes = graph.nodes.map((one) => (one === turned ? aim : one));
+  }
+  graph.edges = graph.edges.filter((edge) => !isOld(edge) || edge.from === aimId);
+  const { x = 0, y = 0 } = first.position ?? {};
+  aimId ??= place(graph, "target.select", { mode }, { x: x - ROOM.x - 20, y: y + ROOM.y / 2 }).id;
+  for (const id of ids) connect(graph, aimId, "target", id, "target");
   dropIdle(graph, old);
 }
 
-/** 自分のほかのだれかに、害をあたえるカードか */
-const isHostile = (graph: EffectGraphV1) =>
-  graph.nodes.some((node) => isHarmful(node) && aimOf(graph, node) !== "self");
-
-/** 攻撃を防いだときにだけ働く部品か。流れをさかのぼって、きっかけを調べる */
-function isCounter(graph: EffectGraphV1, node: EffectNode): boolean {
-  const passed = new Set([node.id]);
-  // 見つけた部品も、続けてさかのぼる
-  for (const id of passed) {
-    for (const edge of graph.edges) {
-      if (edge.to === id && edge.toPort === "flow") passed.add(edge.from);
-    }
-  }
-  const starts = graph.nodes.filter((one) => one.type === "trigger.on_event" && passed.has(one.id));
-  return starts.length > 0 && starts.every((one) => isStartOf(one, "defense.resolve"));
+/** 自分の番に使ったとき、自分のほかのだれかに向ける部品。防具には無い */
+function partsOnTurn({ effectGraph: graph, category }: Effect): EffectNode[] {
+  if (category === "armor") return [];
+  const counters = countersIn(graph);
+  return graph.nodes.filter(
+    (node) => isAimed(node) && !counters.has(node.id) && aimOf(graph, node) !== "self",
+  );
 }
 
-/** 自分の番に、相手を攻める部品か。反動や反撃は含めない */
-const isStrike = (graph: EffectGraphV1, node: EffectNode) =>
-  node.type === "action.deal_damage" && aimOf(graph, node) !== "self" && !isCounter(graph, node);
+/** 自分の番に、自分のほかのだれかに害をあたえるカードか */
+const isHostile = (effect: Effect) => partsOnTurn(effect).some(isHarmful);
 
-export const strikesOf = (graph: EffectGraphV1) =>
-  graph.nodes.filter((node) => isStrike(graph, node));
+/** 自分の番に、相手を攻める部品。反動や反撃は含めない */
+export const attacksOf = (effect: Effect) =>
+  partsOnTurn(effect).filter(
+    ({ type }) => type === "action.deal_damage" || type === "action.instant_defeat",
+  );
+const strikesOf = (effect: Effect) =>
+  attacksOf(effect).filter((node) => node.type === "action.deal_damage");
 
 /**
  * その部品の攻撃を、ほかの武器に重ねられるか。重ねようのない部品は null。
  * 対戦ではカードごとに決まるので、1つでも重ねられるなら、そのカードの攻撃はまとめて重なる。
  */
-export function stackingOf(
-  { effectGraph: graph, category }: Pick<Draft, "effectGraph" | "category">,
-  node: EffectNode,
-): boolean | null {
-  const { isPlus, targetScope } = inferCardMechanics(graph, category);
-  const canStack = category === "weapon" && targetScope !== "aoe" && isStrike(graph, node);
-  return canStack ? isPlus : null;
+export function stackingOf(effect: Effect, { id }: EffectNode): boolean | null {
+  const { isPlus, targetScope } = inferCardMechanics(effect.effectGraph, effect.category);
+  const canStack = effect.category === "weapon" && targetScope !== "aoe";
+  return canStack && strikesOf(effect).some((strike) => strike.id === id) ? isPlus : null;
 }
 
 /** カードの攻撃を、まとめて重ねられるようにする。または、重ねられなくする */
 export function setStacking(draft: Draft, on: boolean): Draft {
   const { effectGraph: graph } = draft;
+  const strikes = strikesOf(draft);
   const nodes = graph.nodes.map((node): EffectNode => {
     if (node.type !== "action.deal_damage") return node;
-    const plus = (on && isStrike(graph, node)) || undefined;
+    const plus = (on && strikes.includes(node)) || undefined;
     return { ...node, params: { ...node.params, plus } };
   });
   return retold(draft, { ...draft, effectGraph: { ...graph, nodes } });
+}
+
+/** カードの攻撃を、まとめて全員に当たるようにする。攻撃といっしょに届く効果も、全員に向ける */
+function aimAtAll(draft: Draft): Draft {
+  const graph = editable(draft.effectGraph);
+  const reachOf = readReach(graph, draft.category);
+  const chosen = partsOnTurn(draft).filter((node) => reachOf(node) === "selected");
+  aimAt(graph, chosen, "all_enemies");
+  return retold(draft, { ...draft, effectGraph: graph });
 }
 
 /** 「選んだ相手」に効く部品を、そのカードではだれに向けるか。標準カードと同じ決まりにする */
@@ -258,11 +250,29 @@ function aimFor(
   node: EffectNode,
   category: Draft["category"],
 ): TargetSelectMode {
-  const isDefending = category === "armor" || isCounter(graph, node);
+  const isDefending = category === "armor" || countersIn(graph).has(node.id);
   // 防ぐときに、選んだ相手はいない
   if (isHarmful(node)) return isDefending ? "attacker" : "selected";
   // 攻めるカードの良い効果や、防ぐときの良い効果は、使った人のもの
-  return isDefending || category === "weapon" || isHostile(graph) ? "self" : "selected";
+  const isGift =
+    !isDefending && category !== "weapon" && !isHostile({ effectGraph: graph, category });
+  return isGift ? "selected" : "self";
+}
+
+/** 部品を足して変わったカードの狙いに、「選んだ相手」に向けた部品をそろえる */
+function alignAims(before: Draft, graph: EffectGraphV1) {
+  const after = { effectGraph: graph, category: before.category };
+  const chosen = () => partsOnTurn(after).filter((node) => aimOf(graph, node) === "selected");
+  // 攻めるカードになったら、良い効果は使った人のものにする
+  if (!isHostile(before) && isHostile(after)) {
+    const gifts = chosen().filter((node) => !isHarmful(node));
+    aimAt(graph, gifts, "self");
+  }
+  // 自分の番の狙いはカードごとに1つなので、全員を狙う部品があれば、どれも全員に効く
+  const toAll = partsOnTurn(after)
+    .map((node) => aimOf(graph, node))
+    .find((aim) => aim === "all_enemies" || aim === "all_alive");
+  if (toAll) aimAt(graph, chosen(), toAll);
 }
 
 const editable = (graph: EffectGraphV1): EffectGraphV1 => ({
@@ -279,25 +289,42 @@ export interface Junction {
   edgeId?: string;
 }
 
+/** そこに足した部品は、攻撃を防ぐときに働くか */
+export function isGuarding({ effectGraph, category }: Effect, { from, edgeId }: Junction = {}) {
+  const wire = effectGraph.edges.find((edge) => edgeId !== undefined && edge.id === edgeId);
+  const root = from?.nodeId ?? wire?.from;
+  return category === "armor" || (root !== undefined && countersIn(effectGraph).has(root));
+}
+
+/** 攻撃を、ほかの武器に重ねられるようにする部品か */
+export const isStacking = (part: Part) => part.params?.plus === true;
+/** 攻撃を、全員に当たるようにする部品か */
+export const isSweeping = (part: Part) =>
+  part.type === "action.deal_damage" && part.aim === "all_enemies";
+
+/** 「重ねる」や「全員を攻撃」で、新しいダメージは足さずに、いまの攻撃の当たり方だけを変える */
+function reshape(draft: Draft, part: Part): { draft: Draft; nodeId: string } | null {
+  const attacks = isStacking(part) ? strikesOf(draft) : isSweeping(part) ? attacksOf(draft) : [];
+  const [first] = attacks;
+  if (!first) return null;
+  const next = isStacking(part) ? setStacking(draft, true) : aimAtAll(draft);
+  const wordingsOf = readWordings(next);
+  const description = attacks
+    .map(wordingsOf)
+    .filter(({ wordings }) => wordings.every((words) => placeOf(next.description, words) < 0))
+    .reduce((text, { wordings: [sentence = ""] }) => addSentence(text, sentence), next.description);
+  return { draft: { ...next, description }, nodeId: first.id };
+}
+
 export function insertPart(
   draft: Draft,
   part: Part,
   position: Position,
-  { from, edgeId }: Junction = {},
+  junction: Junction = {},
 ): { draft: Draft; nodeId: string } {
-  const strikes = strikesOf(draft.effectGraph);
-  const [strike] = strikes;
-  if (part.params?.plus && strike) {
-    // 新しいダメージは足さず、いまの攻撃を重ねられるようにする
-    const next = setStacking(draft, true);
-    const untold = strikes
-      .map((node) => describePart(next, node))
-      .filter((sentence) => !next.description.includes(sentence));
-    return {
-      draft: { ...next, description: untold.reduce(addSentence, next.description) },
-      nodeId: strike.id,
-    };
-  }
+  const reshaped = isGuarding(draft, junction) ? null : reshape(draft, part);
+  if (reshaped) return reshaped;
+  const { from, edgeId } = junction;
   const graph = editable(draft.effectGraph);
   const params =
     part.type === "action.deal_damage" ? { element: draft.element, ...part.params } : part.params;
@@ -313,18 +340,27 @@ export function insertPart(
     appendToFlow(graph, node, draft.category);
   }
   if (part.aim && !graph.edges.some((e) => e.to === node.id && e.toPort === "target")) {
-    aimAt(graph, node, part.aim === "selected" ? aimFor(graph, node, draft.category) : part.aim);
+    aimAt(graph, [node], part.aim === "selected" ? aimFor(graph, node, draft.category) : part.aim);
   }
   // 防ぐときに調べるのは、攻撃した人のこと
-  if (node.type === "cond.has_status" && (draft.category === "armor" || isCounter(graph, node))) {
+  if (
+    node.type === "cond.has_status" &&
+    (draft.category === "armor" || countersIn(graph).has(node.id))
+  ) {
     node.params.target = "attacker";
   }
+  alignAims(draft, graph);
+  const added = { ...draft, effectGraph: graph };
   // 重ねられるカードに足した攻撃は、いっしょに重なる
   const isStacked = (one: EffectNode) => one.type === "action.deal_damage" && one.params.plus;
-  if (node.type === "action.deal_damage" && isStrike(graph, node) && strikes.some(isStacked)) {
+  if (
+    node.type === "action.deal_damage" &&
+    strikesOf(added).includes(node) &&
+    strikesOf(draft).some(isStacked)
+  ) {
     node.params.plus = true;
   }
-  const next = retold(draft, { ...draft, effectGraph: graph });
+  const next = retold(draft, added);
   return {
     draft: { ...next, description: addSentence(next.description, describePart(next, node)) },
     nodeId: node.id,
@@ -350,12 +386,15 @@ export function removePart(draft: Draft, nodeId: string): Draft {
   return retold(draft, { ...draft, effectGraph: next });
 }
 
+/** 効果の図を差し替える。つなぎ方で変わる狙いなどは、説明文にも合わせる */
+export function rewire(draft: Draft, effectGraph: EffectGraphV1): Draft {
+  return retold(draft, { ...draft, effectGraph });
+}
+
 export function removeWire(draft: Draft, edgeId: string): Draft {
   const { effectGraph } = draft;
-  return {
-    ...draft,
-    effectGraph: { ...effectGraph, edges: effectGraph.edges.filter((edge) => edge.id !== edgeId) },
-  };
+  const edges = effectGraph.edges.filter((edge) => edge.id !== edgeId);
+  return rewire(draft, { ...effectGraph, edges });
 }
 
 /** 同じ部品をもう 1 つ、すぐあとの流れに置く。 */
@@ -384,7 +423,7 @@ export function duplicatePart(draft: Draft, nodeId: string): { draft: Draft; nod
 /** 防具として使える形に直す。効果を攻撃されたときに働かせ、守る部品が無ければ「守」を足す。 */
 function intoArmor(draft: Draft): Draft {
   const graph = editable(draft.effectGraph);
-  const isCounter = isHostile(graph);
+  const isCounter = isHostile(draft);
   graph.nodes = graph.nodes.map((node): EffectNode => {
     if (node.type === "trigger.on_event" && node.params.event === "action.declared") {
       return { ...node, params: { event: "defense.resolve" } };
@@ -396,7 +435,7 @@ function intoArmor(draft: Draft): Draft {
   });
   for (const node of graph.nodes) {
     if (isAimed(node) && aimOf(graph, node) === "selected") {
-      aimAt(graph, node, aimFor(graph, node, "armor"));
+      aimAt(graph, [node], aimFor(graph, node, "armor"));
     }
   }
   const next = retold(draft, { ...draft, category: "armor", effectGraph: graph });
@@ -482,27 +521,58 @@ export function updatePart(draft: Draft, node: EffectNode): Draft {
   return { ...draft, effectGraph, description };
 }
 
+/** 言葉が最後に出てくるところ。「16ダメージ」の中の「6ダメージ」や、「自分のHP」の中の「HP」は数えない */
+function placeOf(text: string, words: string): number {
+  // 「無属性の攻撃を、打ち消す。」のような、効く属性の書き足しは、その部品のこと
+  const other = words.startsWith("攻撃を") ? /\d/ : /[\d.の]/;
+  let at = text.lastIndexOf(words);
+  while (at > 0 && other.test(text[at - 1] ?? "")) at = text.lastIndexOf(words, at - 1);
+  return at;
+}
+
 /** 効果を変えたあとの説明文を直す。部品のことを書いた文だけを差し替え、ほかの文には触らない。 */
 function retold(before: Draft, after: Draft): Draft {
-  const changes = before.effectGraph.nodes
+  const [wasOf, nowOf] = [readWordings(before), readWordings(after)];
+  let changes = before.effectGraph.nodes
     .map((node) => {
       const kept = nodeOf(after.effectGraph, node.id);
-      return { was: describePart(before, node), now: kept ? describePart(after, kept) : "" };
+      return { was: wasOf(node), now: kept && nowOf(kept) };
     })
-    .filter(({ was }) => was)
-    // 同じ文が並ぶときは後ろの部品から、似た文があるときは長い文から探す
-    .toReversed()
-    .toSorted((a, b) => b.was.length - a.was.length);
+    .filter(({ was }) => was.wordings[0])
+    // 同じ文が並ぶときは、後ろの部品から探す
+    .toReversed();
   const pieces: Array<string | { now: string }> = [before.description];
-  for (const { was, now } of changes) {
-    const at = pieces.findLastIndex((piece) => typeof piece === "string" && piece.includes(was));
-    const piece = pieces[at];
-    if (typeof piece !== "string") continue;
-    const from = piece.lastIndexOf(was);
-    pieces.splice(at, 1, piece.slice(0, from), { now }, piece.slice(from + was.length));
+  const replace = (was = "", now?: string) => {
+    if (!was || now === undefined) return false;
+    const nth = pieces.findLastIndex((one) => typeof one === "string" && placeOf(one, was) >= 0);
+    const piece = pieces[nth];
+    if (typeof piece !== "string") return false;
+    const at = placeOf(piece, was);
+    pieces.splice(nth, 1, piece.slice(0, at), { now }, piece.slice(at + was.length));
+    return true;
+  };
+  for (const nth of [0, 1, 2, 3]) {
+    const lengthOf = ({ was }: (typeof changes)[number]) => was.wordings[nth]?.length ?? 0;
+    // 似た文があるときは、長い文から探す
+    const found = changes
+      .toSorted((a, b) => lengthOf(b) - lengthOf(a))
+      // 「36ダメージ。」のように言い切った文は、前後とつながっているので、部品を消しても残す
+      .filter(({ was, now }) =>
+        replace(was.wordings[nth], now ? now.wordings[nth] : nth < 3 ? "" : undefined),
+      );
+    changes = changes.filter((change) => !found.includes(change));
   }
+  // 自分の言葉で書いた文でも、だれに効くかだけは合わせる
+  const isTurned = (from: TargetSelectMode, to: TargetSelectMode) =>
+    changes.some(({ was, now }) => was.mode === from && now?.mode === to);
+  const recall = (text: string) =>
+    isTurned("selected", "all_enemies")
+      ? text.replace(/相手(?=[をにの])/g, "全員")
+      : isTurned("all_enemies", "selected")
+        ? text.replace(/敵?全員(?=[をにの])/g, "相手")
+        : text;
   const description = pieces
-    .map((piece) => (typeof piece === "string" ? piece : piece.now))
+    .map((piece) => (typeof piece === "string" ? recall(piece) : piece.now))
     .join("");
   const limit = Math.max(MAX_DESCRIPTION, before.description.length);
   return { ...after, description: description.length > limit ? before.description : description };
@@ -518,30 +588,56 @@ const WHOSE: Partial<Record<TargetSelectMode, string>> = {
   all_alive: "全員の",
   random_enemy: "敵のだれかの",
 };
+const whomOf = (mode: TargetSelectMode) => WHOSE[mode]?.replace(/の$/, "に") ?? "";
+type DamageParams = Extract<EffectNode, { type: "action.deal_damage" }>["params"];
 
 /** 部品 1 つがすることを、カードの説明文と同じ調子の 1 文にする。流れを組むだけの部品は空。 */
-export function describePart(
-  { effectGraph: graph, category }: Pick<Draft, "effectGraph" | "category">,
-  node: EffectNode,
-): string {
-  const mode = aimOf(graph, node);
+export const describePart = (effect: Effect, node: EffectNode) =>
+  readWordings(effect)(node).wordings[0] ?? "";
+
+/** それぞれの部品がだれに効き、それを説明文でどう言うか。はじめの言い方を、書き足すときに使う */
+function readWordings(effect: Effect) {
+  const reachOf = readReach(effect.effectGraph, effect.category);
+  const { isPlus } = inferCardMechanics(effect.effectGraph, effect.category);
+  const stacked = new Set(isPlus ? strikesOf(effect).map(({ id }) => id) : []);
+  return (node: EffectNode) => {
+    const mode = reachOf(node);
+    const wordings =
+      node.type === "action.deal_damage"
+        ? damageWordings(node.params, mode, stacked.has(node.id))
+        : [sentenceOf(node, mode)];
+    return { mode, wordings };
+  };
+}
+
+/** ダメージの言い方。当たりはずれまで、ダメージだけ、文の途中（「与え、」）、言い切り（「ダメージ。」）の順 */
+function damageWordings(
+  { amount, element, kind, hitRate = 1 }: DamageParams,
+  mode: TargetSelectMode,
+  isStacked: boolean,
+): string[] {
+  const size = kind === "percent" ? `HPの${percent(amount)}の` : `${amount}`;
+  if (mode === "self") {
+    const taken = `自分も${size}ダメージを受け`;
+    return [`${taken}る。`, `${taken}る。`, `${taken}、`, `${taken}る。`];
+  }
+  const of = ofElement(element);
+  const chance = hitRate < 1 ? `${percent(hitRate)}で当たる。` : "";
+  if (isStacked) {
+    const grown = `武器に重ねると、${of}${size}ダメージ${of || kind === "percent" ? "が" : ""}増え`;
+    // 当たりはずれがあるのは、主になる武器だけ
+    const alone = chance && `1枚で使うと、${chance}`;
+    return [`${grown}る。${alone}`, `${grown}る。`, `${grown}、`, `${grown}る。`];
+  }
+  const isForAll = mode === "all_enemies" || mode === "all_alive";
+  const damage = `${isForAll ? "全員に" : whomOf(mode)}${of}${size}ダメージ`;
+  const sentence = isForAll ? `${damage}。` : `${damage}を与える。`;
+  return [`${sentence}${chance}`, sentence, `${damage}を与え、`, `${damage}。`];
+}
+
+function sentenceOf(node: EffectNode, mode: TargetSelectMode): string {
   const whose = WHOSE[mode] ?? "";
   switch (node.type) {
-    case "action.deal_damage": {
-      const { amount, element, kind, hitRate = 1 } = node.params;
-      const size = kind === "percent" ? `HPの${percent(amount)}の` : `${amount}`;
-      const of = ofElement(element);
-      if (mode === "self") return `自分も${size}ダメージを受ける。`;
-      const chance = hitRate < 1 ? `${percent(hitRate)}で当たる。` : "";
-      if (stackingOf({ effectGraph: graph, category }, node)) {
-        const grows = `${of}${size}ダメージ${of || kind === "percent" ? "が" : ""}増える。`;
-        // 当たりはずれがあるのは、主になる武器だけ
-        return `武器に重ねると、${grows}${chance && `1枚で使うと、${chance}`}`;
-      }
-      if (mode === "all_enemies") return `全員に${of}${size}ダメージ。${chance}`;
-      const whom = mode === "attacker" ? "攻撃した人に" : "";
-      return `${whom}${of}${size}ダメージを与える。${chance}`;
-    }
     case "action.heal": {
       const { amount, kind } = node.params;
       return `${whose}HPが${kind === "percent" ? percent(amount) : amount}回復する。`;
@@ -568,11 +664,11 @@ export function describePart(
       return `攻撃を、${chance < 1 ? `${percent(chance)}で` : ""}打ち消す。`;
     }
     case "action.instant_defeat":
-      return "相手を倒す。";
+      return `${mode === "all_enemies" ? "全員" : "相手"}を倒す。`;
     case "status.apply": {
       const { label } = getStatusMeta(node.params.statusId);
       if (isBlessing(node.params.statusId)) return `${label}の加護がつく。`;
-      return `${whose.replace(/の$/, "") || "相手"}に${label}をつける。`;
+      return `${whomOf(mode) || "相手に"}${label}をつける。`;
     }
     case "status.remove":
       return node.params.mode === "all_negative"

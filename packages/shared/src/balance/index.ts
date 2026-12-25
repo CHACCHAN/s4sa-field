@@ -1,4 +1,4 @@
-import { inferCardMechanics } from "../catalog/mechanics";
+import { inferCardMechanics, readReach } from "../catalog/mechanics";
 import { canUseOnTurn } from "../engine/rules";
 import { currentStatusId, DEFAULT_BLESSING_TURNS, isBlessing } from "../engine/statuses";
 import {
@@ -211,14 +211,9 @@ export function evaluateCardBalance(
   }
 
   const incomingFlow = new Map<string, EffectEdge[]>();
-  const incomingTarget = new Map<string, EffectEdge[]>();
 
   for (const edge of graph.edges) {
-    if (edge.toPort === "target") {
-      const list = incomingTarget.get(edge.to) ?? [];
-      list.push(edge);
-      incomingTarget.set(edge.to, list);
-    } else if (isFlowPort(edge.toPort) || isFlowPort(edge.fromPort)) {
+    if (isFlowPort(edge.toPort) || isFlowPort(edge.fromPort)) {
       const list = incomingFlow.get(edge.to) ?? [];
       list.push(edge);
       incomingFlow.set(edge.to, list);
@@ -253,17 +248,7 @@ export function evaluateCardBalance(
     nodeProb.set(nodeId, clamp(probSum, 0, 1));
   }
 
-  function resolveTargetMode(nodeId: string): TargetSelectMode {
-    const targetEdges = incomingTarget.get(nodeId) ?? [];
-    for (const edge of targetEdges) {
-      const src = nodeMap.get(edge.from);
-      if (src?.type === "target.select") {
-        return src.params.mode;
-      }
-    }
-    return "selected";
-  }
-
+  const reachOf = readReach(graph, input.category);
   let positivePower = 0;
   let rawDrawbackDiscount = 0;
   let hasInstantDefeat = false;
@@ -278,14 +263,13 @@ export function evaluateCardBalance(
     if (!node) continue;
     const prob = nodeProb.get(nodeId) ?? 0;
     if (prob <= 0) continue;
+    const targetMode = reachOf(node);
 
     switch (node.type) {
       case "action.deal_damage": {
         actionProcRates.push(prob);
-        const targetMode = resolveTargetMode(node.id);
-        const isSelfDamage = node.params.selfDamage === true || targetMode === "self";
 
-        if (isSelfDamage) {
+        if (targetMode === "self") {
           const selfPoints =
             node.params.kind === "percent"
               ? node.params.amount * config.baseMaxHp
@@ -328,7 +312,6 @@ export function evaluateCardBalance(
 
       case "action.heal": {
         actionProcRates.push(prob);
-        const targetMode = resolveTargetMode(node.id);
         const scopeMult = targetMode === "all_alive" ? 1.8 : 1.0;
         if (node.params.kind === "percent") {
           if (node.params.amount > config.standardHpRatioCap) {
@@ -372,13 +355,10 @@ export function evaluateCardBalance(
           });
         }
         const weight = resource === "max_hp" ? 0.9 : resource === "mp" ? 0.8 : 0.4;
-        const targetMode = resolveTargetMode(node.id);
         const value = Math.abs(amount) * weight * prob;
         // 自分から減るのは弱点、相手から減らすのは強み
-        const isOwn =
-          targetMode === "self" || (input.category === "armor" && targetMode === "selected");
         if (amount >= 0) positivePower += value;
-        else if (isOwn) rawDrawbackDiscount += value * 0.75;
+        else if (targetMode === "self") rawDrawbackDiscount += value * 0.75;
         else positivePower += value * getScopeMultiplier(targetMode);
         break;
       }
@@ -391,8 +371,7 @@ export function evaluateCardBalance(
 
       case "action.discard": {
         actionProcRates.push(prob);
-        const targetMode = resolveTargetMode(node.id);
-        if (node.params.target === "self" || targetMode === "self") {
+        if (targetMode === "self") {
           rawDrawbackDiscount += node.params.count * 1.5 * prob;
         } else {
           const scopeMult = getScopeMultiplier(targetMode);
@@ -440,7 +419,6 @@ export function evaluateCardBalance(
 
       case "status.apply": {
         actionProcRates.push(prob);
-        const targetMode = resolveTargetMode(node.id);
         const statusId = currentStatusId(node.params.statusId);
         const weight = STATUS_WEIGHT[statusId] ?? DEFAULT_STATUS_WEIGHT;
         const isBlessed = isBlessing(statusId);

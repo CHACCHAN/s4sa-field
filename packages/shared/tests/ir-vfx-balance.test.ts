@@ -220,6 +220,14 @@ describe("強さの目安", () => {
     expect(power(aimedAt(graphOf(hit(10, { hitRate: 0.5 })), "everyone"))).toBe(9);
   });
 
+  it("一部だけが全員を狙うカードは、どの攻撃も全員に当たるものとして数える", () => {
+    const more: Node = { ...hit(5), id: "more" };
+    const mixed = aimedAt(aimedAt(graphOf(hit(10), more), "enemy"), "everyone", "more");
+    expect(evaluate(mixed).netPower).toBe(evaluate(aimedAt(graphOf(hit(15)), "everyone")).netPower);
+    // 使っていない対象は、強さを変えない
+    expect(evaluate(aimedAt(graphOf(hit(10)), "enemy")).netPower).toBe(10);
+  });
+
   it("目安より安くても、注意だけで作れる", () => {
     const cheap = evaluate(graphOf(hit(12)), "miracle", { costMp: 1 });
     expect(cheap).toMatchObject({ valid: true, costMp: 1, recommendedMp: 6 });

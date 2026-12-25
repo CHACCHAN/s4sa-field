@@ -28,7 +28,7 @@ import {
   Users,
   WandSparkles,
 } from "lucide-react";
-import { type Junction, strikesOf } from "./partOps";
+import { attacksOf, isGuarding, isStacking, isSweeping, type Junction } from "./partOps";
 import type { EditorCardDraft } from "./types";
 
 /** 輪から選んで足せる部品 1 つ */
@@ -156,19 +156,23 @@ export const PART_GROUPS: readonly PartGroup[] = [
 /** そのカードの、その場所で選べる部品。選んでも何も変わらないものを除く */
 export function partsFor(
   group: PartGroup,
-  { category, effectGraph }: Pick<EditorCardDraft, "category" | "effectGraph">,
+  draft: Pick<EditorCardDraft, "category" | "effectGraph">,
   junction?: Junction,
 ): readonly Part[] {
-  const { isPlus, targetScope } = inferCardMechanics(effectGraph, category);
-  return group.parts.filter(({ type, params }) => {
-    if (params?.plus) {
-      // 重ね出しができるのは、ひとりを狙う武器だけ
-      if (category !== "weapon" || targetScope === "aoe" || isPlus) return false;
-      // もう攻撃があれば、それを重ねられるようにするだけで、線の先に置くものは無い
-      return !junction || strikesOf(effectGraph).length === 0;
+  const { isPlus, targetScope } = inferCardMechanics(draft.effectGraph, draft.category);
+  const hitsAll = targetScope === "aoe";
+  const guards = isGuarding(draft, junction);
+  const hasAttack = attacksOf(draft).length > 0;
+  return group.parts.filter((part) => {
+    // もう攻撃があれば、その当たり方を変えるだけで、線の先に置くものは無い
+    const isIdle = hasAttack && junction !== undefined;
+    // 重ね出しができるのは、ひとりを狙う武器だけ
+    if (isStacking(part)) {
+      return draft.category === "weapon" && !guards && !hitsAll && !isPlus && !isIdle;
     }
-    // 一撃必殺は自分の攻撃に乗って届くので、防具に付けても何も起きない
-    return type !== "action.instant_defeat" || category !== "armor";
+    if (isSweeping(part)) return guards || (!(hasAttack && hitsAll) && !isIdle);
+    // 一撃必殺は自分の攻撃に乗って届くので、防ぐときに付けても何も起きない
+    return part.type !== "action.instant_defeat" || !guards;
   });
 }
 

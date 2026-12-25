@@ -13,6 +13,7 @@ import {
   maskEventsForPlayer,
   maskMatchStateForPlayer,
   OFFICIAL_REGISTRY,
+  readReach,
   step,
   type TargetSelectMode,
 } from "../src";
@@ -628,6 +629,71 @@ describe("工房のカードでも、札の数字と結果が合う", () => {
       [flow("t", "a"), { from: "s", fromPort: "target", to: "a", toPort: "target" }],
     );
     expect(attackOf(graph)).toMatchObject({ isAttack: false, attack: 0, targetScope: "self" });
+  });
+
+  const aimNode = (id: string, mode: TargetSelectMode): Node => ({
+    id,
+    type: "target.select",
+    params: { mode },
+  });
+  const aim = (from: string, to: string) => ({ from, fromPort: "target", to, toPort: "target" });
+
+  test("狙いは、つないだ対象だけで決まる。対象の無い攻撃は、選んだ相手に向ける", () => {
+    const heal: Node = { id: "h", type: "action.heal", params: { amount: 5, kind: "flat" } };
+    const nodes = [hit("a", 8), heal, aimNode("s", "self"), aimNode("e", "all_enemies")];
+    const wires = [flow("t", "a"), flow("a", "h"), aim("s", "h")];
+    const graph = graphOf(nodes, wires);
+    expect(attackOf(graph)).toMatchObject({ targetScope: "single", attack: 8 });
+    const reachOf = readReach(graph, "weapon");
+    expect(nodes.slice(0, 2).map(reachOf)).toEqual(["selected", "self"]);
+    const swept = graphOf(nodes, [...wires, aim("e", "a")]);
+    expect(attackOf(swept)).toMatchObject({ targetScope: "aoe", attack: 8 });
+  });
+
+  test("防いだときの反撃は、自分の番の攻撃や狙いに数えない", () => {
+    const guard: Node = {
+      id: "d",
+      type: "trigger.on_event",
+      params: { event: "defense.resolve" },
+    };
+    const back = hit("b", 5, { hitRate: 0.3 });
+    const graph = graphOf(
+      [hit("a", 8), aimNode("s", "selected"), guard, back, aimNode("e", "all_enemies")],
+      [flow("t", "a"), aim("s", "a"), flow("d", "b"), aim("e", "b")],
+    );
+    expect(attackOf(graph)).toMatchObject({ targetScope: "single", attack: 8, hitRate: 1 });
+    expect(readReach(graph, "weapon")(back)).toBe("all_enemies");
+  });
+
+  test("全員を狙う部品が1つあれば、ひとりに向けた攻撃も病も全員に届き、足した大きさで当たる", () => {
+    const cold: Node = { id: "c", type: "status.apply", params: { statusId: "cold" } };
+    const nodes = [hit("a", 8), hit("b", 5), cold, aimNode("s", "selected")];
+    const graph = graphOf(
+      [...nodes, aimNode("e", "all_enemies")],
+      [
+        ...[flow("t", "a"), flow("a", "b"), flow("b", "c")],
+        ...[aim("s", "a"), aim("e", "b"), aim("s", "c")],
+      ],
+    );
+    expect(nodes.slice(0, 3).map(readReach(graph, "weapon"))).toEqual([
+      "all_enemies",
+      "all_enemies",
+      "all_enemies",
+    ]);
+    const sword = cardOf("鉄の剣");
+    const card = { ...sword, effectGraph: graph, ...attackOf(graph) };
+    const registry = {
+      ...OFFICIAL_REGISTRY,
+      cards: { ...OFFICIAL_REGISTRY.cards, [sword.id]: card },
+    };
+    const command = { type: "play_card", playerId: "a", cardIndex: 0 } as const;
+    let state = step(setUp([{ hand: ["鉄の剣"] }, {}, {}]), command, registry).nextState;
+    expect(state.pendingAttack).toMatchObject({ baseDamage: 13, targetPlayerIds: ["b", "c"] });
+    for (const playerId of ["b", "c"]) {
+      state = step(state, { type: "defend", playerId, cardIndexes: [] }, registry).nextState;
+    }
+    expect(state.players.map(({ hp }) => hp)).toEqual([40, 27, 27]);
+    expect(state.players.map(({ statuses }) => statuses.length)).toEqual([0, 1, 1]);
   });
 
   test("割合の反動は、はじめの HP に対する大きさで受ける", () => {

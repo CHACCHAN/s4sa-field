@@ -24,7 +24,14 @@ import {
   type IrFlowNode,
 } from "./flowConverter";
 import { IrFlowNodeComponent } from "./IrFlowNode";
-import { duplicatePart, insertPart, type Junction, removePart, removeWire } from "./partOps";
+import {
+  duplicatePart,
+  insertPart,
+  type Junction,
+  removePart,
+  removeWire,
+  rewire,
+} from "./partOps";
 import { PART_GROUPS, partsFor } from "./parts";
 import { type RadialItem, RadialMenu } from "./RadialMenu";
 import type { EditorCardDraft } from "./types";
@@ -180,10 +187,8 @@ export function EditorCanvas({
 
   const commitFlow = useCallback(
     (nextNodes: CanvasNode[], nextEdges: typeof edges) => {
-      onChange({
-        ...draft,
-        effectGraph: flowToEffectGraph(draft.graphId, nextNodes.filter(isPart), nextEdges),
-      });
+      const graph = flowToEffectGraph(draft.graphId, nextNodes.filter(isPart), nextEdges);
+      onChange(rewire(draft, graph));
     },
     [draft, onChange],
   );
