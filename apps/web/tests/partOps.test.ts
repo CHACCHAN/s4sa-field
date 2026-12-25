@@ -10,6 +10,7 @@ import {
 import { arrange, prepareGraph } from "../src/editor/layout";
 import { changeKind } from "../src/editor/NodeParamEditor";
 import {
+  changeCategory,
   describePart,
   duplicatePart,
   insertPart,
@@ -179,11 +180,11 @@ describe("部品を直す・消す・写す", () => {
   test("流れを組むだけの部品は、説明文に何も足さない", () => {
     const { draft, nodeId } = insertPart(starter(), partOf("branch", "chance"), here);
     const node = draft.effectGraph.nodes.find((n) => n.id === nodeId);
-    expect(node && describePart(draft.effectGraph, node)).toBe("");
+    expect(node && describePart(draft, node)).toBe("");
   });
 });
 
-describe("防具で選べる部品", () => {
+describe("種類ごとに選べる部品", () => {
   const cardNamed = (name: string) => {
     const card = OFFICIAL_CARDS.find((one) => one.name === name);
     if (!card) throw new Error(name);
@@ -223,18 +224,32 @@ describe("防具で選べる部品", () => {
   // 流れを組むだけの部品は、それだけでは何も起こさない
   for (const group of PART_GROUPS.filter(({ key }) => key !== "branch" && key !== "wire")) {
     for (const part of partsFor(group, "armor")) {
-      test(`${group.label} / ${part.label} は、攻撃を受けたときに働く`, () => {
+      test(`防具に付けた「${group.label} / ${part.label}」は、攻撃を受けたときに働く`, () => {
         const { draft } = insertPart(armor, part, here);
         expect(guardWith(draft)).not.toEqual(guardWith(armor));
       });
     }
   }
 
-  test("一撃必殺は、防具でだけ選べない", () => {
-    const choices = (["weapon", "armor", "miracle", "item"] as const).filter((category) =>
-      PART_GROUPS.some((group) => partsFor(group, category).includes(partOf("attack", "defeat"))),
+  test("重ねるは武器でだけ、一撃必殺は防具のほかで選べる", () => {
+    const choicesOf = (key: string) =>
+      (["weapon", "armor", "miracle", "item"] as const).filter((category) =>
+        PART_GROUPS.some((group) => partsFor(group, category).includes(partOf("attack", key))),
+      );
+    expect(choicesOf("hit")).toEqual(["weapon", "armor", "miracle", "item"]);
+    expect(choicesOf("plus")).toEqual(["weapon"]);
+    expect(choicesOf("defeat")).toEqual(["weapon", "miracle", "item"]);
+  });
+
+  test("重ねるを付けてから種類を変えると、説明文も変わり、武器に戻すと元どおりになる", () => {
+    const { draft } = insertPart(starter(), partOf("attack", "plus"), here);
+    expect(draft.description).toBe(
+      "火の8ダメージを与える。武器に重ねると、火の4ダメージが増える。",
     );
-    expect(choices).toEqual(["weapon", "miracle", "item"]);
+    const miracle = changeCategory(draft, "miracle");
+    expect(miracle.description).toBe("火の8ダメージを与える。火の4ダメージを与える。");
+    expect(draftToCandidateCard(miracle)).toMatchObject({ isPlus: false, attack: 12 });
+    expect(changeCategory(miracle, "weapon")).toEqual(draft);
   });
 });
 

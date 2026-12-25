@@ -31,6 +31,7 @@ import {
   REFERENCE_OPTIONS,
   targetLabel,
 } from "./nodeLabels";
+import type { EditableCardCategory } from "./types";
 
 const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-2`;
 
@@ -56,11 +57,14 @@ function FieldLabel({ label, children }: { label: string; children: React.ReactN
 
 export function NodeParamEditor({
   node,
+  category,
   catalogEntry,
   statuses,
   onChange,
 }: {
   node: EffectNode;
+  /** カードの種類 */
+  category: EditableCardCategory;
   catalogEntry?: NodeCatalogEntry;
   statuses?: readonly StatusDefinition[];
   onChange: (updated: EffectNode) => void;
@@ -359,15 +363,17 @@ export function NodeParamEditor({
               />
             </FieldLabel>
             <div className="flex flex-wrap gap-3 text-sm">
-              <label className="flex min-h-10 items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={node.params.plus === true}
-                  onChange={(e) => updateParams({ plus: e.target.checked })}
-                  className="h-5 w-5 accent-ink"
-                />
-                <span>ほかの武器に重ねられる（＋攻）</span>
-              </label>
+              {category === "weapon" ? (
+                <label className="flex min-h-10 items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={node.params.plus === true}
+                    onChange={(e) => updateParams({ plus: e.target.checked })}
+                    className="h-5 w-5 accent-ink"
+                  />
+                  <span>ほかの武器に重ねられる（＋攻）</span>
+                </label>
+              ) : null}
               <label className="flex min-h-10 items-center gap-1.5">
                 <input
                   type="checkbox"

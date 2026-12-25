@@ -105,10 +105,10 @@ export function EditorCanvas({
   const flowRef = useRef<ReactFlowInstance<CanvasNode> | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [hinted, setHinted] = useState(() => readPref(HINT_KEY) === "1");
-  const graph = draft.effectGraph;
+  const { effectGraph: graph, category } = draft;
 
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
-  const [edges, setEdges] = useState(() => effectGraphToFlow(graph, vertical).edges);
+  const [edges, setEdges] = useState(() => effectGraphToFlow(draft, vertical).edges);
   const cardAt = useRef({ x: 0, y: 0 });
 
   // 並べ直したときは、カードを流れの始まりの手前に置く
@@ -123,7 +123,7 @@ export function EditorCanvas({
   }
 
   useEffect(() => {
-    const flow = effectGraphToFlow(graph, vertical);
+    const flow = effectGraphToFlow({ effectGraph: graph, category }, vertical);
     setEdges(flow.edges);
     setNodes((prev) => {
       // 測り終えた大きさを引き継ぎ、描き直しでちらつかせない
@@ -140,7 +140,7 @@ export function EditorCanvas({
       ];
       return all.map((node) => ({ ...node, measured: measured.get(node.id) }));
     });
-  }, [graph, vertical, card, openId]);
+  }, [graph, category, vertical, card, openId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 並べ直した合図のときだけ、見せ直す
   useEffect(() => {
@@ -314,7 +314,7 @@ export function EditorCanvas({
     if (parts) {
       const drop = flowRef.current?.screenToFlowPosition(at) ?? { x: 0, y: 0 };
       const position = { x: drop.x - NODE_SIZE.width / 2, y: drop.y - NODE_SIZE.height / 2 };
-      const items = partsFor(parts, draft.category).map((part) => ({
+      const items = partsFor(parts, category).map((part) => ({
         ...part,
         onSelect: () => apply(insertPart(draft, part, position, junction)),
       }));

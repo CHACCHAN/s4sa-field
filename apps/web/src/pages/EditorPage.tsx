@@ -477,6 +477,7 @@ export function EditorPage() {
         <EditorSheet title={getCatalogEntry(openPart.type)?.label ?? "部品"} onClose={closePanel}>
           <NodeParamEditor
             node={openPart}
+            category={draft.category}
             catalogEntry={getCatalogEntry(openPart.type)}
             onChange={(node) => commitDraft((prev) => updatePart(prev, node))}
           />

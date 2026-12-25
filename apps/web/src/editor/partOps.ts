@@ -216,7 +216,7 @@ export function insertPart(
   }
   const next = { ...draft, effectGraph: graph };
   return {
-    draft: { ...next, description: addSentence(draft.description, describePart(graph, node)) },
+    draft: { ...next, description: addSentence(draft.description, describePart(next, node)) },
     nodeId: node.id,
   };
 }
@@ -246,7 +246,7 @@ export function removePart(draft: Draft, nodeId: string): Draft {
   return {
     ...draft,
     effectGraph: next,
-    description: swapSentence(draft.description, describePart(graph, node), ""),
+    description: swapSentence(draft.description, describePart(draft, node), ""),
   };
 }
 
@@ -274,14 +274,21 @@ export function duplicatePart(draft: Draft, nodeId: string): { draft: Draft; nod
       connect(graph, edge.from, edge.fromPort, copy.id, edge.toPort);
     }
   }
+  const next = { ...draft, effectGraph: graph };
   return {
-    draft: {
-      ...draft,
-      effectGraph: graph,
-      description: addSentence(draft.description, describePart(graph, copy)),
-    },
+    draft: { ...next, description: addSentence(draft.description, describePart(next, copy)) },
     nodeId: copy.id,
   };
+}
+
+/** カードの種類を変える。重ねられるかどうかで変わる説明文も、合わせて直す。 */
+export function changeCategory(draft: Draft, category: Draft["category"]): Draft {
+  const next = { ...draft, category };
+  for (const node of draft.effectGraph.nodes) {
+    const [was, now] = [describePart(draft, node), describePart(next, node)];
+    next.description = swapSentence(next.description, was, now);
+  }
+  return next;
 }
 
 /** 部品の中身を差し替える。説明文の、その部品のことを書いたところも直す。 */
@@ -304,8 +311,8 @@ export function updatePart(draft: Draft, node: EffectNode): Draft {
     if (!was || !now) continue;
     description = swapSentence(
       description,
-      describePart(graph, was),
-      describePart(effectGraph, now),
+      describePart(draft, was),
+      describePart({ ...draft, effectGraph }, now),
     );
   }
   // 自分の言葉で書いた文でも、数字だけは合わせる
@@ -342,7 +349,10 @@ const WHOSE: Partial<Record<TargetSelectMode, string>> = {
 };
 
 /** 部品 1 つがすることを、カードの説明文と同じ調子の 1 文にする。流れを組むだけの部品は空。 */
-export function describePart(graph: EffectGraphV1, node: EffectNode): string {
+export function describePart(
+  { effectGraph: graph, category }: Pick<Draft, "effectGraph" | "category">,
+  node: EffectNode,
+): string {
   const wire = graph.edges.find((edge) => edge.to === node.id && edge.toPort === "target");
   const aim = wire && nodeOf(graph, wire.from);
   const mode = aim?.type === "target.select" ? aim.params.mode : "selected";
@@ -353,7 +363,9 @@ export function describePart(graph: EffectGraphV1, node: EffectNode): string {
       const size = kind === "percent" ? `HPの${percent(amount)}の` : `${amount}`;
       const of = ofElement(element);
       if (selfDamage || mode === "self") return `自分も${size}ダメージを受ける。`;
-      if (plus) return `武器に重ねると、${of}${size}ダメージ${of ? "が" : ""}増える。`;
+      if (plus && category === "weapon") {
+        return `武器に重ねると、${of}${size}ダメージ${of ? "が" : ""}増える。`;
+      }
       const chance = hitRate < 1 ? `${percent(hitRate)}で当たる。` : "";
       if (mode === "all_enemies") return `全員に${of}${size}ダメージ。${chance}`;
       return `${of}${size}ダメージを与える。${chance}`;

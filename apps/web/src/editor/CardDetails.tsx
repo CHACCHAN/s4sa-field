@@ -7,7 +7,7 @@ import { api } from "../lib/api";
 import { describeError } from "../lib/errors";
 import { formatBytes } from "../lib/format";
 import { NumberInput } from "./NumberInput";
-import { MAX_DESCRIPTION } from "./partOps";
+import { changeCategory, MAX_DESCRIPTION } from "./partOps";
 import { changeElement } from "./quickEffects";
 import type { EditableCardCategory, EditorCardDraft } from "./types";
 
@@ -85,7 +85,10 @@ export function CardDetails({
           <select
             id="card-category"
             value={draft.category}
-            onChange={(e) => patch({ category: e.target.value as EditableCardCategory })}
+            onChange={(e) => {
+              const category = e.target.value as EditableCardCategory;
+              onChange((prev) => changeCategory(prev, category));
+            }}
             className={INPUT_CLASS}
           >
             {CATEGORIES.map((category) => (

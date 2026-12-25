@@ -151,10 +151,14 @@ export const PART_GROUPS: readonly PartGroup[] = [
   },
 ];
 
-/** そのカードで選べる部品。一撃必殺は自分の攻撃に乗って届くので、防具に付けても何も起きない */
+/** そのカードで選べる部品。その種類では働かないものを除く */
 export function partsFor(group: PartGroup, category: CardCategory): readonly Part[] {
-  if (category !== "armor") return group.parts;
-  return group.parts.filter(({ type }) => type !== "action.instant_defeat");
+  return group.parts.filter(({ type, params }) => {
+    // 重ね出しができるのは武器だけ
+    if (params?.plus) return category === "weapon";
+    // 一撃必殺は自分の攻撃に乗って届くので、防具に付けても何も起きない
+    return type !== "action.instant_defeat" || category !== "armor";
+  });
 }
 
 const ICONS = new Map<NodeType, LucideIcon>([
