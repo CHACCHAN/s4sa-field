@@ -23,7 +23,7 @@ export function NumberInput({
   percent?: boolean;
   className?: string;
 }) {
-  const [typing, setTyping] = useState<string | null>(null);
+  const [typing, setTyping] = useState<{ text: string; value: number } | null>(null);
   const shown = percent ? Math.round(value * 100) : value;
   return (
     <input
@@ -32,12 +32,14 @@ export function NumberInput({
       inputMode={min < 0 ? undefined : "numeric"}
       min={Number.isFinite(min) ? min : undefined}
       max={Number.isFinite(max) ? max : undefined}
-      value={typing ?? shown}
+      // 打っている間に、お知らせから直されることもある
+      value={typing?.value === shown ? typing.text : shown}
       onChange={(e) => {
-        setTyping(e.target.value);
-        const typed = Math.round(Number(e.target.value));
-        if (e.target.value === "" || !Number.isFinite(typed)) return;
-        const next = Math.max(min, Math.min(max, typed));
+        const text = e.target.value;
+        const typed = Math.round(Number(text));
+        const isNumber = text !== "" && Number.isFinite(typed);
+        const next = isNumber ? Math.max(min, Math.min(max, typed)) : shown;
+        setTyping({ text, value: next });
         if (next !== shown) onChange(percent ? next / 100 : next);
       }}
       onBlur={() => setTyping(null)}

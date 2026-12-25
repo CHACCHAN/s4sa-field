@@ -49,12 +49,28 @@ export type BalanceViolationCode =
   | "TOO_STRONG"
   | "COST_TOO_LOW";
 
+/** 数を変えるだけで済むときの、直し方 */
+export interface BalanceFix {
+  /** 作れないわけ。「強すぎます。」 */
+  reason: string;
+  /** 直すと起こること。「ダメージを20まで下げる」 */
+  action: string;
+  numbers: Array<{
+    /** 無ければ、MP など、カードそのものの数 */
+    nodeId?: string;
+    param: string;
+    from: number;
+    to: number;
+  }>;
+}
+
 export interface BalanceViolation {
   code: BalanceViolationCode;
   severity: "info" | "warning" | "error";
   message: string;
   /** わけになった部品 */
   nodeId?: string;
+  fix?: BalanceFix;
 }
 
 /** 効果を点数にした結果 */
@@ -221,7 +237,8 @@ export function evaluateCardBalance(
   const reach = new Map(nodes.map((node) => [node.id, reachOf(node)]));
   const chances = chancesOf(graph, nodes);
   /** つなぎ方はこのカードのまま、部品の並びを点数にする */
-  const measure = (parts: readonly EffectNode[]) => tally(parts, chances, reach, input, config);
+  const measure = (parts: readonly EffectNode[], rates = chances) =>
+    tally(parts, rates, reach, input, config);
   const strength = measure(nodes);
   const { netPower, violations } = strength;
 
@@ -294,7 +311,7 @@ export function flowInto(graph: EffectGraphV1): ReadonlyMap<string, EffectEdge[]
 }
 
 /** 部品ごとの、起こる確率。部品は流れの順に渡す */
-function chancesOf(
+export function chancesOf(
   graph: EffectGraphV1,
   nodes: readonly EffectNode[],
 ): ReadonlyMap<string, number> {

@@ -1,5 +1,6 @@
 import {
   aimOf,
+  type BalanceFix,
   countersIn,
   type EffectEdge,
   type EffectGraphV1,
@@ -525,6 +526,22 @@ export function updatePart(draft: Draft, node: EffectNode): Draft {
     if (only) description = syncDescription(description, knobs, only.knob, only.value);
   }
   return { ...draft, effectGraph, description };
+}
+
+/** お知らせのとおりに数を直す。もうそこまで直っている数は変えない */
+export function applyFix(draft: Draft, { numbers }: BalanceFix): Draft {
+  let next = draft;
+  for (const { nodeId, param, from, to } of numbers) {
+    const node = nodeId === undefined ? undefined : nodeOf(next.effectGraph, nodeId);
+    const owner = nodeId === undefined ? next : node?.params;
+    if (!owner) continue;
+    const now = Reflect.get(owner, param) ?? from;
+    if (from > to ? now <= to : now >= to) continue;
+    next = node
+      ? updatePart(next, { ...node, params: { ...node.params, [param]: to } } as EffectNode)
+      : { ...next, [param]: to };
+  }
+  return next;
 }
 
 /** どの部品のことも、決まった言い方で説明文に書いてあるか */

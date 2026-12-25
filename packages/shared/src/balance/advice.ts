@@ -1,7 +1,15 @@
 import { currentStatusId, DEFAULT_BLESSING_TURNS, isBlessing } from "../engine/statuses";
 import { type EffectGraphV1, type EffectNode, NODE_CATALOG, type TargetSelectMode } from "../ir";
 import { OFFICIAL_STATUSES } from "../presets/statuses";
-import { type BalanceConfig, type BalanceViolation, flowInto, hpCapOf, type Strength } from ".";
+import {
+  type BalanceConfig,
+  type BalanceFix,
+  type BalanceViolation,
+  chancesOf,
+  flowInto,
+  hpCapOf,
+  type Strength,
+} from ".";
 
 /*
  * 強すぎて作れないカードの直し方を、画面と同じ呼び名の 1 文にする。
@@ -19,15 +27,20 @@ interface Card {
   recommendedDrawWeight: number;
 }
 
-/** 部品の並びを点数にする。つなぎ方は、もとのカードのまま */
-type Measure = (nodes: readonly EffectNode[]) => Strength;
-type Advice = Pick<BalanceViolation, "message" | "nodeId">;
+/** 部品の並びを点数にする。つなぎ方は、もとのカードのまま。起こる確率は、変えたときにだけ渡す */
+type Measure = (nodes: readonly EffectNode[], chances?: ReadonlyMap<string, number>) => Strength;
+type Advice = Pick<BalanceViolation, "message" | "nodeId" | "fix">;
+
+const TOO_STRONG = "強すぎます。";
+const FOR_DEFEAT = "即死を使うには、";
 
 /** 下げればカードが弱くなる数 */
 interface Dial {
   nodeId: string;
   param: string;
   name: string;
+  /** 部品に書いてある数 */
+  value: number;
   /** 画面に出る大きさ。割合は百分率、減る量は正の数にする */
   size: number;
   unit: string;
@@ -51,7 +64,9 @@ function nameOf(node: EffectNode): string {
 function dialsOf(node: EffectNode): Dial[] {
   const dial = (param: string, name: string, value = 0, unit = "", isHp = false): Dial => {
     const scale = (unit === "%" ? 100 : 1) * (value < 0 ? -1 : 1);
-    return { nodeId: node.id, param, name, size: value * scale, unit, scale, isHp };
+    // 0.56 を 100 倍すると、56 よりわずかに大きくなる
+    const size = Math.round(value * scale * 100) / 100;
+    return { nodeId: node.id, param, name, value, size, unit, scale, isHp };
   };
   switch (node.type) {
     case "action.deal_damage":
@@ -157,10 +172,21 @@ function lowerNumbers(
   }
 
   const lowered = loweredAt(low);
-  const wants = new Set(lowered.map(({ name, size, unit }) => `${name}を${size}${unit}まで`));
+  const sizes = new Set(lowered.map(({ name, size, unit }) => `${name}を${size}${unit}まで`));
+  const wants = [...sizes].join("、");
   return {
-    message: `強すぎます。${[...wants].join("、")}下げてください。`,
+    message: `${TOO_STRONG}${wants}下げてください。`,
     nodeId: lowered[0]?.nodeId,
+    fix: {
+      reason: TOO_STRONG,
+      action: `${wants}下げる`,
+      numbers: lowered.map(({ nodeId, param, value, size, scale }) => ({
+        nodeId,
+        param,
+        from: value,
+        to: size / scale,
+      })),
+    },
   };
 }
 
@@ -181,18 +207,20 @@ function dropStrongest({ graph, nodes, reachOf }: Card, measure: Measure): Advic
   );
   // 病や災いは、何人につくかで強さが変わる
   if (everyone && strongest.type === "status.apply" && isForAll(reachOf(strongest))) {
-    return { message: "強すぎます。相手をひとりにしてください。", nodeId: everyone.id };
+    return { message: `${TOO_STRONG}相手をひとりにしてください。`, nodeId: everyone.id };
   }
   return {
-    message: `強すぎます。「${nameOf(strongest)}」を外してください。`,
+    message: `${TOO_STRONG}「${nameOf(strongest)}」を外してください。`,
     nodeId: strongest.id,
   };
 }
 
+type Luck = Extract<EffectNode, { type: "cond.chance" }>;
+
 /** 流れをさかのぼって、いちばん近くにある運だめしを探す */
-function luckBefore({ graph, nodes }: Card, start: EffectNode): EffectNode | undefined {
+function luckBefore({ graph, nodes }: Card, start: EffectNode): Luck | undefined {
   const lucks = new Map(
-    nodes.filter(({ type }) => type === "cond.chance").map((node) => [node.id, node]),
+    nodes.flatMap((node) => (node.type === "cond.chance" ? [[node.id, node] as const] : [])),
   );
   const into = flowInto(graph);
   const path = new Set([start.id]);
@@ -202,6 +230,30 @@ function luckBefore({ graph, nodes }: Card, start: EffectNode): EffectNode | und
     for (const { from } of into.get(id) ?? []) path.add(from);
   }
   return undefined;
+}
+
+/** 即死がめったに起こらなくなるまで、運だめしの確率を変える。それだけでは済まなければ undefined */
+function rarerLuck(
+  { graph, nodes }: Card,
+  luck: Luck,
+  defeat: EffectNode,
+  measure: Measure,
+  maxChance: number,
+): BalanceFix["numbers"] | undefined {
+  const chancesAt = (probability: number) =>
+    chancesOf(
+      graph,
+      nodes.map((node) => (node === luck ? { ...luck, params: { probability } } : node)),
+    );
+  const rateAt = (probability: number) => chancesAt(probability).get(defeat.id) ?? 0;
+  const [never, always] = [rateAt(0), rateAt(1)];
+  const limit = ((maxChance - never) / (always - never)) * 100;
+  // 外れた先にあるなら、当たりやすくするほど起こりにくい。どちらも、画面に出る 1% きざみにする
+  const to = (always > never ? Math.floor(limit + 1e-6) : Math.ceil(limit - 1e-6)) / 100;
+  if (!(to > 0 && to < 1)) return undefined;
+  const defeats = nodes.filter(({ type }) => type === defeat.type);
+  if (measure(defeats, chancesAt(to)).effectiveProcRate > maxChance) return undefined;
+  return [{ nodeId: luck.id, param: "probability", from: luck.params.probability, to }];
 }
 
 /** 通常の上限を超えたカードが作れないとき、何をいくつにすればよいかを知らせる。作れるなら null */
@@ -232,7 +284,7 @@ export function adviseFix(
   const lowered = isRare(strength) ? null : lowerNumbers(card, measure, config, isRare);
   if (lowered) return tooStrong(lowered);
 
-  const lead = strength.hasInstantDefeat ? "即死を使うには、" : "強すぎます。";
+  const lead = strength.hasInstantDefeat ? FOR_DEFEAT : TOO_STRONG;
   const ask = (wants: ReadonlyArray<string | false | undefined>) => {
     const missing = wants.filter(Boolean);
     return missing.length > 0 ? `${lead}${missing.join("、")}してください。` : null;
@@ -248,14 +300,41 @@ export function adviseFix(
     defeat && `手前${luck ? "の運だめしで" : "に運だめしを入れて"}確率を${maxChance}%までに`,
   ]);
   if (rarity) {
-    // 種類はカードのほうで変えるので、部品は名指ししない
-    return tooStrong({ message: rarity, nodeId: isMiracle ? (luck ?? defeat)?.id : undefined });
+    const numbers =
+      isMiracle && luck
+        ? rarerLuck(card, luck, defeat, measure, config.exceptionMaxProcRate)
+        : undefined;
+    return tooStrong({
+      message: rarity,
+      // 種類はカードのほうで変えるので、部品は名指ししない
+      nodeId: isMiracle ? (luck ?? defeat)?.id : undefined,
+      fix: numbers && { reason: lead, action: `確率を${maxChance}%まで下げる`, numbers },
+    });
   }
   // 強さの欄の目安と、同じ数を言う
+  const { costMp, recommendedMp, drawWeight, recommendedDrawWeight } = card;
+  const isCheap = costMp < config.exceptionMinMp;
+  const isCommon = drawWeight > config.exceptionMaxDrawWeight;
   const cost = ask([
-    card.costMp < config.exceptionMinMp && `MPを${card.recommendedMp}以上に`,
-    card.drawWeight > config.exceptionMaxDrawWeight &&
-      `引きやすさを${card.recommendedDrawWeight}までに`,
+    isCheap && `MPを${recommendedMp}以上に`,
+    isCommon && `引きやすさを${recommendedDrawWeight}までに`,
   ]);
-  return cost ? { code: "COST_TOO_LOW", severity: "error", message: cost } : null;
+  if (!cost) return null;
+  const acts = [
+    isCheap && `MPを${recommendedMp}まで上げ`,
+    isCommon && `引きやすさを${recommendedDrawWeight}まで下げ`,
+  ].filter(Boolean);
+  return {
+    code: "COST_TOO_LOW",
+    severity: "error",
+    message: cost,
+    fix: {
+      reason: lead,
+      action: `${acts.join("、")}る`,
+      numbers: [
+        ...(isCheap ? [{ param: "costMp", from: costMp, to: recommendedMp }] : []),
+        ...(isCommon ? [{ param: "drawWeight", from: drawWeight, to: recommendedDrawWeight }] : []),
+      ],
+    },
+  };
 }

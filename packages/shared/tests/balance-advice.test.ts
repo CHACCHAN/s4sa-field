@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { type BalanceConfig, DEFAULT_BALANCE_CONFIG, evaluateCardBalance } from "../src/balance";
+import {
+  type BalanceConfig,
+  type BalanceFix,
+  DEFAULT_BALANCE_CONFIG,
+  evaluateCardBalance,
+} from "../src/balance";
 import { nextInt } from "../src/engine/prng";
 import {
   type EffectEdge,
@@ -67,7 +72,8 @@ function judge(card: Card, config: BalanceConfig = DEFAULT_BALANCE_CONFIG) {
   const errors = report.violations.filter(({ severity }) => severity === "error");
   // 作れないわけは、いつも 1 つだけ知らせる
   expect(errors).toHaveLength(report.valid ? 0 : 1);
-  return { valid: report.valid, message: errors[0]?.message, nodeId: errors[0]?.nodeId };
+  const { message, nodeId, fix } = errors[0] ?? {};
+  return { valid: report.valid, message, nodeId, fix };
 }
 
 const titleOf = ({ type, params }: Part) =>
@@ -95,7 +101,9 @@ function follow(card: Card, message = "", spare = 0): Card {
     const removed = want.match(/^「(.+)」を外$/)?.[1];
     if (type) {
       const limit = (Number(number) + spare) / scale;
-      const lowered = next.parts.filter((part) => part.type === type);
+      const lowered = next.parts.filter(
+        (part) => part.type === type && name.startsWith(titleOf(part) ?? ""),
+      );
       for (const { params } of lowered) {
         params[param] = Math.min(Number(params[param] ?? 1), limit);
       }
@@ -115,6 +123,19 @@ function follow(card: Card, message = "", spare = 0): Card {
     else if (/^MPを\d+以上に$/.test(want)) next.costMp = Number(want.match(/\d+/));
     else if (/^引きやすさを\d+までに$/.test(want)) next.drawWeight = Number(want.match(/\d+/));
     else throw new Error(`読めないお知らせ: ${message}`);
+  }
+  return next;
+}
+
+/** お知らせを押したときと同じように、言われた数へ差し替える */
+function press(card: Card, { numbers }: BalanceFix): Card {
+  const next = structuredClone(card);
+  for (const { nodeId, param, from, to } of numbers) {
+    const params = nodeId && next.parts[Number(nodeId.slice(1))]?.params;
+    if (params) {
+      expect(params[param] ?? from).toBe(from);
+      params[param] = to;
+    } else Object.assign(next, { [param]: to });
   }
   return next;
 }
@@ -202,6 +223,54 @@ describe("強すぎるカードのお知らせ", () => {
     expect(judge(card).valid).toBe(true);
   });
 
+  it("数だけで済むときは、押すだけで直せる。ほかのものを変えるときは、押しても直さない", () => {
+    const pressed = (card: Card) => {
+      const { message = "", fix } = judge(card);
+      if (!fix) return [message];
+      expect(message).toStartWith(fix.reason);
+      const next = press(card, fix);
+      return [`${fix.reason}${fix.action}`, judge(next).message ?? "作れる", next.parts];
+    };
+    expect(pressed({ parts: [hit(30, "fire"), heal(4)] })).toEqual([
+      "強すぎます。ダメージを17まで下げる",
+      "作れる",
+      [hit(17, "fire"), heal(4)],
+    ]);
+    // 書いていない確率は 100% のこと
+    expect(pressed({ parts: [REFLECT, NEGATE], category: "armor" })).toEqual([
+      "強すぎます。打ち消す確率を91%まで下げる",
+      "作れる",
+      [REFLECT, { ...NEGATE, params: { chance: 0.91 } }],
+    ]);
+    const deadly = (...parts: Part[]): Card => ({ category: "miracle", parts: [...parts, DEFEAT] });
+    expect(pressed(deadly(luck(0.5)))).toEqual([
+      "即死を使うには、確率を20%まで下げる",
+      "作れる",
+      [luck(0.2), DEFEAT],
+    ]);
+    // 運だめしが続くときは、合わせて 20% になるところまで
+    expect(pressed(deadly(luck(0.5), luck(0.9)))[2]).toEqual([luck(0.5), luck(0.4), DEFEAT]);
+    // 大きすぎるダメージもあるときは、先に確率を、次にダメージを下げる
+    expect(pressed(deadly(hit(50), luck(0.5)))).toEqual([
+      "即死を使うには、確率を20%まで下げる",
+      "強すぎます。ダメージを32まで下げてください。",
+      [hit(50), luck(0.2), DEFEAT],
+    ]);
+    expect(pressed({ ...deadly(luck(0.2)), costMp: 2, drawWeight: 60 })).toEqual([
+      "即死を使うには、MPを8まで上げ、引きやすさを10まで下げる",
+      "作れる",
+      [luck(0.2), DEFEAT],
+    ]);
+    for (const card of [
+      deadly(),
+      { ...deadly(luck(0.5)), category: "weapon" as const },
+      { parts: [status("hell"), hit(5)], aim: "all_enemies" as const },
+      { category: "armor" as const, parts: [REFLECT, REFLECT] },
+    ]) {
+      expect(judge(card)).toMatchObject({ valid: false, fix: undefined });
+    }
+  });
+
   it("即死がめったに起こらなくても、いつも決まる大きすぎる数は下げてもらう", () => {
     const card: Card = { category: "miracle", parts: [hit(99), luck(0.2), DEFEAT] };
     expect(judge(card)).toMatchObject({
@@ -257,7 +326,11 @@ describe("強すぎるカードのお知らせ", () => {
       const from = JSON.stringify(card);
       let steps = 0;
       for (let now = judge(card); !now.valid; now = judge(card)) {
-        card = follow(card, now.message);
+        const byHand = follow(card, now.message);
+        card = now.fix ? press(card, now.fix) : byHand;
+        // 数を下げるときは、押しても、文のとおりに手で直しても、同じカードになる
+        if (now.message?.endsWith("下げてください。")) expect(card).toEqual(byHand);
+        if (now.fix) expect(judge(card).message).not.toBe(now.message);
         steps += 1;
         if (steps > 8) throw new Error(`直らないカード: ${from} ${now.message}`);
       }

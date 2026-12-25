@@ -30,7 +30,7 @@ import { EditorSheet } from "../editor/EditorSheet";
 import { getCatalogEntry } from "../editor/flowConverter";
 import { arrange, prepareGraph } from "../editor/layout";
 import { NodeParamEditor } from "../editor/NodeParamEditor";
-import { changeCategory, setStacking, stackingOf, updatePart } from "../editor/partOps";
+import { applyFix, changeCategory, setStacking, stackingOf, updatePart } from "../editor/partOps";
 import type { RadialItem } from "../editor/RadialMenu";
 import { StrengthPane } from "../editor/StrengthPane";
 import { TrialPane } from "../editor/TrialPane";
@@ -131,7 +131,11 @@ export function EditorPage() {
   }, [vertical]);
 
   const commitDraft = useCallback((updater: (prev: EditorCardDraft) => EditorCardDraft) => {
-    setHistory((prev) => pushHistory(prev, updater(prev.present)));
+    setHistory((prev) => {
+      const next = updater(prev.present);
+      // 何も変わらないときに、「元に戻す」の回数を増やさない
+      return next === prev.present ? prev : pushHistory(prev, next);
+    });
     setDirty(true);
   }, []);
 
@@ -389,10 +393,13 @@ export function EditorPage() {
   const broken = wiringError ?? balanceError;
   const tooStrong = broken ? null : balanceReport?.violations.find((v) => v.severity === "error");
   const blocked = broken ?? tooStrong?.message;
-  /** お知らせを押したときに開く、直すところ */
-  const openFix = () => {
+  const fix = tooStrong?.fix;
+  /** お知らせを押したとき。数だけで済むならその場で直し、ほかは直すところを開く */
+  const answerNotice = () => {
     const id = tooStrong?.nodeId;
-    if (id && draft.effectGraph.nodes.some((node) => node.id === id)) {
+    if (fix) {
+      commitDraft((prev) => applyFix(prev, fix));
+    } else if (id && draft.effectGraph.nodes.some((node) => node.id === id)) {
       setPanel({ kind: "part", id });
     } else {
       // 部品のせいでなければ、カードの種類を変えるか、MPなどを目安に合わせる
@@ -460,7 +467,7 @@ export function EditorPage() {
         }
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-x-3 gap-y-2 p-2 max-sm:flex-wrap sm:p-3 [&_button]:pointer-events-auto">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-x-3 gap-y-2 p-2 max-sm:flex-wrap sm:p-3 [&_button]:pointer-events-auto">
         <Button
           variant="quiet"
           className="mr-auto shrink-0 bg-paper !px-3"
@@ -481,10 +488,17 @@ export function EditorPage() {
           {notice ? (
             <button
               type="button"
-              onClick={openFix}
-              className={`h-full min-h-10 border bg-paper px-3 py-1 text-left text-[13px] leading-tight [word-break:auto-phrase] ${blocked ? "border-blood text-blood" : "border-gold text-gold"}`}
+              onClick={answerNotice}
+              className={`group inline-flex h-full min-h-10 border bg-paper text-left text-[13px] leading-tight [word-break:auto-phrase] ${blocked ? "border-blood text-blood" : "border-gold text-gold"}`}
             >
-              {notice}
+              <span className={`self-center px-3 py-1 ${fix ? "shrink-0" : ""}`}>
+                {fix?.reason ?? notice}
+              </span>
+              {fix ? (
+                <span className="flex items-center bg-ink px-3 py-1 text-paper transition-colors group-hover:bg-ink-soft">
+                  {fix.action}
+                </span>
+              ) : null}
             </button>
           ) : null}
         </div>

@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   canUseOnTurn,
   createInitialMatchState,
+  DEFAULT_BALANCE_CONFIG,
   DEFAULT_MATCH_CONFIG,
+  evaluateCardBalance,
   nextInt,
   OFFICIAL_CARDS,
   OFFICIAL_REGISTRY,
@@ -13,6 +15,7 @@ import {
 import { arrange, prepareGraph } from "../src/editor/layout";
 import { changeKind } from "../src/editor/NodeParamEditor";
 import {
+  applyFix,
   changeCategory,
   describePart,
   duplicatePart,
@@ -895,6 +898,75 @@ describe("運だめしの書き方", () => {
       }
     }
     expect(lucky).toBeGreaterThan(500);
+  });
+});
+
+describe("強すぎるときのお知らせを押す", () => {
+  type Draft = ReturnType<typeof starter>;
+  const judged = (draft: Draft) =>
+    evaluateCardBalance(draft, DEFAULT_BALANCE_CONFIG).violations.find(
+      ({ severity }) => severity === "error",
+    );
+  const pressed = (draft: Draft) => {
+    const fix = judged(draft)?.fix;
+    if (!fix) throw new Error(judged(draft)?.message ?? "作れるカード");
+    return applyFix(draft, fix);
+  };
+  const withAmount = (draft: Draft, amount: number) => {
+    const node = draft.effectGraph.nodes.find(({ id }) => id === "dmg1");
+    if (node?.type !== "action.deal_damage") throw new Error("dmg1");
+    return updatePart(draft, { ...node, params: { ...node.params, amount } });
+  };
+
+  test("言われた数まで下がり、説明文の数字も変わる", () => {
+    const base = starter();
+    const strong = withAmount(base, 30);
+    expect(judged(strong)?.fix?.action).toBe("ダメージを20まで下げる");
+    expect(pressed(strong)).toEqual(withAmount(base, 20));
+    expect(pressed(strong).description).toBe("火の20ダメージを与える。");
+    expect(judged(pressed(strong))).toBeUndefined();
+    const own = { ...strong, description: "30の炎で焼きつくす。" };
+    expect(pressed(own).description).toBe("20の炎で焼きつくす。");
+  });
+
+  test("いくつもの数を、1度に下げる", () => {
+    const heal = insertPart(withAmount(starter(), 30), partOf("gain", "heal"), here);
+    const draft = pressed(heal.draft);
+    const amounts = draft.effectGraph.nodes.flatMap(({ params }) =>
+      "amount" in params ? [params.amount] : [],
+    );
+    expect(judged(draft)).toBeUndefined();
+    const [damage, healed] = amounts;
+    expect(draft.description).toBe(`火の${damage}ダメージを与える。自分のHPが${healed}回復する。`);
+  });
+
+  test("お知らせが出たあとに自分で直した数は、書き戻さない", () => {
+    const base = starter();
+    const fix = judged(withAmount(base, 30))?.fix;
+    if (!fix) throw new Error("fix");
+    const mended = withAmount(base, 12);
+    // 変わらなければ同じものを返すので、「元に戻す」の回数も増えない
+    expect(applyFix(mended, fix)).toBe(mended);
+    expect(applyFix(withAmount(base, 44), fix)).toEqual(withAmount(base, 20));
+    const removed = removePart(mended, "dmg1");
+    expect(applyFix(removed, fix)).toBe(removed);
+  });
+
+  test("即死は、確率を下げ、MPと引きやすさを合わせると作れる", () => {
+    const deadly = insertPart(starter(), partOf("attack", "defeat"), here);
+    const wire = deadly.draft.effectGraph.edges.find(
+      ({ to, toPort }) => to === deadly.nodeId && toPort === "flow",
+    );
+    const { draft } = insertPart(deadly.draft, partOf("branch", "chance"), here, {
+      edgeId: wire?.id,
+    });
+    const rare = pressed(changeCategory(draft, "miracle"));
+    expect(rare.description).toBe("火の8ダメージを与える。20%で相手を倒す。");
+    expect(judged(rare)?.code).toBe("COST_TOO_LOW");
+    const done = pressed(rare);
+    expect(judged(done)).toBeUndefined();
+    expect(done).toEqual({ ...rare, costMp: done.costMp, drawWeight: 10 });
+    expect(done.costMp).toBeGreaterThanOrEqual(DEFAULT_BALANCE_CONFIG.exceptionMinMp);
   });
 });
 
