@@ -1,4 +1,4 @@
-import type { EffectNode, NodeType, TargetSelectMode } from "@s4sa-field/shared";
+import type { CardCategory, EffectNode, NodeType, TargetSelectMode } from "@s4sa-field/shared";
 import { isBlessing, OFFICIAL_STATUSES } from "@s4sa-field/shared";
 import {
   ArrowDownUp,
@@ -150,6 +150,12 @@ export const PART_GROUPS: readonly PartGroup[] = [
     ],
   },
 ];
+
+/** そのカードで選べる部品。一撃必殺は自分の攻撃に乗って届くので、防具に付けても何も起きない */
+export function partsFor(group: PartGroup, category: CardCategory): readonly Part[] {
+  if (category !== "armor") return group.parts;
+  return group.parts.filter(({ type }) => type !== "action.instant_defeat");
+}
 
 const ICONS = new Map<NodeType, LucideIcon>([
   ...PART_GROUPS.flatMap(({ parts }) => parts)

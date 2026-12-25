@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { OFFICIAL_CARDS, validateEffectGraph } from "@s4sa-field/shared";
+import {
+  createInitialMatchState,
+  DEFAULT_MATCH_CONFIG,
+  OFFICIAL_CARDS,
+  OFFICIAL_REGISTRY,
+  step,
+  validateEffectGraph,
+} from "@s4sa-field/shared";
 import { arrange, prepareGraph } from "../src/editor/layout";
 import { changeKind } from "../src/editor/NodeParamEditor";
 import {
@@ -11,10 +18,11 @@ import {
   removeWire,
   updatePart,
 } from "../src/editor/partOps";
-import { PART_GROUPS } from "../src/editor/parts";
+import { PART_GROUPS, partsFor } from "../src/editor/parts";
 import {
   cardDefinitionToDraft,
   createStarterDraft,
+  draftToCandidateCard,
   pushHistory,
   redoHistory,
   undoHistory,
@@ -172,6 +180,61 @@ describe("部品を直す・消す・写す", () => {
     const { draft, nodeId } = insertPart(starter(), partOf("branch", "chance"), here);
     const node = draft.effectGraph.nodes.find((n) => n.id === nodeId);
     expect(node && describePart(draft.effectGraph, node)).toBe("");
+  });
+});
+
+describe("防具で選べる部品", () => {
+  const cardNamed = (name: string) => {
+    const card = OFFICIAL_CARDS.find((one) => one.name === name);
+    if (!card) throw new Error(name);
+    return card;
+  };
+  const base = cardDefinitionToDraft(cardNamed("革の頭巾"));
+  const armor = { ...base, effectGraph: prepareGraph(base.effectGraph, false) };
+
+  /** 風邪をひいた b が、a の攻撃をこの防具で受けたあとの、3 人のようす */
+  const guardWith = (draft: typeof armor) => {
+    const card = { ...draftToCandidateCard(draft), id: "custom" };
+    const club = cardNamed("青銅の棍棒");
+    const registry = { ...OFFICIAL_REGISTRY, cards: { ...OFFICIAL_REGISTRY.cards, custom: card } };
+    const state = createInitialMatchState({
+      matchId: "test",
+      seed: 7,
+      config: DEFAULT_MATCH_CONFIG,
+      registry,
+      players: ["a", "b", "c"].map((id) => ({ id, name: id })),
+    });
+    for (const player of state.players) {
+      const hand = { a: [club.id, base.id], b: ["custom"] }[player.id] ?? [base.id];
+      Object.assign(player, { hp: 30, hand: hand.map((id) => ({ id })) });
+      if (player.id === "b") player.statuses = [{ statusId: "cold", remainingTurns: null }];
+    }
+    const { nextState } = step(
+      state,
+      { type: "play_card", playerId: "a", cardIndex: 0, targetPlayerId: "b" },
+      registry,
+    );
+    const guard = { type: "defend", playerId: "b", cardIndexes: [0] } as const;
+    return step(nextState, guard, registry).nextState.players.map(
+      ({ hp, mp, gold, hand, statuses }) => ({ hp, mp, gold, hand: hand.length, statuses }),
+    );
+  };
+
+  // 流れを組むだけの部品は、それだけでは何も起こさない
+  for (const group of PART_GROUPS.filter(({ key }) => key !== "branch" && key !== "wire")) {
+    for (const part of partsFor(group, "armor")) {
+      test(`${group.label} / ${part.label} は、攻撃を受けたときに働く`, () => {
+        const { draft } = insertPart(armor, part, here);
+        expect(guardWith(draft)).not.toEqual(guardWith(armor));
+      });
+    }
+  }
+
+  test("一撃必殺は、防具でだけ選べない", () => {
+    const choices = (["weapon", "armor", "miracle", "item"] as const).filter((category) =>
+      PART_GROUPS.some((group) => partsFor(group, category).includes(partOf("attack", "defeat"))),
+    );
+    expect(choices).toEqual(["weapon", "miracle", "item"]);
   });
 });
 

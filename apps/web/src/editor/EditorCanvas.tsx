@@ -25,7 +25,7 @@ import {
 } from "./flowConverter";
 import { IrFlowNodeComponent } from "./IrFlowNode";
 import { duplicatePart, insertPart, type Junction, removePart, removeWire } from "./partOps";
-import { PART_GROUPS } from "./parts";
+import { PART_GROUPS, partsFor } from "./parts";
 import { type RadialItem, RadialMenu } from "./RadialMenu";
 import type { EditorCardDraft } from "./types";
 
@@ -314,7 +314,7 @@ export function EditorCanvas({
     if (parts) {
       const drop = flowRef.current?.screenToFlowPosition(at) ?? { x: 0, y: 0 };
       const position = { x: drop.x - NODE_SIZE.width / 2, y: drop.y - NODE_SIZE.height / 2 };
-      const items = parts.parts.map((part) => ({
+      const items = partsFor(parts, draft.category).map((part) => ({
         ...part,
         onSelect: () => apply(insertPart(draft, part, position, junction)),
       }));
