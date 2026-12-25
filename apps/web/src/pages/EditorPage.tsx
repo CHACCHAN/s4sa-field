@@ -103,7 +103,7 @@ export function EditorPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const { deleting, deleteCard } = useDeleteCard((text) => setToast({ kind: "error", text }));
-  /** 押して合わせた目安。値段は台に出ていないので、お知らせを消す前に、合ったことを少しだけ見せる */
+  /** 押して合わせた目安。MPも値段も台に出ていないので、お知らせを消す前に、合ったことを少しだけ見せる */
   const [matched, setMatched] = useState<string | null>(null);
   useEffect(() => {
     if (!matched) return;

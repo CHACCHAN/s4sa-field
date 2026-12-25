@@ -208,6 +208,8 @@ describe("強さの目安", () => {
     expect(weapon).toMatchObject({ recommendedMp: 0, recommendedPrice: 14 });
     expect(weapon.recommendedDrawWeight).toBe(Math.round(100 - 12 * 3.2));
     expect(evaluate(graphOf(hit(12)), "miracle").recommendedMp).toBe(6);
+    // 持てる上限より高いMPを薦めると、だれも使えなくなる
+    expect(evaluate(graphOf(hit(99, { element: "dark" })), "miracle").recommendedMp).toBe(99);
   });
 
   it("防ぎにくい属性、全員への攻撃、当たる確率を強さに数える", () => {

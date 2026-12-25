@@ -1081,27 +1081,43 @@ describe("作れるカードの目安", () => {
     expect(adviceFor(pressed(healing))).toBeUndefined();
   });
 
-  test("公式カードの写しでも、変わるのは値段だけで、お知らせは1回で消える", () => {
-    let count = 0;
-    for (const card of OFFICIAL_CARDS) {
-      const draft = { ...copyOf(card), price: 0 };
-      const advice = adviceFor(draft);
-      if (!advice?.fix) continue;
-      const made = pressed(draft);
-      expect(made).toEqual({ ...draft, price: made.price });
-      expect(adviceFor(made)).toBeUndefined();
-      count += 1;
+  test("奇跡では、MPと値段のずれているほうだけを、1回で合わせる", () => {
+    const miracle: Draft = { ...healing, category: "miracle", costMp: 8, price: 18 };
+    expect(adviceFor(miracle)).toBeUndefined();
+    for (const [costMp, price, message] of [
+      [7, 18, "MPの目安は8以上"],
+      [0, 12, "目安はMP8以上、値段¥18"],
+      [8, 12, "値段の目安は¥18"],
+    ] as const) {
+      const draft = { ...miracle, costMp, price };
+      expect(adviceFor(draft)?.message).toBe(message);
+      expect(pressed(draft)).toEqual(miracle);
     }
-    expect(count).toBeGreaterThan(200);
+    // 目安より高いMPは、そのままにする
+    const heavy = { ...miracle, costMp: 30 };
+    expect(adviceFor(heavy)).toBeUndefined();
+    expect(pressed({ ...heavy, price: 12 })).toEqual(heavy);
   });
 
-  test("守る部品の無い防具と、MPの足りない奇跡では、先にそのことを伝える", () => {
+  test("公式カードの写しでも、変わるのはMPと値段だけで、お知らせは1回で消える", () => {
+    const kinds = new Map<string, number>();
+    for (const card of OFFICIAL_CARDS) {
+      const draft = { ...copyOf(card), costMp: 0, price: 0 };
+      if (!adviceFor(draft)?.fix) continue;
+      const made = pressed(draft);
+      expect(made).toEqual({ ...draft, costMp: made.costMp, price: made.price });
+      expect(made.costMp > 0).toBe(card.category === "miracle");
+      expect(adviceFor(made)).toBeUndefined();
+      kinds.set(card.category, (kinds.get(card.category) ?? 0) + 1);
+    }
+    expect(kinds.get("miracle")).toBeGreaterThan(50);
+    expect(kinds.get("weapon")).toBeGreaterThan(100);
+  });
+
+  test("守る部品の無い防具では、先にそのことを伝える", () => {
     expect(adviceFor({ ...healing, category: "armor" })?.message).toBe(
       "守る部品が無いと使えません",
     );
-    const miracle: Draft = { ...healing, category: "miracle", costMp: 7 };
-    expect(adviceFor(miracle)).toEqual({ message: "MPの目安は8以上" });
-    expect(adviceFor({ ...miracle, costMp: 8 })?.message).toBe("値段の目安は¥18");
   });
 });
 

@@ -1,4 +1,5 @@
 import { inferCardMechanics, readReach } from "../catalog/mechanics";
+import { DEFAULT_MATCH_CONFIG } from "../engine/config";
 import { canUseOnTurn } from "../engine/rules";
 import { currentStatusId, DEFAULT_BLESSING_TURNS, isBlessing } from "../engine/statuses";
 import {
@@ -326,7 +327,8 @@ export function costsOf(
   { netPower, exceptionReasons }: Strength,
   config: BalanceConfig,
 ): { mp: number; price: number; drawWeight: number } {
-  const mp = Math.max(1, Math.ceil(netPower / 2));
+  // 持てる上限より高いと、だれも使えない
+  const mp = clamp(Math.ceil(netPower / 2), 1, DEFAULT_MATCH_CONFIG.maxMpCap);
   const drawWeight = clamp(Math.round(100 - netPower * 3.2), 20, 100);
   if (exceptionReasons.length === 0) {
     return { mp, price: clamp(Math.round(netPower * 1.2), 1, EXCEPTION_PRICE), drawWeight };
