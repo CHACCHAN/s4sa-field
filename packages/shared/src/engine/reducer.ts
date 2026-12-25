@@ -14,7 +14,7 @@ import {
   markPlayerDefeated,
   pickRandom,
   pushEvent,
-  rollChance,
+  rollHit,
   seenId,
   tickBlessings,
   tickDisease,
@@ -593,16 +593,7 @@ function redirectAndRoll(
   if (!card.isAttack || card.hitRate >= 1) return reached;
   return reached.filter((id) => {
     const target = state.players.find((p) => p.id === id);
-    if (!target) return false;
-    // 暗雲の下では、当たりはずれのある攻撃が必ず当たる
-    if (hasStatus(target, "gloom") || rollChance(state, card.hitRate)) return true;
-    pushEvent(state, events, {
-      type: "attack.missed",
-      actorId: actor.id,
-      targetId: id,
-      message: `${target.name}には当たらなかった`,
-    });
-    return false;
+    return target ? rollHit(state, events, actor.id, target, card.hitRate) : false;
   });
 }
 

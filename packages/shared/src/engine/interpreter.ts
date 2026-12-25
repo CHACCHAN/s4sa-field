@@ -134,6 +134,25 @@ export function rollChance(state: MatchState, probability: number): boolean {
   return sample.value < probability;
 }
 
+/** 当たりはずれのある攻撃が、その人に当たるか */
+export function rollHit(
+  state: MatchState,
+  events: BattleEvent[],
+  actorId: string,
+  target: PlayerState,
+  hitRate: number,
+): boolean {
+  // 暗雲の下では、必ず当たる
+  if (hasStatus(target, "gloom") || rollChance(state, hitRate)) return true;
+  pushEvent(state, events, {
+    type: "attack.missed",
+    actorId,
+    targetId: target.id,
+    message: `${target.name}には当たらなかった`,
+  });
+  return false;
+}
+
 export function pickRandom<T>(state: MatchState, items: readonly T[]): T | undefined {
   if (items.length === 0) return undefined;
   const pick = nextInt(state, items.length);
@@ -595,8 +614,12 @@ export function applyDirectDamage(
 
 function resolveRefValue(raw: number | string, ctx: ExecutionContext): number | string {
   if (typeof raw === "number") return raw;
-  const target = getPlayer(ctx.state, ctx.targetIds[0]);
-  const actor = getPlayer(ctx.state, ctx.actorId);
+  // 防いでいるときの actor は攻撃した人なので、「自分」と「相手」はカードを使った人から見て決める
+  const own = getPlayer(ctx.state, ctx.ownerId);
+  const target = getPlayer(
+    ctx.state,
+    ctx.hook === "defense.resolve" ? ctx.actorId : ctx.targetIds[0],
+  );
   switch (raw) {
     case "$event.targetScope":
       return ctx.targetScope;
@@ -605,13 +628,13 @@ function resolveRefValue(raw: number | string, ctx: ExecutionContext): number | 
     case "$event.damage":
       return ctx.damageAmount;
     case "$actor.id":
-      return ctx.actorId;
+      return ctx.ownerId;
     case "$actor.hp":
-      return actor?.hp ?? 0;
+      return own?.hp ?? 0;
     case "$actor.mp":
-      return actor?.mp ?? 0;
+      return own?.mp ?? 0;
     case "$actor.gold":
-      return actor?.gold ?? 0;
+      return own?.gold ?? 0;
     case "$target.hp":
       return target?.hp ?? 0;
     case "$target.mp":
@@ -858,6 +881,11 @@ export function evaluateEffectGraph(graph: EffectGraphV1, ctx: ExecutionContext)
           });
         } else {
           for (const id of isSelfDamage ? [ctx.ownerId] : ids) {
+            const target = isSelfDamage ? undefined : getPlayer(ctx.state, id);
+            const { hitRate = 1 } = node.params;
+            if (target?.alive && !rollHit(ctx.state, ctx.events, ctx.ownerId, target, hitRate)) {
+              continue;
+            }
             applyDirectDamage(
               ctx.state,
               ctx.events,

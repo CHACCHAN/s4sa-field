@@ -14,6 +14,7 @@ import {
   maskMatchStateForPlayer,
   OFFICIAL_REGISTRY,
   step,
+  type TargetSelectMode,
 } from "../src";
 import { acceptAll, cardId, cardOf, defend, play, playerOf, setUp } from "./helpers";
 
@@ -649,40 +650,74 @@ describe("工房のカードでも、札の数字と結果が合う", () => {
     expect(playerOf(step(state, command, registry).nextState, "a").hp).toBe(32);
   });
 
-  test("防具の「敵全員」は、攻撃した人に当たり、防いだ人と味方には当たらない", () => {
-    const state = setUp(
-      [
-        { hand: ["鉄の剣"], hp: 40, teamId: "x" },
-        { hand: ["革の頭巾"], hp: 40, teamId: "y" },
-        { hp: 40, teamId: "x" },
-        { hp: 40, teamId: "y" },
-      ],
-      {},
-    );
+  /** a が攻め、b が守 30 と `nodes` の付いた防具で防ぐ */
+  const counter = (
+    setups: Parameters<typeof setUp>[0],
+    mode: TargetSelectMode,
+    nodes: Node[],
+    edges: EffectGraphV1["edges"],
+    seed?: number,
+  ) => {
     const hood = cardOf("革の頭巾");
+    const [a, b, ...rest] = setups;
+    const hands = [{ ...a, hand: ["鉄の剣"] }, { ...b, hand: ["革の頭巾"] }, ...rest];
     const effectGraph: EffectGraphV1 = {
       irVersion: IR_VERSION,
       id: "g",
       nodes: [
         { id: "t", type: "trigger.on_event", params: { event: "defense.resolve" } },
         { id: "m", type: "action.mitigate", params: { amount: 30 } },
-        hit("a", 5),
-        { id: "s", type: "target.select", params: { mode: "all_enemies" } },
+        { id: "s", type: "target.select", params: { mode } },
+        ...nodes,
       ],
       edges: [
         flow("t", "m"),
-        flow("m", "a"),
         { from: "s", fromPort: "target", to: "a", toPort: "target" },
+        ...edges,
       ],
     };
     const registry = {
       ...OFFICIAL_REGISTRY,
       cards: { ...OFFICIAL_REGISTRY.cards, [hood.id]: { ...hood, effectGraph } },
     };
+    const state = setUp(hands, {}, seed);
     const attacked = play(state, "a", ["鉄の剣"], { targetPlayerId: "b" }).nextState;
-    const command = { type: "defend", playerId: "b", cardIndexes: [0] } as const;
-    const { players } = step(attacked, command, registry).nextState;
+    return step(attacked, { type: "defend", playerId: "b", cardIndexes: [0] }, registry);
+  };
+
+  test("防具の「敵全員」は、攻撃した人に当たり、防いだ人と味方には当たらない", () => {
+    const teams = ["x", "y", "x", "y"].map((teamId) => ({ hp: 40, teamId }));
+    const { players } = counter(teams, "all_enemies", [hit("a", 5)], [flow("m", "a")]).nextState;
     expect(players.map(({ hp }) => hp)).toEqual([35, 40, 35, 40]);
+  });
+
+  test("防具の「自分のHP」は防いだ人の、「相手のHP」は攻撃した人のHPを見る", () => {
+    const isHurt = (left: string, hpOfA: number, hpOfB: number) => {
+      const low: Node = { id: "c", type: "cond.compare", params: { op: "<=", left, right: 10 } };
+      const edges = [flow("m", "c"), flow("c", "a", "true")];
+      const setups = [{ hp: hpOfA }, { hp: hpOfB }];
+      const { nextState } = counter(setups, "attacker", [low, hit("a", 5)], edges);
+      return playerOf(nextState, "a").hp < hpOfA;
+    };
+    expect(isHurt("$actor.hp", 30, 8)).toBe(true);
+    expect(isHurt("$actor.hp", 8, 30)).toBe(false);
+    expect(isHurt("$target.hp", 8, 30)).toBe(true);
+    expect(isHurt("$target.hp", 30, 8)).toBe(false);
+  });
+
+  test("防具の反撃にも、当たりはずれがある。暗雲の下では必ず当たる", () => {
+    const hits = (statuses: string[]) =>
+      Array.from({ length: 100 }, (_, seed) => {
+        const setups = [{ hp: 40, statuses }, { hp: 40 }];
+        const nodes = [hit("a", 5, { hitRate: 0.3 })];
+        const result = counter(setups, "attacker", nodes, [flow("m", "a")], seed + 1);
+        const isHit = playerOf(result.nextState, "a").hp < 40;
+        expect(types(result.events).includes("attack.missed")).toBe(!isHit);
+        return isHit;
+      }).filter(Boolean).length;
+    expect(hits([])).toBeGreaterThan(15);
+    expect(hits([])).toBeLessThan(45);
+    expect(hits(["gloom"])).toBe(100);
   });
 });
 
