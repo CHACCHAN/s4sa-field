@@ -253,6 +253,11 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  /* 読み上げのためだけの文字に、書体を読み込まない */
+  .sr-only {
+    font-family: sans-serif;
+  }
+
   /* 開くところは、指でも押しやすい高さにする */
   summary {
     padding-block: 0.625rem;

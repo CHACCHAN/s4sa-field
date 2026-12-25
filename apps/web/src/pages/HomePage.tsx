@@ -71,7 +71,7 @@ export function HomePage() {
           <Stencil src={wordmarkUrl} className="aspect-[563/94] w-full" />
         </h1>
 
-        <div className="mt-8 sm:mt-12 short:mt-0">
+        <div className="mt-8 flex flex-col sm:mt-12 short:mt-0">
           <fieldset>
             <legend className="font-dot text-ink-soft">相手の数</legend>
             <div className="mt-3 flex gap-1.5 sm:gap-2">

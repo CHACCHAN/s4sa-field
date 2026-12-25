@@ -1,6 +1,6 @@
-import "@fontsource/dotgothic16/400.css";
-import "@fontsource/shippori-mincho/500.css";
-import "@fontsource/zen-kaku-gothic-new/400.css";
+import "@fontsource/dotgothic16/400.css?shown";
+import "@fontsource/shippori-mincho/500.css?shown";
+import "@fontsource/zen-kaku-gothic-new/400.css?shown";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
@@ -13,6 +13,11 @@ window.addEventListener("vite:preloadError", (event) => {
   sessionStorage.setItem(RELOADED_AT, String(Date.now()));
   event.preventDefault();
   window.location.reload();
+});
+
+// 珍しい字の書体は、最初の画面が出てから読む
+window.addEventListener("load", () => {
+  import("./rareFonts").catch(() => undefined);
 });
 
 const rootEl = document.getElementById("root");
