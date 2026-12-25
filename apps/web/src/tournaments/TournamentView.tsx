@@ -38,6 +38,14 @@ export function TournamentView({
   const canStart = isHost && isOpen && participants.length >= 2;
   const champion = participants.find((p) => p.finalRank === 1);
 
+  // 自分の出番は、対戦表を探さなくても、いちばん上から入れる
+  const mine = tournament.matches.filter(
+    (match) => user && (match.playerAId === user.id || match.playerBId === user.id),
+  );
+  const next =
+    mine.find((match) => match.status === "playing") ??
+    mine.find((match) => match.status === "ready");
+
   const guide = !isOpen
     ? null
     : isHost
@@ -76,6 +84,16 @@ export function TournamentView({
           {canStart ? (
             <Button variant="primary" size="lg" disabled={busy} onClick={onStart}>
               大会をはじめる
+            </Button>
+          ) : null}
+          {next ? (
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={busy}
+              onClick={() => onEnterMatch(next.id)}
+            >
+              {next.status === "playing" ? "自分の試合に入る" : "自分の試合をはじめる"}
             </Button>
           ) : null}
           {isOpen && !canEnter ? <LoginActions returnTo="/tournaments" /> : null}

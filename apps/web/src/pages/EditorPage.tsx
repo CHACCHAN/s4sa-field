@@ -426,6 +426,7 @@ export function EditorPage() {
         vertical={vertical}
         layoutKey={`${draft.graphId}:${arranged}`}
         openId={panel?.kind === "part" ? panel.id : panel?.kind === "card" ? "card" : null}
+        sheetOpen={panel !== null}
         tools={tools}
         onChange={(next) => commitDraft(() => next)}
         onOpen={(id) =>

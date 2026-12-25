@@ -2,7 +2,7 @@ import type { EffectGraphV1, NodeType } from "@s4sa-field/shared";
 import { getCatalogEntry } from "./flowConverter";
 
 /** 部品の間隔。流れに沿う向きと、横に並ぶ向き */
-const GAPS = { horizontal: { along: 230, across: 130 }, vertical: { along: 130, across: 205 } };
+const GAPS = { horizontal: { along: 260, across: 130 }, vertical: { along: 130, across: 235 } };
 
 const isTrigger = (type: NodeType) => type === "trigger.on_event";
 

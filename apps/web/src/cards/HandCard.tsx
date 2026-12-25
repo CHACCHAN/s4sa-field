@@ -1,4 +1,5 @@
 import type { CardDefinition } from "@s4sa-field/shared";
+import type { CSSProperties } from "react";
 import { CardArt, CardGistLine, cardFrameClass, ElementSeal } from "./GameCard";
 import { cardGist } from "./gist";
 
@@ -10,6 +11,11 @@ const LIGHTS: Record<HandLight, string> = {
   soft: "brightness-[0.72]",
   dim: "brightness-[0.42] saturate-50",
 };
+
+/** 名前の長さ。全角を 1、半角を 0.65 と数える */
+function nameWidth(name: string): number {
+  return Array.from(name).reduce((sum, char) => sum + (char.charCodeAt(0) < 0x100 ? 0.65 : 1), 0);
+}
 
 /**
  * 対戦中のカード。属性の色の地に、絵・名前・「攻 8」だけを見せる。
@@ -44,9 +50,10 @@ export function HandCard({
         <ElementSeal card={card} />
       </span>
       <span
-        className={`mt-1.5 truncate text-center font-serif text-[13px] leading-tight sm:text-[15px] ${nameShown}`}
+        className={`card-name mt-1.5 text-center font-serif leading-tight ${nameShown}`}
+        style={{ "--chars": nameWidth(card.name) } as CSSProperties}
       >
-        {card.name}
+        <span className="block truncate">{card.name}</span>
       </span>
       {note ? (
         <span className={`mt-1 block text-center ${text}`}>{note}</span>

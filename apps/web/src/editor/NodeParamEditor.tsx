@@ -32,7 +32,7 @@ import {
   targetLabel,
 } from "./nodeLabels";
 
-const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-1.5`;
+const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-2`;
 
 /** 量と割合を切り替えるときは、はじめの HP をもとに、同じくらいの大きさへ直す */
 export function changeKind(params: { amount: number; kind: DamageKind }, kind: DamageKind) {
@@ -131,7 +131,7 @@ export function NodeParamEditor({
                 step={0.01}
                 value={node.params.probability}
                 onChange={(e) => updateParams({ probability: Number(e.target.value) })}
-                className="flex-1 accent-ink"
+                className="h-10 flex-1 accent-ink"
               />
               <NumberInput
                 percent
@@ -355,34 +355,34 @@ export function NodeParamEditor({
                 step={0.05}
                 value={node.params.hitRate ?? 1}
                 onChange={(e) => updateParams({ hitRate: Number(e.target.value) })}
-                className="w-full accent-ink"
+                className="h-10 w-full accent-ink"
               />
             </FieldLabel>
             <div className="flex flex-wrap gap-3 text-sm">
-              <label className="flex items-center gap-1.5">
+              <label className="flex min-h-10 items-center gap-1.5">
                 <input
                   type="checkbox"
                   checked={node.params.plus === true}
                   onChange={(e) => updateParams({ plus: e.target.checked })}
-                  className="accent-ink"
+                  className="h-5 w-5 accent-ink"
                 />
                 <span>ほかの武器に重ねられる（＋攻）</span>
               </label>
-              <label className="flex items-center gap-1.5">
+              <label className="flex min-h-10 items-center gap-1.5">
                 <input
                   type="checkbox"
                   checked={node.params.selfDamage === true}
                   onChange={(e) => updateParams({ selfDamage: e.target.checked })}
-                  className="accent-ink"
+                  className="h-5 w-5 accent-ink"
                 />
                 <span>自分が受ける（反動）</span>
               </label>
-              <label className="flex items-center gap-1.5">
+              <label className="flex min-h-10 items-center gap-1.5">
                 <input
                   type="checkbox"
                   checked={node.params.ignoreDefense === true}
                   onChange={(e) => updateParams({ ignoreDefense: e.target.checked })}
-                  className="accent-ink"
+                  className="h-5 w-5 accent-ink"
                 />
                 <span>防御できない</span>
               </label>
@@ -524,7 +524,7 @@ export function NodeParamEditor({
               step={0.05}
               value={node.params.chance ?? 1}
               onChange={(e) => updateParams({ chance: Number(e.target.value) })}
-              className="w-full accent-ink"
+              className="h-10 w-full accent-ink"
             />
           </FieldLabel>
         );
@@ -533,12 +533,12 @@ export function NodeParamEditor({
         return (
           <div className="space-y-2">
             <Notice>この効果を使うと例外枠のカードになります。</Notice>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-10 items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={node.params.bypassDefense}
                 onChange={(e) => updateParams({ bypassDefense: e.target.checked })}
-                className="accent-ink"
+                className="h-5 w-5 accent-ink"
               />
               <span>防御できない</span>
             </label>

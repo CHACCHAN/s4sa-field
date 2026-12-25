@@ -123,7 +123,7 @@ export function IrFlowNodeComponent({ data, selected }: NodeProps<IrFlowNode>) {
           {/* 名前は、分かれ道の行き先と、いま開いている部品にだけ出す */}
           {port.name === "flow" || !(selected || (side === "out" && ports.length > 1)) ? null : (
             <span
-              className={`pointer-events-none absolute bg-paper/85 px-1 text-[10px] leading-tight whitespace-nowrap text-ink-soft ${
+              className={`pointer-events-none absolute bg-paper/85 px-1 text-[11px] leading-tight whitespace-nowrap text-ink-soft ${
                 vertical
                   ? side === "in"
                     ? "bottom-full mb-0.5"
@@ -143,7 +143,7 @@ export function IrFlowNodeComponent({ data, selected }: NodeProps<IrFlowNode>) {
 
   return (
     <div
-      className={`flex h-16 w-44 items-center gap-2.5 border bg-field px-2.5 text-ink transition-colors ${
+      className={`flex h-16 w-52 items-center gap-2.5 border bg-field px-2.5 text-ink transition-colors ${
         selected ? "border-gold outline-2 outline-gold" : "border-ink/40"
       }`}
     >

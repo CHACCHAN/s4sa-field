@@ -26,6 +26,7 @@ export function BattleMenu({
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [soundLevel, setSoundLevelState] = useState(getSoundLevel);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const logRef = useRef<HTMLOListElement | null>(null);
 
   // 記録は枠の中だけを末尾へ送る（ページ全体は動かさない）
@@ -34,6 +35,25 @@ export function BattleMenu({
     const list = logRef.current;
     if (list && open && count > 0) list.scrollTop = list.scrollHeight;
   }, [count, open]);
+
+  // 外を押すか Esc で閉じる
+  useEffect(() => {
+    if (!open) return;
+    const onPress = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      rootRef.current?.querySelector("button")?.focus();
+      setOpen(false);
+    };
+    window.addEventListener("pointerdown", onPress);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPress);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   const cycleSound = () => {
     const index = SOUND_LEVELS.findIndex((entry) => entry.id === soundLevel);
@@ -44,7 +64,7 @@ export function BattleMenu({
   };
 
   return (
-    <div className="pointer-events-auto relative">
+    <div ref={rootRef} className="pointer-events-auto relative ml-auto">
       <button
         type="button"
         aria-expanded={open}
@@ -63,6 +83,8 @@ export function BattleMenu({
             <Button
               className="col-span-2"
               onClick={() => {
+                // 遊び方を閉じたあと、メニューのボタンへ戻れるようにする
+                rootRef.current?.querySelector("button")?.focus();
                 setOpen(false);
                 onHelp();
               }}

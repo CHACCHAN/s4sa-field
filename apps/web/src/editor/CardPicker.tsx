@@ -20,7 +20,7 @@ export function CardPicker({
 }) {
   const [query, setQuery] = useState("");
   const found = officialCards.filter((card) => card.name.includes(query.trim()));
-  const grid = "mt-3 grid grid-cols-4 gap-2 sm:grid-cols-3";
+  const grid = "mt-3 grid grid-cols-3 gap-2";
   return (
     <div className="space-y-6">
       <Button variant="primary" className="w-full" onClick={onNew}>

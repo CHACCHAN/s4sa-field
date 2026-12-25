@@ -31,7 +31,7 @@ const CATEGORY_FILTERS: readonly CategoryFilter[] = [
 
 /** 画面の外の段は描かず、300枚近く並べても軽く送れるようにする */
 const CARD_GRID =
-  "grid grid-cols-4 gap-2 *:[contain-intrinsic-size:auto_10rem] *:[content-visibility:auto] sm:grid-cols-6 sm:gap-3 lg:grid-cols-8";
+  "grid grid-cols-3 gap-2 *:[contain-intrinsic-size:auto_10rem] *:[content-visibility:auto] sm:grid-cols-5 sm:gap-3 lg:grid-cols-8";
 
 const NEW_CARD_DAYS = 7;
 
@@ -229,7 +229,7 @@ function CardDialog({
               onClick={() =>
                 setPlays((prev) => [...prev, { seq: prev.length + 1, preset: card.vfxPreset }])
               }
-              className="absolute right-3 bottom-3 border border-ink/40 bg-paper px-3 py-2 text-sm text-ink hover:border-ink"
+              className="absolute right-3 bottom-3 border border-ink/40 bg-paper px-3 py-2.5 text-sm text-ink hover:border-ink"
             >
               演出を見る
             </button>

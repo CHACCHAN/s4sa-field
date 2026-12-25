@@ -36,7 +36,7 @@ const SLIP = 9;
 
 const HINT_KEY = "s4sa.editor.hinted";
 const CARD_ID = "__card";
-const NODE_SIZE = { width: 176, height: 64 };
+const NODE_SIZE = { width: 208, height: 64 };
 /** 上のボタンと、下の「＋」にかからないように収める */
 const FIT = {
   padding: { top: "72px", right: "20px", bottom: "76px", left: "20px" },
@@ -82,6 +82,7 @@ export function EditorCanvas({
   vertical,
   layoutKey,
   openId,
+  sheetOpen,
   tools,
   onChange,
   onOpen,
@@ -94,6 +95,8 @@ export function EditorCanvas({
   layoutKey: string;
   /** 引き出しで開いている部品。カードなら "card" */
   openId: string | null;
+  /** 引き出しが出ているか。狭い画面では、下の「足す」をしまう */
+  sheetOpen: boolean;
   tools: readonly RadialItem[];
   onChange: (next: EditorCardDraft) => void;
   onOpen: (id: string | "card" | null) => void;
@@ -439,7 +442,7 @@ export function EditorCanvas({
           const frame = frameRef.current?.getBoundingClientRect();
           if (frame) openMenu({ at: { x: frame.width / 2, y: frame.height * 0.45 } });
         }}
-        className={`absolute bottom-4 left-1/2 z-10 flex min-h-12 min-w-12 -translate-x-1/2 items-center justify-center gap-2 rounded-full border border-ink/50 bg-paper/90 whitespace-nowrap hover:border-ink ${hinted ? "" : "px-4"} ${openId ? "max-sm:hidden" : ""}`}
+        className={`absolute bottom-4 left-1/2 z-10 flex min-h-12 min-w-12 -translate-x-1/2 items-center justify-center gap-2 rounded-full border border-ink/50 bg-paper/90 whitespace-nowrap hover:border-ink ${hinted ? "" : "px-4"} ${sheetOpen ? "max-lg:hidden" : ""}`}
       >
         <Plus aria-hidden="true" className="h-5 w-5" />
         {hinted ? null : <span className="text-sm">何もない所を長押しして足す</span>}

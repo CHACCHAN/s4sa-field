@@ -122,8 +122,8 @@ export function PlayerPlate({
   const className = `relative isolate block h-full w-full border bg-paper text-left transition-[border-color,outline-color] ${edge} ${
     large
       ? "px-4 pt-2.5 pb-2.5 short:px-2 short:pt-1 short:pb-1.5"
-      : `px-1.5 pt-1.5 pb-1.5 sm:pt-2 sm:pb-2 short:px-1 short:pt-1 short:pb-1 ${crowded ? "sm:px-2" : "sm:px-3"}`
-  } ${hitClass(impact)} ${player.alive ? "" : "opacity-45"}`;
+      : `px-1.5 pt-1.5 pb-1.5 sm:pt-2 sm:pb-2 short:px-0.5 short:pt-1 short:pb-1 ${crowded ? "sm:px-2" : "sm:px-3"}`
+  } ${hitClass(impact)} ${player.alive ? "" : "opacity-65"}`;
 
   const content = (
     <>
@@ -134,11 +134,13 @@ export function PlayerPlate({
       <ImpactNumber impact={impact} large={large} />
       <span className="plate-text flex items-center justify-between gap-x-1">
         <span
-          className={`flex min-w-0 items-center gap-1.5 font-dot ${large ? "text-base sm:text-xl short:text-sm" : `text-xs short:text-[10px] ${crowded ? "sm:text-base" : "sm:text-lg"}`}`}
+          className={`flex min-w-0 items-center gap-1.5 font-dot ${large ? "text-base sm:text-xl short:text-sm" : `text-xs short:text-[11px] ${crowded ? "sm:text-base" : "sm:text-lg"}`}`}
         >
           <span
             className={
-              isSelf ? "shrink-0 bg-ink px-0.5 text-paper text-shadow-none sm:px-1" : "truncate"
+              isSelf
+                ? "shrink-0 bg-ink px-0.5 text-paper text-shadow-none sm:px-1 short:px-px"
+                : "truncate"
             }
           >
             {isSelf ? "あなた" : player.name}
@@ -147,13 +149,13 @@ export function PlayerPlate({
         </span>
         {player.alive ? (
           <span
-            className={`numerals leading-none ${large ? "text-4xl sm:text-5xl short:text-2xl" : `text-xl short:text-base ${crowded ? "sm:text-2xl" : "sm:text-3xl"}`}`}
+            className={`numerals leading-none ${large ? "text-4xl sm:text-5xl short:text-2xl" : `text-xl short:text-sm ${crowded ? "sm:text-2xl" : "sm:text-3xl"}`}`}
           >
             <span className="sr-only">HP </span>
             {player.hidden ? "？" : player.hp}
           </span>
         ) : (
-          <span className="text-xs whitespace-nowrap sm:text-sm">脱落</span>
+          <span className="text-xs whitespace-nowrap sm:text-sm short:text-[11px]">脱落</span>
         )}
       </span>
       <span
@@ -178,14 +180,16 @@ export function PlayerPlate({
         </span>
         {purse && player.alive && !player.hidden ? (
           <span
-            className={`plate-text numerals flex shrink-0 items-baseline leading-none ${large ? "gap-3 text-2xl sm:text-3xl short:gap-2 short:text-lg" : "gap-1 text-xs sm:gap-2 sm:text-xl short:text-[11px]"}`}
+            className={`plate-text numerals flex shrink-0 items-baseline leading-none ${large ? "gap-3 text-2xl sm:text-3xl short:gap-2 short:text-lg" : "gap-1 text-xs sm:gap-2 sm:text-xl short:gap-1 short:text-[11px]"}`}
           >
             <span className="text-elem-water">
-              <span className="text-[0.6em]">MP</span>
+              <span className={large ? "text-[0.65em]" : "sm:text-[0.65em] short:text-[1em]"}>
+                MP
+              </span>
               {player.mp}
             </span>
             <span className="text-elem-light">
-              <span className="text-[0.7em]">¥</span>
+              <span className={large ? "text-[0.7em]" : "sm:text-[0.7em] short:text-[1em]"}>¥</span>
               {player.gold}
             </span>
           </span>

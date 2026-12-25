@@ -78,13 +78,13 @@ export function Layout({ children }: { children: ReactNode }) {
 
           <nav
             aria-label="メイン"
-            className={`hidden items-center gap-9 md:flex ${isHome ? "bg-paper/85 px-7 py-1.5" : ""}`}
+            className={`hidden items-center gap-9 md:flex ${isHome ? "bg-paper/85 px-7 py-0.5" : ""}`}
           >
             {NAV_ITEMS.map((item) => (
               <a
                 key={item.route}
                 {...linkProps(item.route)}
-                className={`border-b-2 py-1 font-dot text-lg tracking-widest transition-colors ${
+                className={`border-b-2 py-2 font-dot text-lg tracking-widest transition-colors ${
                   isActive(item)
                     ? "border-gold "
                     : "border-transparent text-ink-soft hover:text-ink"

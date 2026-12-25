@@ -14,7 +14,7 @@ export interface RadialItem {
   onSelect: () => void;
 }
 
-const ITEM = 58;
+const ITEM = 60;
 /** 輪のふちに刻む目盛りの角度 */
 const TICKS = Array.from({ length: 48 }, (_, nth) => nth * 7.5);
 
@@ -126,7 +126,7 @@ export function RadialMenu({
                 ) : (
                   <item.icon aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
                 )}
-                <span className="text-[10px] leading-none whitespace-nowrap">{item.label}</span>
+                <span className="text-[11px] leading-none whitespace-nowrap">{item.label}</span>
               </button>
             );
           })}

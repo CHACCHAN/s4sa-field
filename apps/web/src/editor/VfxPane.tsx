@@ -30,8 +30,8 @@ const EMITTER_LABELS: Record<VfxEmitter, string> = {
   aura: "まとう",
 };
 
-const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-1.5`;
-const COLOR_CLS = "h-9 w-full cursor-pointer border border-ink/25 bg-field p-1";
+const INPUT_CLS = `${INPUT_CLASS} !px-2.5 !py-2`;
+const COLOR_CLS = "h-10 w-full cursor-pointer border border-ink/25 bg-field p-1";
 const LABEL_CLS = "mb-1 block text-[13px] text-ink-soft";
 
 /** 使ったときの演出。ひな形を押すと、台の上でそのまま流れる。 */
@@ -114,7 +114,7 @@ export function VfxPane({
               onVfxChange(preset);
               onPlay(preset, TEMPLATE_LABELS[key]);
             }}
-            className="border border-rule bg-field px-2 py-1 text-[13px] hover:border-ink"
+            className="border border-rule bg-field px-3 py-2.5 text-sm hover:border-ink"
           >
             {TEMPLATE_LABELS[key]}
           </button>
@@ -152,7 +152,7 @@ export function VfxPane({
               onChange={(e) =>
                 onVfxChange({ ...draft.vfxPreset, screenShake: Number(e.target.value) })
               }
-              className="mt-2 w-full accent-ink"
+              className="h-10 w-full accent-ink"
             />
           </label>
           <label>
@@ -177,7 +177,7 @@ export function VfxPane({
                 <button
                   type="button"
                   onClick={() => removeLayer(idx)}
-                  className="text-[13px] text-blood hover:underline"
+                  className="px-3 py-2.5 text-[13px] text-blood hover:underline"
                 >
                   消す
                 </button>

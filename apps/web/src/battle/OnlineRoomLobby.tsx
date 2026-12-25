@@ -144,9 +144,9 @@ export function OnlineRoomLobby({
         </Notice>
       ) : null}
 
-      <ul aria-label="集まった人" className="grid grid-cols-4 gap-3 sm:flex sm:flex-wrap sm:gap-7">
+      <ul aria-label="集まった人" className="grid grid-cols-4 gap-3 sm:max-w-2xl sm:gap-7">
         {room.members.map((member) => (
-          <li key={member.playerId} className="min-w-0 text-center sm:w-36">
+          <li key={member.playerId} className="min-w-0 text-center">
             <Portrait
               name={member.displayName}
               className={`aspect-[3/4] outline-2 outline-offset-4 ${member.ready || member.isHost ? "outline-moss" : "outline-transparent"}`}
@@ -168,7 +168,7 @@ export function OnlineRoomLobby({
           <li
             // biome-ignore lint/suspicious/noArrayIndexKey: 空席は見分けのつかない同じもの
             key={`vacant-${i}`}
-            className="text-center sm:w-36"
+            className="text-center"
           >
             <span className="arch block aspect-[3/4] border-2 border-dashed border-rule" />
             <span className="mt-3 block text-[13px] text-ink-faint sm:text-sm">空席</span>

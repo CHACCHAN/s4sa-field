@@ -72,15 +72,12 @@ export function AiAssistantPane({
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const paneRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    // Scroll to bottom when messages or streaming state change
-    void entries.length;
+    // やりとりが進むたびに、いちばん下を見せる
     void streaming;
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
+    if (entries.length > 0) paneRef.current?.scrollIntoView({ block: "end" });
   }, [entries, streaming]);
 
   useEffect(() => {
@@ -273,14 +270,12 @@ export function AiAssistantPane({
   const aiEnabled = publicConfig?.ai.enabled ?? false;
 
   return (
-    <div className="flex h-full min-h-[480px] flex-col">
-      <h2 className="mb-3 font-serif text-2xl">助手に相談</h2>
-
+    <div ref={paneRef}>
       {!aiEnabled ? (
         <EmptyState>このサーバーでは助手（AI）が設定されていません。</EmptyState>
       ) : (
         <>
-          <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto text-sm">
+          <div className="space-y-4 text-sm">
             {entries.length === 0 ? (
               <>
                 <p className="leading-relaxed text-ink-soft">
@@ -397,7 +392,7 @@ export function AiAssistantPane({
               e.preventDefault();
               void sendMessage();
             }}
-            className="mt-3 flex items-end gap-2"
+            className="sticky bottom-0 mt-3 flex items-end gap-2 bg-paper py-3"
           >
             <textarea
               rows={2}

@@ -14,7 +14,7 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const BUTTON_SIZES = {
-  sm: "gap-1.5 px-3 py-1.5 text-sm",
+  sm: "gap-1.5 px-3 py-2.5 text-sm",
   md: "gap-2 px-5 py-2.5 text-base",
   lg: "gap-2 px-8 py-4 text-xl",
 };
@@ -91,7 +91,7 @@ export function Segmented<T extends string | number>({
             disabled={disabled}
             onClick={() => onChange(option.value)}
             className={`flex-1 font-dot whitespace-nowrap transition-colors disabled:opacity-50 ${
-              size === "sm" ? "px-2.5 py-1 text-sm" : "px-4 py-2 text-base"
+              size === "sm" ? "px-3 py-2.5 text-sm" : "px-4 py-2 text-base"
             } ${active ? "bg-ink text-paper" : "text-ink-soft hover:text-ink"}`}
           >
             {option.label}

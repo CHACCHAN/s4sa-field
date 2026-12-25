@@ -297,7 +297,7 @@ export function BattleArena({
         <ul
           aria-label="対戦している人"
           style={{ "--per-row": seatsPerRow, "--seats": seats } as CSSProperties}
-          className="mx-auto flex w-full max-w-[calc(var(--seats)*17rem+4rem)] flex-wrap justify-center gap-1.5 sm:gap-3 lg:flex-nowrap lg:max-w-[min(calc(var(--seats)*17rem+4rem),calc(100%-17rem))] short:flex-wrap short:gap-1.5"
+          className={`mx-auto flex w-full max-w-[calc(var(--seats)*17rem+4rem)] flex-wrap justify-center gap-1.5 sm:gap-3 ${seats > 4 ? "xl:flex-nowrap" : "lg:flex-nowrap"} lg:max-w-[min(calc(var(--seats)*17rem+4rem),calc(100%-17rem))] short:flex-wrap short:gap-1.5`}
         >
           {view.players.map((player) => {
             const isSelf = player.id === view.viewerPlayerId;
@@ -305,7 +305,7 @@ export function BattleArena({
             return (
               <li
                 key={player.id}
-                className="w-[calc((100%-(var(--per-row)-1)*0.375rem)/var(--per-row))] min-w-0 sm:w-[calc((100%-(var(--per-row)-1)*0.75rem)/var(--per-row))] lg:w-auto lg:flex-1 short:w-[calc((100%-(var(--per-row)-1)*0.375rem)/var(--per-row))] short:flex-none"
+                className={`w-[calc((100%-(var(--per-row)-1)*0.375rem)/var(--per-row))] min-w-0 sm:w-[calc((100%-(var(--per-row)-1)*0.75rem)/var(--per-row))] ${seats > 4 ? "xl:w-auto xl:flex-1" : "lg:w-auto lg:flex-1"} short:w-[calc((100%-(var(--per-row)-1)*0.375rem)/var(--per-row))] short:flex-none`}
               >
                 <PlayerPlate
                   player={player}
@@ -483,7 +483,7 @@ function StageArea({
         <ul
           key={stage.key}
           style={{ "--step": step } as CSSProperties}
-          className={`flex shrink-0 low:[--card:4.5rem] ${shown > 1 ? "[--card:6rem]" : "[--card:clamp(5.5rem,17dvh,9rem)]"} ${crowded ? "sm:[--card:8rem]" : "sm:[--card:clamp(9rem,22dvh,15rem)]"} lg:[--card:clamp(8rem,60dvh-15rem,18rem)] short:[--card:5.5rem]`}
+          className={`flex shrink-0 low:[--card:5.75rem] ${shown > 1 ? "[--card:6rem]" : "[--card:clamp(5.5rem,17dvh,9rem)]"} ${crowded ? "sm:[--card:8rem]" : "sm:[--card:clamp(9rem,22dvh,15rem)]"} lg:[--card:clamp(8rem,60dvh-15rem,18rem)] short:[--card:5.5rem]`}
         >
           {picture ? (
             <li className={`${itemClass} aspect-square border border-ink`}>
@@ -503,11 +503,11 @@ function StageArea({
         </ul>
       ) : null}
       <div
-        className={`max-w-xs min-w-0 sm:max-w-md ${shown > 0 ? "" : "text-center"}`}
+        className={`stage-text max-w-xs min-w-0 sm:max-w-md ${shown > 0 ? "" : "text-center"}`}
         aria-live="polite"
       >
         {stage.route ? (
-          <p className="mb-2 flex items-center gap-2 text-sm text-ink-soft sm:text-base">
+          <p className="mb-2 flex items-center gap-2 text-sm sm:text-base">
             <span className={stage.route.to ? "truncate" : ""}>{stage.route.from}</span>
             {stage.route.to ? (
               <>
@@ -534,7 +534,7 @@ function StageArea({
           </p>
         ) : null}
         {stage.detail ? (
-          <p className="mt-2 text-sm leading-relaxed text-ink-soft low:mt-1 low:text-[13px] low:leading-snug sm:mt-3 sm:text-base short:text-[13px]">
+          <p className="mt-2 text-sm leading-relaxed low:mt-1 low:text-[13px] low:leading-snug sm:mt-3 sm:text-base short:text-[13px]">
             {stage.detail}
           </p>
         ) : null}

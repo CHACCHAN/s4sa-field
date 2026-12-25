@@ -253,6 +253,11 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  /* 開くところは、指でも押しやすい高さにする */
+  summary {
+    padding-block: 0.625rem;
+  }
+
   h1,
   h2,
   h3 {
@@ -307,6 +312,15 @@
     0 0 2px var(--color-paper),
     0 0 3px var(--color-paper),
     0 0 5px var(--color-paper);
+}
+
+/* 盤面の説明。属性の模様が後ろを流れても読めるよう、字のまわりを暗く沈める */
+@utility stage-text {
+  text-shadow:
+    0 0 2px rgb(0 0 0 / 0.95),
+    0 0 4px rgb(0 0 0 / 0.9),
+    0 0 8px rgb(0 0 0 / 0.85),
+    0 0 14px rgb(0 0 0 / 0.7);
 }
 
 /* 入口のカードの壁。同じ並びを 2 回つなげてあるので、半分ずらすと元に戻る */
@@ -459,5 +473,19 @@
       opacity: 0;
       transform: translateX(-50%);
     }
+  }
+}
+
+/* 札の名前。長い名前は、札の幅に収まるところまで字を小さくする */
+.card-name {
+  container-type: inline-size;
+  --card-name-size: 13px;
+
+  > * {
+    font-size: clamp(11px, calc(99cqi / var(--chars)), var(--card-name-size));
+  }
+
+  @media (min-width: 640px) {
+    --card-name-size: 15px;
   }
 }

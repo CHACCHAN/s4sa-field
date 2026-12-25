@@ -23,7 +23,7 @@ export function ExchangeDialog({
   const slider = (key: "hp" | "mp", label: string, color: string) => {
     const { min, max } = splitRange(split, key, caps);
     return (
-      <label className="block">
+      <label className="block short:flex-1">
         <span className="flex items-baseline gap-2 text-sm">
           {label}
           <span className={`numerals text-4xl leading-none ${color}`}>{split[key]}</span>
@@ -44,17 +44,17 @@ export function ExchangeDialog({
     <Dialog label="両替" className="w-[min(27rem,calc(100vw-2rem))]" onClose={onClose}>
       <h2 className="font-serif text-3xl">両替</h2>
       <p className="mt-2 text-[15px] text-ink-soft">つまみを動かすと、残りが¥になります。</p>
-      <div className="mt-6 space-y-3">
+      <div className="mt-6 space-y-3 short:mt-3 short:flex short:gap-5 short:space-y-0">
         {slider("hp", "HP", "text-ink")}
         {slider("mp", "MP", "text-elem-water")}
-        <p className="flex items-baseline gap-2 text-sm">
+        <p className="flex items-baseline gap-2 text-sm short:w-16">
           ¥<span className="numerals text-4xl leading-none text-elem-light">{split.gold}</span>
         </p>
       </div>
       <Button
         variant="primary"
         size="lg"
-        className="mt-6 w-full"
+        className="mt-6 w-full short:mt-3"
         disabled={busy || !changed}
         onClick={() => onExchange(split)}
       >

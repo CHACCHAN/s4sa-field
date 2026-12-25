@@ -97,11 +97,12 @@ export function BracketView({
           );
         })}
         <div className="flex min-h-11 items-center justify-between gap-2 bg-paper-deep px-4 py-2 text-sm text-ink-soft">
-          {STATUS_LABELS[match.status]}
+          {canStart ? null : STATUS_LABELS[match.status]}
           {canJoin || canStart ? (
             <Button
               size="sm"
               variant="primary"
+              className="ml-auto"
               disabled={busy}
               onClick={() => onEnterMatch(match.id)}
             >
@@ -149,9 +150,9 @@ export function BracketView({
   }
 
   return (
-    <div className="flex gap-8 overflow-x-auto pb-2">
+    <div className="flex gap-8 pb-2 max-sm:flex-col sm:overflow-x-auto">
       {rounds.map(({ roundNo, matches }) => (
-        <div key={roundNo} className="flex min-w-60 flex-1 flex-col">
+        <div key={roundNo} className="flex flex-1 sm:min-w-60 flex-col">
           <h3 className="mb-3 font-serif text-xl">
             {roundNo === rounds.length && matches.length === 1 ? "決勝" : `第${roundNo}回戦`}
           </h3>
