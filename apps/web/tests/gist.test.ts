@@ -64,6 +64,18 @@ describe("カードのひとこと表示", () => {
     });
   });
 
+  test("即死の確率は、ほかの運だめしに左右されない", () => {
+    const { effectGraph: graph, ...card } = cardOf("熾天使の弓");
+    const other = { id: "other", type: "cond.chance", params: { probability: 0.5 } } as const;
+    const wire = { from: graph.nodes[0]?.id ?? "", fromPort: "flow", to: "other", toPort: "flow" };
+    const effectGraph = {
+      ...graph,
+      nodes: [other, ...graph.nodes],
+      edges: [...graph.edges, wire],
+    };
+    expect(cardGist({ ...card, effectGraph })).toEqual({ label: "即死", value: "15%" });
+  });
+
   test("どの標準カードも、カードの幅に収まる長さになる", () => {
     for (const card of OFFICIAL_CARDS) {
       const { label, value = "", also } = cardGist(card);

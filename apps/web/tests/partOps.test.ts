@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   canUseOnTurn,
+  chancesOf,
   createInitialMatchState,
   DEFAULT_BALANCE_CONFIG,
   DEFAULT_MATCH_CONFIG,
@@ -298,12 +299,12 @@ const guardWith = (draft: ReturnType<typeof starter>) => {
 };
 
 /** a が b を狙って使い、だれも防がなかったあとの、4 人の HP と状態 */
-const playedAt = (draft: ReturnType<typeof starter>) => {
+const playedAt = (draft: ReturnType<typeof starter>, seed = 7) => {
   const card = { ...draftToCandidateCard(draft), id: "custom" };
   const registry = { ...OFFICIAL_REGISTRY, cards: { ...OFFICIAL_REGISTRY.cards, custom: card } };
   let state = createInitialMatchState({
     matchId: "test",
-    seed: 7,
+    seed,
     config: DEFAULT_MATCH_CONFIG,
     registry,
     players: ["a", "b", "c", "d"].map((id) => ({ id, name: id })),
@@ -952,21 +953,106 @@ describe("強すぎるときのお知らせを押す", () => {
     expect(applyFix(removed, fix)).toBe(removed);
   });
 
-  test("即死は、確率を下げ、MPと引きやすさを合わせると作れる", () => {
-    const deadly = insertPart(starter(), partOf("attack", "defeat"), here);
-    const wire = deadly.draft.effectGraph.edges.find(
-      ({ to, toPort }) => to === deadly.nodeId && toPort === "flow",
-    );
-    const { draft } = insertPart(deadly.draft, partOf("branch", "chance"), here, {
-      edgeId: wire?.id,
+  describe("一撃必殺", () => {
+    const defeat = partOf("attack", "defeat");
+    const deadly = (draft = starter()) => insertPart(draft, defeat, here).draft;
+    const heal = partOf("gain", "heal");
+    /** 起こるか分からない効果と、その確率 */
+    const raresOf = ({ effectGraph }: Draft) =>
+      effectGraph.nodes.flatMap(({ id, type }) => {
+        const chance = chancesOf(effectGraph).get(id) ?? 0;
+        const isEffect = /^(action|status)\./.test(type);
+        return isEffect && chance < 1 ? [`${type} ${Math.round(chance * 100)}%`] : [];
+      });
+
+    test("1回押すと、20%で決まる奇跡になる。ほかの効果は、これまでどおりに必ず起こる", () => {
+      const draft = insertPart(deadly(), heal, here).draft;
+      expect(judged(draft)?.fix?.action).toBe("20%で決まる、めったに引けない、MP14の奇跡にする");
+      const made = pressed(draft);
+      expect(made).toMatchObject({
+        category: "miracle",
+        costMp: 14,
+        drawWeight: 10,
+        description: "火の8ダメージを与える。20%で相手を倒す。自分のHPが6回復する。",
+      });
+      expect([judged(made), errorsOf(made)]).toEqual([undefined, []]);
+      expect(raresOf(made)).toEqual(["action.instant_defeat 20%"]);
     });
-    const rare = pressed(changeCategory(draft, "miracle"));
-    expect(rare.description).toBe("火の8ダメージを与える。20%で相手を倒す。");
-    expect(judged(rare)?.code).toBe("COST_TOO_LOW");
-    const done = pressed(rare);
-    expect(judged(done)).toBeUndefined();
-    expect(done).toEqual({ ...rare, costMp: done.costMp, drawWeight: 10 });
-    expect(done.costMp).toBeGreaterThanOrEqual(DEFAULT_BALANCE_CONFIG.exceptionMinMp);
+
+    test("対戦でも、ときどきだけ倒し、外れてもダメージは与える", () => {
+      const made = pressed(deadly());
+      const results = Array.from({ length: 400 }, (_, seed) => playedAt(made, seed).join("／"));
+      const beaten = results.filter((result) => result !== "30／22／30／30");
+      expect(new Set(beaten)).toEqual(new Set(["30／0／30／30"]));
+      expect(beaten.length / results.length).toBeCloseTo(0.2, 1);
+    });
+
+    test("続けて押しても、2度は直さない", () => {
+      const draft = deadly();
+      const fix = judged(draft)?.fix;
+      if (!fix) throw new Error("fix");
+      const made = applyFix(draft, fix);
+      expect(applyFix(made, fix)).toBe(made);
+      expect(made.effectGraph.nodes.filter(({ type }) => type === "cond.chance")).toHaveLength(1);
+    });
+
+    test("直したあとに消しても足しても写しても、運だめしにかかるのは即死だけ", () => {
+      const made = pressed(deadly());
+      for (const draft of [
+        removePart(made, "dmg1"),
+        insertPart(made, heal, here).draft,
+        duplicatePart(made, "dmg1").draft,
+        duplicatePart(insertPart(made, heal, here).draft, "dmg1").draft,
+      ]) {
+        expect([raresOf(draft), errorsOf(draft)]).toEqual([["action.instant_defeat 20%"], []]);
+      }
+      expect(removePart(made, "dmg1").description).toBe("20%で相手を倒す。");
+    });
+
+    test("もう運だめしの先にあるときは、その確率を下げる", () => {
+      const lucky = insertPart(starter(), partOf("branch", "chance"), here).draft;
+      const made = pressed(deadly(lucky));
+      expect(made.effectGraph.nodes).toHaveLength(lucky.effectGraph.nodes.length + 1);
+      expect(made.description).toBe("火の8ダメージを与える。20%で相手を倒す。");
+      expect(judged(made)).toBeUndefined();
+      // 外れたときの効果は、即死が決まらないぶん、起こりやすくなる
+      const bow = copyOf(cardNamed("熾天使の弓"));
+      const often = { ...bow, effectGraph: structuredClone(bow.effectGraph) };
+      for (const { type, params } of often.effectGraph.nodes) {
+        if (type === "cond.chance") Object.assign(params, { probability: 0.5 });
+      }
+      expect(raresOf(pressed(often))).toEqual([
+        "action.instant_defeat 20%",
+        "action.deal_damage 80%",
+      ]);
+      expect(pressed(often).effectGraph.nodes).toHaveLength(bow.effectGraph.nodes.length);
+    });
+
+    test("ほかの効果もいっしょに起こる運だめしは変えずに、即死だけを起こりにくくする", () => {
+      const tears = copyOf(cardNamed("運命の涙"));
+      const made = pressed(deadly(tears));
+      expect(made.description).toBe(`${tears.description}20%で相手を倒す。`);
+      expect(raresOf(made)).toEqual([
+        "action.heal 50%",
+        "action.deal_damage 50%",
+        "action.instant_defeat 20%",
+      ]);
+      expect(judged(made)).toBeUndefined();
+    });
+
+    test("防具にしてあったカードは、もとの効果に戻してから、MPと引きやすさを合わせる", () => {
+      const draft = deadly();
+      const back = pressed(changeCategory(draft, "armor"));
+      expect(back).toMatchObject({
+        category: "miracle",
+        costMp: draft.costMp,
+        description: "火の8ダメージを与える。20%で相手を倒す。",
+      });
+      expect(judged(back)?.code).toBe("COST_TOO_LOW");
+      const { costMp, drawWeight } = pressed(draft);
+      expect(pressed(back)).toEqual({ ...back, costMp, drawWeight });
+      expect(judged(pressed(back))).toBeUndefined();
+    });
   });
 });
 
@@ -977,6 +1063,21 @@ describe("並べ方", () => {
         const spots = arrange(card.effectGraph, vertical).nodes.map((n) => n.position);
         expect(new Set(spots.map((p) => `${p?.x},${p?.y}`)).size).toBe(spots.length);
       }
+    });
+
+    test(`枝分かれした先は、手前の部品にそろう（${vertical ? "縦" : "横"}）`, () => {
+      const tears = copyOf(cardNamed("運命の涙"));
+      const { draft, nodeId } = insertPart(tears, partOf("attack", "defeat"), here);
+      const fix = { reason: "", action: "", chances: [{ nodeId, to: 0.2 }], numbers: [] };
+      const { nodes } = arrange(applyFix(draft, fix).effectGraph, vertical);
+      const linesOf = (...types: string[]) => {
+        const spots = types.map((type) => nodes.findLast((node) => node.type === type)?.position);
+        return [...new Set(spots.map((spot) => (vertical ? spot?.x : spot?.y)))];
+      };
+      const lucky = linesOf("action.heal", "cond.chance", "action.instant_defeat");
+      const sure = linesOf("action.deal_damage", "vfx.emit");
+      expect([lucky.length, sure.length]).toEqual([1, 1]);
+      expect(lucky).not.toEqual(sure);
     });
   }
 });

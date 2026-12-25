@@ -1,6 +1,7 @@
 import {
   aimOf,
   type BalanceFix,
+  chancesOf,
   countersIn,
   type EffectEdge,
   type EffectGraphV1,
@@ -123,6 +124,26 @@ function splice(graph: EffectGraphV1, edge: EffectEdge, node: EffectNode) {
   if (out) connect(graph, node.id, out, edge.to, edge.toPort);
 }
 
+/** 次の部品へ進む線。枝分かれしているときは、いつも起こるほうを選ぶ */
+function wayOn(graph: EffectGraphV1, node: EffectNode): EffectEdge | undefined {
+  const port = flowOut(node);
+  const ways = graph.edges.filter((edge) => edge.from === node.id && edge.fromPort === port);
+  const isSure = ({ to }: EffectEdge) => entryOf(nodeOf(graph, to))?.category !== "condition";
+  return ways.find(isSure) ?? ways[0];
+}
+
+/** 部品を流れから抜き、前の部品を次の部品へつなぎ直す。抜いた部品に入っていた線を返す */
+function bypass(graph: EffectGraphV1, node: EffectNode): EffectEdge[] {
+  const out = flowOut(node);
+  const before = graph.edges.filter(({ to, toPort }) => to === node.id && toPort === "flow");
+  const after = graph.edges.filter(({ from, fromPort }) => from === node.id && fromPort === out);
+  graph.edges = graph.edges.filter((edge) => !before.includes(edge) && !after.includes(edge));
+  for (const { from, fromPort } of before) {
+    for (const { to, toPort } of after) if (from !== to) connect(graph, from, fromPort, to, toPort);
+  }
+  return before;
+}
+
 /** 割り込まれた部品を、新しい部品の先へ、もとの間隔で置き直す */
 function pushAfter(graph: EffectGraphV1, pushed: EffectNode, before: EffectNode, node: EffectNode) {
   if (!pushed.position || !before.position || !node.position) return;
@@ -145,7 +166,7 @@ function appendToFlow(graph: EffectGraphV1, node: EffectNode, category: Draft["c
   const seen = new Set([last.id]);
   while (true) {
     const port = flowOut(last);
-    const edge = graph.edges.find((one) => one.from === last.id && one.fromPort === port);
+    const edge = wayOn(graph, last);
     const next = edge && nodeOf(graph, edge.to);
     if (!edge || !next || seen.has(next.id)) {
       if (port) connect(graph, last.id, port, node.id, "flow");
@@ -378,15 +399,9 @@ export function removePart(draft: Draft, nodeId: string): Draft {
   const node = nodeOf(graph, nodeId);
   if (!node || graph.nodes.length <= 1) return draft;
   const next = editable(graph);
+  bypass(next, node);
   next.nodes = next.nodes.filter((one) => one.id !== nodeId);
   next.edges = next.edges.filter((edge) => edge.from !== nodeId && edge.to !== nodeId);
-  const out = graph.edges.find((edge) => edge.from === nodeId && edge.fromPort === flowOut(node));
-  if (out) {
-    for (const edge of graph.edges) {
-      if (edge.to !== nodeId || edge.toPort !== "flow" || edge.from === out.to) continue;
-      connect(next, edge.from, edge.fromPort, out.to, out.toPort);
-    }
-  }
   dropIdle(next, new Set(graph.edges.filter((e) => e.to === nodeId).map((e) => e.from)));
   return retold(draft, { ...draft, effectGraph: next });
 }
@@ -410,7 +425,7 @@ export function duplicatePart(draft: Draft, nodeId: string): { draft: Draft; nod
   const { x = 0, y = 0 } = node.position ?? {};
   const copy = place(graph, node.type, structuredClone(node.params), { x: x + 30, y: y + ROOM.y });
   const port = flowOut(node);
-  const after = port && graph.edges.find((e) => e.from === nodeId && e.fromPort === port);
+  const after = wayOn(graph, node);
   if (after && hasInput(copy, "flow")) splice(graph, after, copy);
   else if (port && hasInput(copy, "flow")) connect(graph, nodeId, port, copy.id, "flow");
   for (const edge of draft.effectGraph.edges) {
@@ -528,9 +543,30 @@ export function updatePart(draft: Draft, node: EffectNode): Draft {
   return { ...draft, effectGraph, description };
 }
 
-/** お知らせのとおりに数を直す。もうそこまで直っている数は変えない */
-export function applyFix(draft: Draft, { numbers }: BalanceFix): Draft {
-  let next = draft;
+/**
+ * 部品の手前に運だめしを入れて、起こる確率を下げる。もうそこまで低ければ変えない。
+ * 前後の部品はつなぎ直すので、これまでどおりに起こる。
+ */
+function putBehindLuck(draft: Draft, nodeId: string, to: number): Draft {
+  const node = nodeOf(draft.effectGraph, nodeId);
+  const rate = chancesOf(draft.effectGraph).get(nodeId) ?? 0;
+  if (!node || Math.round(rate * 100) <= Math.round(to * 100)) return draft;
+  const graph = editable(draft.effectGraph);
+  const before = bypass(graph, node);
+  // 画面に出る 1% きざみにする
+  const probability = Math.floor((to / rate) * 100 + 1e-6) / 100;
+  const luck = place(graph, "cond.chance", { probability }, { x: 0, y: 0 });
+  for (const { from, fromPort } of before) connect(graph, from, fromPort, luck.id, "flow");
+  connect(graph, luck.id, "true", nodeId, "flow");
+  // 流れの形が変わるので、置き場所を決め直してもらう
+  graph.nodes = graph.nodes.map((one) => ({ ...one, position: undefined }));
+  return retold(draft, { ...draft, effectGraph: graph });
+}
+
+/** お知らせのとおりに直す。もう直っているところは変えない */
+export function applyFix(draft: Draft, { category, chances = [], numbers }: BalanceFix): Draft {
+  let next = category && category !== draft.category ? changeCategory(draft, category) : draft;
+  for (const { nodeId, to } of chances) next = putBehindLuck(next, nodeId, to);
   for (const { nodeId, param, from, to } of numbers) {
     const node = nodeId === undefined ? undefined : nodeOf(next.effectGraph, nodeId);
     const owner = nodeId === undefined ? next : node?.params;

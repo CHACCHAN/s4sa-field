@@ -32,14 +32,32 @@ export function arrange(graph: EffectGraphV1, vertical: boolean): EffectGraphV1 
     [...(getCatalogEntry(type)?.inputs ?? []), ...(getCatalogEntry(type)?.outputs ?? [])].some(
       (port) => port.type === "flow",
     );
-  const rows = new Map<number, string[]>();
+  const steps = new Map<number, string[]>();
   for (const { id, type } of graph.nodes) {
     const depth = depths.get(id) ?? 0;
-    const row = rows.get(depth) ?? [];
+    const step = steps.get(depth) ?? [];
     // 流れの部品を、いつも同じ側にそろえる
-    if (hasFlow(type)) row.unshift(id);
-    else row.push(id);
-    rows.set(depth, row);
+    if (hasFlow(type)) step.unshift(id);
+    else step.push(id);
+    steps.set(depth, step);
+  }
+
+  // 線が交わらないように、流れの部品は、手前の部品とそろえる
+  const rows = new Map<string, number>();
+  const rowBefore = (id: string) => {
+    const before = incoming(id).filter(({ toPort }) => toPort === "flow");
+    if (before.length === 0) return undefined;
+    return before.reduce((sum, { from }) => sum + (rows.get(from) ?? 0), 0) / before.length;
+  };
+  const last = graph.nodes.length;
+  for (const [, step] of [...steps].toSorted(([a], [b]) => a - b)) {
+    const wanted = new Map(step.map((id) => [id, rowBefore(id)]));
+    let free = 0;
+    for (const id of step.toSorted((a, b) => (wanted.get(a) ?? last) - (wanted.get(b) ?? last))) {
+      const row = Math.max(free, Math.floor(wanted.get(id) ?? 0));
+      rows.set(id, row);
+      free = row + 1;
+    }
   }
 
   const gap = vertical ? GAPS.vertical : GAPS.horizontal;
@@ -48,7 +66,7 @@ export function arrange(graph: EffectGraphV1, vertical: boolean): EffectGraphV1 
     nodes: graph.nodes.map((node) => {
       const depth = depths.get(node.id) ?? 0;
       const along = depth * gap.along;
-      const across = (rows.get(depth) ?? []).indexOf(node.id) * gap.across;
+      const across = (rows.get(node.id) ?? 0) * gap.across;
       return { ...node, position: vertical ? { x: across, y: along } : { x: along, y: across } };
     }),
   };

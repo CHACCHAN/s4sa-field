@@ -49,12 +49,16 @@ export type BalanceViolationCode =
   | "TOO_STRONG"
   | "COST_TOO_LOW";
 
-/** 数を変えるだけで済むときの、直し方 */
+/** お知らせを押すだけで済むときの、直し方 */
 export interface BalanceFix {
   /** 作れないわけ。「強すぎます。」 */
   reason: string;
   /** 直すと起こること。「ダメージを20まで下げる」 */
   action: string;
+  /** 変える先の種類 */
+  category?: "miracle";
+  /** 手前に運だめしを入れて、起こる確率をここまで下げる部品 */
+  chances?: Array<{ nodeId: string; to: number }>;
   numbers: Array<{
     /** 無ければ、MP など、カードそのものの数 */
     nodeId?: string;
@@ -235,43 +239,23 @@ export function evaluateCardBalance(
   const nodes = topologicalOrder.flatMap((id) => nodeMap.get(id) ?? []);
   const reachOf = readReach(graph, input.category);
   const reach = new Map(nodes.map((node) => [node.id, reachOf(node)]));
-  const chances = chancesOf(graph, nodes);
+  const chances = chancesOf(graph);
   /** つなぎ方はこのカードのまま、部品の並びを点数にする */
   const measure = (parts: readonly EffectNode[], rates = chances) =>
     tally(parts, rates, reach, input, config);
   const strength = measure(nodes);
-  const { netPower, violations } = strength;
+  const { violations } = strength;
 
   const isException = strength.exceptionReasons.length > 0;
-  const rawMp = Math.max(1, Math.ceil(netPower / 2));
-  const recommendedMp = !isMiracle
-    ? 0
-    : isException
-      ? Math.max(config.exceptionMinMp, rawMp)
-      : rawMp;
-  const recommendedPrice = isException
-    ? EXCEPTION_PRICE
-    : clamp(Math.round(netPower * 1.2), 1, EXCEPTION_PRICE);
-  const rawWeight = clamp(Math.round(100 - netPower * 3.2), 20, 100);
-  const recommendedDrawWeight = isException
-    ? Math.min(config.exceptionMaxDrawWeight, rawWeight)
-    : rawWeight;
+  const costs = costsOf(strength, config);
+  const recommendedMp = isMiracle ? costs.mp : 0;
+  const { price: recommendedPrice, drawWeight: recommendedDrawWeight } = costs;
   const costMp = isMiracle ? (input.costMp ?? recommendedMp) : 0;
   const price = input.price ?? recommendedPrice;
   const effectiveDrawWeight = input.drawWeight ?? recommendedDrawWeight;
 
   if (isException) {
-    const card = {
-      graph,
-      nodes,
-      reachOf,
-      isMiracle,
-      costMp,
-      recommendedMp,
-      drawWeight: effectiveDrawWeight,
-      recommendedDrawWeight,
-    };
-    const advice = adviseFix(card, measure, config);
+    const advice = adviseFix({ ...input, graph, nodes, reachOf }, measure, config);
     if (advice) violations.push(advice);
   }
 
@@ -310,40 +294,48 @@ export function flowInto(graph: EffectGraphV1): ReadonlyMap<string, EffectEdge[]
   return into;
 }
 
-/** 部品ごとの、起こる確率。部品は流れの順に渡す */
+/** 部品ごとの、起こる確率。きっかけからつながっていない部品は 0 */
 export function chancesOf(
   graph: EffectGraphV1,
-  nodes: readonly EffectNode[],
+  nodes: readonly EffectNode[] = graph.nodes,
 ): ReadonlyMap<string, number> {
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
   const into = flowInto(graph);
-
-  // Propagate execution probability along topological order
-  const nodeProb = new Map<string, number>();
-  for (const node of nodes) {
-    if (node.type === "trigger.on_event") {
-      nodeProb.set(node.id, 1);
-      continue;
+  const chances = new Map<string, number>();
+  const read = (id: string): number => {
+    const known = chances.get(id);
+    if (known !== undefined) return known;
+    // 線が輪になっていても止まるように、先に覚えておく
+    chances.set(id, 0);
+    let chance = 0;
+    for (const { from, fromPort } of into.get(id) ?? []) {
+      const node = nodeMap.get(from);
+      if (node) chance += read(from) * getChanceMultiplier(node, fromPort);
     }
+    const isStart = nodeMap.get(id)?.type === "trigger.on_event";
+    chance = isStart ? 1 : Math.min(1, chance);
+    chances.set(id, chance);
+    return chance;
+  };
+  for (const { id } of nodes) read(id);
+  return chances;
+}
 
-    const edges = into.get(node.id) ?? [];
-    if (edges.length === 0) {
-      // Unlinked action/target helper nodes are treated as probability 0 unless connected
-      nodeProb.set(node.id, 0);
-      continue;
-    }
-
-    let probSum = 0;
-    for (const edge of edges) {
-      const srcNode = nodeMap.get(edge.from);
-      const srcProb = nodeProb.get(edge.from) ?? 0;
-      if (!srcNode) continue;
-      probSum += srcProb * getChanceMultiplier(srcNode, edge.fromPort);
-    }
-    nodeProb.set(node.id, clamp(probSum, 0, 1));
+/** 強さに見合う、MP と値段と引きやすさ */
+export function costsOf(
+  { netPower, exceptionReasons }: Strength,
+  config: BalanceConfig,
+): { mp: number; price: number; drawWeight: number } {
+  const mp = Math.max(1, Math.ceil(netPower / 2));
+  const drawWeight = clamp(Math.round(100 - netPower * 3.2), 20, 100);
+  if (exceptionReasons.length === 0) {
+    return { mp, price: clamp(Math.round(netPower * 1.2), 1, EXCEPTION_PRICE), drawWeight };
   }
-
-  return nodeProb;
+  return {
+    mp: Math.max(config.exceptionMinMp, mp),
+    price: EXCEPTION_PRICE,
+    drawWeight: Math.min(config.exceptionMaxDrawWeight, drawWeight),
+  };
 }
 
 /** 部品を点数にして、合計する */

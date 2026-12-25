@@ -1,4 +1,4 @@
-import type { CardDefinition, EffectNode } from "@s4sa-field/shared";
+import { type CardDefinition, chancesOf, type EffectNode } from "@s4sa-field/shared";
 import { CATEGORY_LABELS, getStatusMeta } from "../battle/labels";
 
 export interface CardGist {
@@ -40,9 +40,10 @@ export function cardGist(card: GistCard): CardGist {
 
   if (card.trade) return { label: card.name };
 
-  const chance = find("cond.chance")?.probability;
-  if (find("action.instant_defeat")) {
-    return { label: "即死", value: chance ? percent(chance) : undefined };
+  const defeat = card.effectGraph.nodes.find(({ type }) => type === "action.instant_defeat");
+  if (defeat) {
+    const chance = chancesOf(card.effectGraph).get(defeat.id) ?? 0;
+    return { label: "即死", value: chance > 0 && chance < 1 ? percent(chance) : undefined };
   }
   const hit = find("action.deal_damage");
   const ratio = hit?.kind === "percent" && !hit.selfDamage ? hit.amount : 0;

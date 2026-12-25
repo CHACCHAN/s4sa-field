@@ -394,11 +394,19 @@ export function EditorPage() {
   const tooStrong = broken ? null : balanceReport?.violations.find((v) => v.severity === "error");
   const blocked = broken ?? tooStrong?.message;
   const fix = tooStrong?.fix;
-  /** お知らせを押したとき。数だけで済むならその場で直し、ほかは直すところを開く */
+  /** お知らせを押したとき。直し方が決まっていればその場で直し、ほかは直すところを開く */
   const answerNotice = () => {
     const id = tooStrong?.nodeId;
     if (fix) {
-      commitDraft((prev) => applyFix(prev, fix));
+      const isReshaped = Boolean(fix.category ?? fix.chances);
+      commitDraft((prev) => {
+        const next = applyFix(prev, fix);
+        return isReshaped && next !== prev ? prepared(next, vertical) : next;
+      });
+      if (!isReshaped) return;
+      // どんなカードになったかを、台いっぱいに見せる
+      setPanel(null);
+      setArranged((n) => n + 1);
     } else if (id && draft.effectGraph.nodes.some((node) => node.id === id)) {
       setPanel({ kind: "part", id });
     } else {
