@@ -470,7 +470,7 @@ function StageArea({
   const itemClass = "card-reveal w-(--card) [&+&]:-ml-[calc(var(--card)*(1-var(--step)))]";
 
   return (
-    <div className="relative flex flex-1 items-center justify-center gap-5 py-3 low:gap-3.5 low:py-1 sm:gap-10 lg:gap-14 short:gap-3 short:py-1">
+    <div className="relative flex flex-1 items-center justify-center gap-5 py-3 squat:py-0.5 low:gap-3.5 low:py-1 sm:gap-10 lg:gap-14 short:gap-3 short:py-1">
       {onNext ? (
         <button
           type="button"
@@ -483,7 +483,7 @@ function StageArea({
         <ul
           key={stage.key}
           style={{ "--step": step } as CSSProperties}
-          className={`flex shrink-0 low:[--card:5.75rem] ${shown > 1 ? "[--card:6rem]" : "[--card:clamp(5.5rem,17dvh,9rem)]"} ${crowded ? "sm:[--card:8rem]" : "sm:[--card:clamp(9rem,22dvh,15rem)]"} lg:[--card:clamp(8rem,60dvh-15rem,18rem)] short:[--card:5.5rem]`}
+          className={`flex shrink-0 low:[--card:5.75rem] ${shown > 1 ? "[--card:6rem]" : "[--card:clamp(5.5rem,17dvh,9rem)]"} ${crowded ? "sm:[--card:8rem] lg:[--card:clamp(6.25rem,60dvh-21rem,18rem)] xl:[--card:clamp(7.5rem,60dvh-16.25rem,18rem)]" : "sm:[--card:clamp(9rem,22dvh,15rem)] lg:[--card:clamp(7.5rem,60dvh-16.25rem,18rem)]"} short:[--card:5.5rem]`}
         >
           {picture ? (
             <li className={`${itemClass} aspect-square border border-ink`}>
@@ -517,7 +517,7 @@ function StageArea({
             ) : null}
           </p>
         ) : null}
-        <p className="font-serif text-2xl leading-snug text-balance low:text-xl sm:text-4xl lg:text-5xl squat:text-4xl short:text-lg">
+        <p className="font-serif text-2xl leading-snug text-balance low:text-xl sm:text-4xl lg:text-5xl squat:text-3xl short:text-lg">
           {stage.element && stage.element !== "none" ? (
             <ElementGlyph
               element={stage.element}

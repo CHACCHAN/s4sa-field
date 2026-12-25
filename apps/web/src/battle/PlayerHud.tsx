@@ -122,7 +122,7 @@ export function PlayerPlate({
   const className = `relative isolate block h-full w-full border bg-paper text-left transition-[border-color,outline-color] ${edge} ${
     large
       ? "px-4 pt-2.5 pb-2.5 short:px-2 short:pt-1 short:pb-1.5"
-      : `px-1.5 pt-1.5 pb-1.5 sm:pt-2 sm:pb-2 short:px-0.5 short:pt-1 short:pb-1 ${crowded ? "sm:px-2" : "sm:px-3"}`
+      : `px-1.5 pt-1.5 pb-1.5 sm:pt-2 sm:pb-2 short:px-1 max-[700px]:short:px-0.5 short:pt-1 short:pb-1 ${crowded ? "sm:px-2" : "sm:px-3"}`
   } ${hitClass(impact)} ${player.alive ? "" : "opacity-65"}`;
 
   const content = (
