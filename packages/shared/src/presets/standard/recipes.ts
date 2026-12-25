@@ -351,7 +351,8 @@ function describeStrike(element: Element, effects: Effects): string[] {
   const of = ofElement(element);
   if (plus !== undefined) {
     const grows = `武器に重ねると、${of}${plus}ダメージ${of ? "が" : ""}`;
-    return [heal ? `${grows}増え、自分のHPが${heal}回復する。` : `${grows}増える。`];
+    const also = heal ? `自分のHPが${heal}回復する。` : curse && cursePhrase(curse)[1];
+    return [also ? `${grows}増え、${also}` : `${grows}増える。`];
   }
   if (everyone !== undefined) {
     return [`全員に${of}${hit}ダメージ。`, everyone < 1 ? `${percent(everyone)}で当たる。` : ""];

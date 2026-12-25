@@ -91,6 +91,27 @@ describe("card catalog", () => {
     }
   });
 
+  test("カードの説明には、つける病・災い・加護がどれも書いてある", () => {
+    const words: Record<string, string> = {
+      cold: "風邪",
+      fever: "熱病",
+      hell: "地獄病",
+      fog: "霧",
+      flash: "閃光",
+      dream: "夢",
+      gloom: "暗雲",
+      taunt: "攻撃を引き受け",
+      stealth: "ひとりを狙う攻撃を受けない",
+      split: "全員で分ける",
+    };
+    for (const { name, description, effectGraph } of OFFICIAL_CARDS) {
+      for (const node of effectGraph.nodes) {
+        if (node.type !== "status.apply") continue;
+        expect(`${name} ${description}`).toContain(words[node.params.statusId] ?? "？");
+      }
+    }
+  });
+
   test("art slugs are unique across the standard pack", () => {
     const slugs = STANDARD_PACK.cards.map((c) => cardArtSlug(c.id));
     expect(new Set(slugs).size).toBe(slugs.length);
