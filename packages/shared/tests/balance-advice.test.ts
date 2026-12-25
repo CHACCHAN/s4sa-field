@@ -1,0 +1,268 @@
+import { describe, expect, it } from "bun:test";
+import { type BalanceConfig, DEFAULT_BALANCE_CONFIG, evaluateCardBalance } from "../src/balance";
+import { nextInt } from "../src/engine/prng";
+import {
+  type EffectEdge,
+  type EffectNode,
+  IR_VERSION,
+  NODE_CATALOG,
+  type TargetSelectMode,
+} from "../src/ir";
+import { OFFICIAL_STATUSES } from "../src/presets/statuses";
+import type { CardCategory, Element } from "../src/types";
+
+interface Part {
+  type: EffectNode["type"];
+  params: Record<string, unknown>;
+}
+
+interface Card {
+  parts: Part[];
+  category?: CardCategory;
+  element?: Element;
+  aim?: TargetSelectMode;
+  costMp?: number;
+  drawWeight?: number;
+}
+
+const hit = (amount: number, element: Element = "none", extra: object = {}): Part => ({
+  type: "action.deal_damage",
+  params: { amount, element, kind: "flat", ...extra },
+});
+const heal = (amount: number): Part => ({ type: "action.heal", params: { amount, kind: "flat" } });
+const status = (statusId: string, turns?: number): Part => ({
+  type: "status.apply",
+  params: { statusId, turns },
+});
+const block = (amount: number): Part => ({ type: "action.mitigate", params: { amount } });
+const luck = (probability: number): Part => ({ type: "cond.chance", params: { probability } });
+const DEFEAT: Part = { type: "action.instant_defeat", params: { bypassDefense: false } };
+const REFLECT: Part = { type: "action.reflect", params: { to: "attacker" } };
+const NEGATE: Part = { type: "action.negate", params: {} };
+
+/** 部品を p0, p1, … の順につないで、強さを測る。運だめしの先は、当たったときだけ起こる */
+function judge(card: Card, config: BalanceConfig = DEFAULT_BALANCE_CONFIG) {
+  const { parts, aim = "selected", category = "weapon", ...rest } = card;
+  const event = category === "armor" ? "defense.resolve" : "action.declared";
+  const nodes = [
+    { id: "start", type: "trigger.on_event", params: { event } },
+    { id: "aim", type: "target.select", params: { mode: aim } },
+    ...parts.map((part, i) => ({ id: `p${i}`, ...part })),
+  ] as EffectNode[];
+  const edges = parts.flatMap(({ type }, i): EffectEdge[] => [
+    {
+      from: i > 0 ? `p${i - 1}` : "start",
+      fromPort: parts[i - 1]?.type === "cond.chance" ? "true" : "flow",
+      to: `p${i}`,
+      toPort: "flow",
+    },
+    ...(type === "cond.chance"
+      ? []
+      : [{ from: "aim", fromPort: "target", to: `p${i}`, toPort: "target" }]),
+  ]);
+  const report = evaluateCardBalance(
+    { effectGraph: { irVersion: IR_VERSION, id: "sample", nodes, edges }, category, ...rest },
+    config,
+  );
+  const errors = report.violations.filter(({ severity }) => severity === "error");
+  // 作れないわけは、いつも 1 つだけ知らせる
+  expect(errors).toHaveLength(report.valid ? 0 : 1);
+  return { valid: report.valid, message: errors[0]?.message, nodeId: errors[0]?.nodeId };
+}
+
+const titleOf = ({ type, params }: Part) =>
+  type === "status.apply"
+    ? OFFICIAL_STATUSES.find(({ id }) => id === params.statusId)?.name
+    : NODE_CATALOG.find((entry) => entry.type === type)?.label;
+
+/** 画面での呼び名が指す値と、その倍率 */
+const NUMBERS: Record<string, [type: string, param: string, scale: number]> = {
+  ダメージ: ["action.deal_damage", "amount", 1],
+  HP回復: ["action.heal", "amount", 1],
+  守: ["action.mitigate", "amount", 1],
+  打ち消す確率: ["action.negate", "chance", 100],
+  隠密の長さ: ["status.apply", "turns", 1],
+};
+
+/** お知らせの文だけを読んで、言われたとおりにカードを直す。spare は、言われた数よりいくつ上にするか */
+function follow(card: Card, message = "", spare = 0): Card {
+  const next = structuredClone(card);
+  const wants = message.replace(/^.*?(、|。)/, "").replace(/(下げて|して)ください。$/, "");
+  for (const want of wants.split("、")) {
+    const [, name = "", number] = want.match(/^(.+)を(\d+)(?:%|回)?まで$/) ?? [];
+    const [type, param = "", scale = 1] = NUMBERS[name] ?? [];
+    const chance = want.match(/^手前(に運だめしを入れて|の運だめしで)確率を(\d+)%までに$/);
+    const removed = want.match(/^「(.+)」を外$/)?.[1];
+    if (type) {
+      const limit = (Number(number) + spare) / scale;
+      const lowered = next.parts.filter((part) => part.type === type);
+      for (const { params } of lowered) {
+        params[param] = Math.min(Number(params[param] ?? 1), limit);
+      }
+    } else if (chance) {
+      const probability = Number(chance[2]) / 100;
+      const end = next.parts.findIndex((part) => part.type === DEFEAT.type);
+      const known = next.parts.slice(0, end).findLast((part) => part.type === "cond.chance");
+      expect(known !== undefined).toBe(chance[1] === "の運だめしで");
+      if (known) known.params = { probability };
+      else next.parts.splice(end, 0, luck(probability));
+    } else if (removed) {
+      const nth = next.parts.findIndex((part) => titleOf(part) === removed);
+      expect(nth).toBeGreaterThanOrEqual(0);
+      next.parts.splice(nth, 1);
+    } else if (want === "種類を「奇跡」に") next.category = "miracle";
+    else if (want === "相手をひとりに") next.aim = "selected";
+    else if (/^MPを\d+以上に$/.test(want)) next.costMp = Number(want.match(/\d+/));
+    else if (/^引きやすさを\d+までに$/.test(want)) next.drawWeight = Number(want.match(/\d+/));
+    else throw new Error(`読めないお知らせ: ${message}`);
+  }
+  return next;
+}
+
+describe("強すぎるカードのお知らせ", () => {
+  it("何をいくつまで下げればよいかを伝える。言われた数なら作れ、1つでも上なら作れない", () => {
+    const cases: Array<[want: string, card: Card]> = [
+      ["ダメージを24まで", { parts: [hit(30)] }],
+      ["ダメージを20まで", { parts: [hit(30, "fire")] }],
+      ["ダメージを14まで", { parts: [hit(99, "light")] }],
+      ["ダメージを11まで", { parts: [hit(30, "fire")], aim: "all_enemies" }],
+      ["ダメージを17まで", { parts: [hit(30, "none", { kind: "pierce" })] }],
+      ["ダメージを18まで", { parts: [hit(30), heal(6)] }],
+      ["HP回復を26まで", { parts: [heal(40)] }],
+      ["守を24まで", { parts: [block(40)], category: "armor", element: "water" }],
+      ["打ち消す確率を91%まで", { parts: [REFLECT, NEGATE], category: "armor" }],
+      ["隠密の長さを4回まで", { parts: [status("stealth", 9)], aim: "self" }],
+    ];
+    for (const [want, card] of cases) {
+      const { message } = judge(card);
+      expect(message).toBe(`強すぎます。${want}下げてください。`);
+      expect(judge(follow(card, message)).valid).toBe(true);
+      expect(judge(follow(card, message, 1)).valid).toBe(false);
+    }
+  });
+
+  it("いくつもの数は強いものから下げ、同じ呼び名の数はみんな同じところまで下げる", () => {
+    const both = { parts: [heal(20), hit(20)] };
+    expect(judge(both)).toMatchObject({
+      message: "強すぎます。ダメージを12まで、HP回復を13まで下げてください。",
+      nodeId: "p1",
+    });
+    // 光の攻撃だけを下げればよいとは、文から読み取れない
+    const twice = { parts: [hit(11), hit(17, "light")] };
+    expect(judge(twice)).toMatchObject({
+      message: "強すぎます。ダメージを8まで下げてください。",
+      nodeId: "p1",
+    });
+    for (const card of [both, twice]) {
+      expect(judge(follow(card, judge(card).message)).valid).toBe(true);
+    }
+  });
+
+  it("数を下げても足りないときは、相手を減らすか、部品を外してもらう", () => {
+    const plague = { parts: [hit(5), status("hell")], aim: "all_enemies" as const };
+    expect(judge(plague)).toMatchObject({
+      message: "強すぎます。相手をひとりにしてください。",
+      nodeId: "aim",
+    });
+    expect(judge({ category: "armor", parts: [REFLECT, REFLECT] })).toMatchObject({
+      message: "強すぎます。「はね返す・弾く」を外してください。",
+      nodeId: "p0",
+    });
+    const sick = { parts: [status("fever"), status("hell"), status("fog")] };
+    expect(judge(sick)).toMatchObject({
+      message: "強すぎます。「地獄病」を外してください。",
+      nodeId: "p1",
+    });
+  });
+
+  it("即死は、めったに起こらない奇跡になるまで、次にすることを順に伝える", () => {
+    let card: Card = { parts: [hit(8), DEFEAT], costMp: 0, drawWeight: 69 };
+    const next = () => {
+      const { message, nodeId } = judge(card);
+      card = follow(card, message);
+      return [message, nodeId];
+    };
+    expect(judge({ ...card, category: "miracle" })).toMatchObject({
+      message: "即死を使うには、手前に運だめしを入れて確率を20%までにしてください。",
+      nodeId: "p1",
+    });
+    expect(judge({ category: "miracle", parts: [luck(0.5), DEFEAT] })).toMatchObject({
+      message: "即死を使うには、手前の運だめしで確率を20%までにしてください。",
+      nodeId: "p0",
+    });
+    expect(next()).toEqual([
+      "即死を使うには、種類を「奇跡」に、手前に運だめしを入れて確率を20%までにしてください。",
+      undefined,
+    ]);
+    // MPと引きやすさは、強さの欄の目安と同じ数を言う
+    expect(next()).toEqual([
+      "即死を使うには、MPを10以上に、引きやすさを10までにしてください。",
+      undefined,
+    ]);
+    expect(judge(card).valid).toBe(true);
+  });
+
+  it("即死がめったに起こらなくても、いつも決まる大きすぎる数は下げてもらう", () => {
+    const card: Card = { category: "miracle", parts: [hit(99), luck(0.2), DEFEAT] };
+    expect(judge(card)).toMatchObject({
+      message: "強すぎます。ダメージを32まで下げてください。",
+      nodeId: "p0",
+    });
+    expect(judge(follow(card, judge(card).message)).valid).toBe(true);
+  });
+
+  it("めったに決まらない奇跡なら、上限を超えていても弱めなくてよい", () => {
+    const card: Card = { category: "miracle", parts: [luck(0.2), hit(99)], costMp: 3 };
+    expect(judge(card).message).toBe("強すぎます。MPを10以上にしてください。");
+    expect(judge({ ...card, costMp: 8 }).valid).toBe(true);
+  });
+
+  it("上限の設定を変えると、伝える数も変わる", () => {
+    const config = { ...DEFAULT_BALANCE_CONFIG, maxStandardPower: 12, exceptionMaxProcRate: 0.05 };
+    expect(judge({ parts: [hit(30)] }, config).message).toContain("ダメージを12まで");
+    expect(judge({ parts: [DEFEAT] }, config).message).toContain("確率を5%まで");
+  });
+
+  it("でたらめに組んだカードも、言われたとおりに直していけば必ず作れる", () => {
+    let dice = { prngState: 20261225, value: 0 };
+    const below = (max: number) => {
+      dice = nextInt(dice, max);
+      return dice.value;
+    };
+    const pick = <T>(items: readonly T[]) => items[below(items.length)] as T;
+    const elements = ["none", "fire", "light", "dark"] as const;
+    const anyPart = () =>
+      pick([
+        () => hit(1 + below(60), pick(elements), { kind: pick(["flat", "pierce"]) }),
+        () => hit(1 + below(60), pick(elements), { selfDamage: true }),
+        () => heal(1 + below(60)),
+        () => block(1 + below(60)),
+        () => status(pick(["hell", "fever", "fog", "cold"])),
+        () => status("stealth", 1 + below(9)),
+        () => luck(below(101) / 100),
+        () => ({ ...NEGATE, params: { chance: below(21) / 20 } }),
+        () => REFLECT,
+        () => DEFEAT,
+      ])();
+    let fixed = 0;
+    for (let i = 0; i < 1500; i += 1) {
+      let card: Card = {
+        parts: Array.from({ length: 1 + below(5) }, anyPart),
+        category: pick(["weapon", "armor", "miracle", "item"]),
+        element: pick(elements),
+        aim: pick(["selected", "all_enemies", "all_alive", "self"]),
+        costMp: below(12),
+        drawWeight: 1 + below(100),
+      };
+      const from = JSON.stringify(card);
+      let steps = 0;
+      for (let now = judge(card); !now.valid; now = judge(card)) {
+        card = follow(card, now.message);
+        steps += 1;
+        if (steps > 8) throw new Error(`直らないカード: ${from} ${now.message}`);
+      }
+      if (steps > 0) fixed += 1;
+    }
+    expect(fixed).toBeGreaterThan(500);
+  });
+});

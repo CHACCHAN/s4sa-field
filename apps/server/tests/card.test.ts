@@ -262,10 +262,10 @@ describe("card module", () => {
     });
     expect(balanceRes.status).toBe(400);
     const balanceBody = (await balanceRes.json()) as {
-      error: { code: string; details?: { violations?: unknown[] } };
+      error: { code: string; details?: { violations?: Array<{ code: string }> } };
     };
     expect(balanceBody.error.code).toBe("BALANCE_CONSTRAINT_VIOLATION");
-    expect((balanceBody.error.details?.violations ?? []).length).toBeGreaterThan(0);
+    expect(balanceBody.error.details?.violations?.map(({ code }) => code)).toContain("TOO_STRONG");
   });
 
   it("manages immutable revisions, ownership, draft visibility, and getCardsForMatch", async () => {

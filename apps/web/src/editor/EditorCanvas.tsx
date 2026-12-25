@@ -170,6 +170,8 @@ export function EditorCanvas({
     if (!flow || !frame || !node.position) return;
     const fromBelow = frame.width < 640 && frame.height > frame.width;
     const seen = {
+      // 狭い画面では、ボタンの下の段にお知らせが出る
+      top: fromBelow ? 116 : 64,
       right: frame.width - (fromBelow ? 0 : Math.min(400, frame.width * 0.5)) - 12,
       bottom: frame.height * (fromBelow ? 0.42 : 1) - 12,
     };
@@ -181,7 +183,7 @@ export function EditorCanvas({
     const shift = (start: number, size: number, from: number, to: number) =>
       start + size > to ? to - start - size : start < from ? from - start : 0;
     const dx = shift(left, width, 12, seen.right);
-    const dy = shift(top, height, 64, Math.max(seen.bottom, 64 + height));
+    const dy = shift(top, height, seen.top, Math.max(seen.bottom, seen.top + height));
     if (dx || dy) void flow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: 260 });
   }, [openId]);
 

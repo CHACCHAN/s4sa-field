@@ -386,10 +386,19 @@ export function EditorPage() {
       ? draft.effectGraph.nodes.find((node) => node.id === panel.id)
       : undefined;
 
-  const blocked =
-    wiringError ??
-    balanceError ??
-    balanceReport?.violations.find((v) => v.severity === "error")?.message;
+  const broken = wiringError ?? balanceError;
+  const tooStrong = broken ? null : balanceReport?.violations.find((v) => v.severity === "error");
+  const blocked = broken ?? tooStrong?.message;
+  /** お知らせを押したときに開く、直すところ */
+  const openFix = () => {
+    const id = tooStrong?.nodeId;
+    if (id && draft.effectGraph.nodes.some((node) => node.id === id)) {
+      setPanel({ kind: "part", id });
+    } else {
+      // 部品のせいでなければ、カードの種類を変えるか、MPなどを目安に合わせる
+      setPanel({ kind: tooStrong?.code === "TOO_STRONG" ? "card" : "strength" });
+    }
+  };
   const adviceOf = (report: BalanceReport): string | null => {
     const warning = report.violations.find((v) => v.severity === "warning");
     if (warning) return warning.message;
@@ -400,7 +409,9 @@ export function EditorPage() {
       ? null
       : `値段の目安は¥${report.recommendedPrice}`;
   };
-  const advice = !balanceReport || blocked ? null : adviceOf(balanceReport);
+  // 目安は、引き出しをしまっている間だけ見せる
+  const advice = !balanceReport || panel ? null : adviceOf(balanceReport);
+  const notice = blocked ?? advice;
 
   const show = (kind: Exclude<Panel["kind"], "part">) => () => {
     if (kind === "ai") setAiOpened(true);
@@ -449,10 +460,10 @@ export function EditorPage() {
         }
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-2 *:pointer-events-auto sm:p-3">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-x-3 gap-y-2 p-2 max-sm:flex-wrap sm:p-3 [&_button]:pointer-events-auto">
         <Button
           variant="quiet"
-          className="bg-paper/85 !px-3"
+          className="mr-auto shrink-0 bg-paper !px-3"
           onClick={() => {
             if (!dirty || window.confirm("保存していない変更があります。捨てて戻りますか？")) {
               navigate("/");
@@ -462,7 +473,23 @@ export function EditorPage() {
           <ArrowLeft className="h-5 w-5" />
           戻る
         </Button>
-        <div className="flex max-w-[70%] flex-col items-end gap-2">
+        {/* 狭い画面では、ボタンの下の段に回す */}
+        <div
+          role="status"
+          className="max-sm:order-last max-sm:w-full max-sm:text-right sm:self-stretch"
+        >
+          {notice ? (
+            <button
+              type="button"
+              onClick={openFix}
+              className={`h-full min-h-10 border bg-paper px-3 py-1 text-left text-[13px] leading-tight [word-break:auto-phrase] ${blocked ? "border-blood text-blood" : "border-gold text-gold"}`}
+            >
+              {notice}
+            </button>
+          ) : null}
+        </div>
+        {/* 押せないときの薄いボタンに、台の部品が透けないようにする */}
+        <div className="shrink-0 bg-paper">
           <Button
             variant="primary"
             disabled={saving || deleting || Boolean(blocked) || (inDeck && !dirty)}
@@ -476,15 +503,6 @@ export function EditorPage() {
                   ? "山札に入れる"
                   : "カードをつくる"}
           </Button>
-          {blocked || advice ? (
-            <button
-              type="button"
-              onClick={show("strength")}
-              className={`border bg-paper px-3 py-1.5 text-left text-[13px] ${blocked ? "border-blood text-blood" : "border-gold text-gold"} ${panel ? "max-sm:hidden" : ""}`}
-            >
-              {blocked ?? advice}
-            </button>
-          ) : null}
         </div>
       </div>
 

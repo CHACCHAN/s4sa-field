@@ -732,7 +732,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
     type: "action.instant_defeat",
     category: "action",
     label: "即死",
-    description: "対象をただちに脱落させる。使うと例外枠になる",
+    description: "対象をただちに脱落させる。めったに起こらない奇跡でだけ使える",
     inputs: [
       { name: "flow", type: "flow" },
       { name: "target", type: "target" },

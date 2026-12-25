@@ -22,7 +22,7 @@ import {
   TARGET_SELECT_MODES,
 } from "@s4sa-field/shared";
 import { ELEMENT_META } from "../battle/labels";
-import { INPUT_CLASS, Notice } from "../components/ui";
+import { INPUT_CLASS } from "../components/ui";
 import { NumberInput } from "./NumberInput";
 import {
   COMPARE_OP_LABELS,
@@ -538,18 +538,15 @@ export function NodeParamEditor({
 
       case "action.instant_defeat":
         return (
-          <div className="space-y-2">
-            <Notice>この効果を使うと例外枠のカードになります。</Notice>
-            <label className="flex min-h-10 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={node.params.bypassDefense}
-                onChange={(e) => updateParams({ bypassDefense: e.target.checked })}
-                className="h-5 w-5 accent-ink"
-              />
-              <span>防御できない</span>
-            </label>
-          </div>
+          <label className="flex min-h-10 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={node.params.bypassDefense}
+              onChange={(e) => updateParams({ bypassDefense: e.target.checked })}
+              className="h-5 w-5 accent-ink"
+            />
+            <span>防御できない</span>
+          </label>
         );
 
       case "status.apply":

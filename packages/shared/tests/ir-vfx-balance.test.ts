@@ -312,11 +312,14 @@ describe("強さの目安", () => {
     expect(good.recommendedMp).toBeGreaterThanOrEqual(8);
     expect(good.recommendedDrawWeight).toBeLessThanOrEqual(10);
 
-    const codes = (report: ReturnType<typeof evaluate>) => report.violations.map((v) => v.code);
-    expect(codes(evaluate(gamble(0.15), "weapon"))).toContain("EXCEPTION_NOT_MIRACLE");
-    const bad = codes(evaluate(gamble(0.35), "miracle", { costMp: 4, drawWeight: 25 }));
-    expect(bad).toContain("EXCEPTION_PROC_RATE_EXCEEDED");
-    expect(bad).toContain("EXCEPTION_MIN_MP_NOT_MET");
-    expect(bad).toContain("EXCEPTION_DRAW_WEIGHT_EXCEEDED");
+    const rejected = (...args: Parameters<typeof evaluate>) => {
+      const { valid, violations } = evaluate(...args);
+      expect(valid).toBe(false);
+      return violations.find(({ severity }) => severity === "error")?.code;
+    };
+    expect(rejected(gamble(0.15), "weapon")).toBe("TOO_STRONG");
+    expect(rejected(gamble(0.35), "miracle")).toBe("TOO_STRONG");
+    expect(rejected(gamble(0.15), "miracle", { costMp: 4 })).toBe("COST_TOO_LOW");
+    expect(rejected(gamble(0.15), "miracle", { drawWeight: 25 })).toBe("COST_TOO_LOW");
   });
 });

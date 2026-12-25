@@ -19,6 +19,8 @@ export function StrengthPane({
   onApplyRecommended: (report: BalanceReport) => void;
 }) {
   const isException = balanceReport?.tier === "exception";
+  /** 弱めるまでは作れないので、値段などの目安はまだ見せない */
+  const isTooStrong = balanceReport?.violations.some(({ code }) => code === "TOO_STRONG");
   const isAsAdvised =
     balanceReport !== null &&
     balanceReport.costMp >= balanceReport.recommendedMp &&
@@ -28,7 +30,7 @@ export function StrengthPane({
   return (
     <section>
       <div className="mb-3 flex items-baseline justify-between">
-        {balanceReport ? (
+        {balanceReport && !isTooStrong ? (
           <span className={`text-sm ${isException ? "text-gold" : "text-ink-soft"}`}>
             {isException ? "例外枠" : "通常のカード"}
           </span>
@@ -76,7 +78,7 @@ export function StrengthPane({
                 <dt className="text-ink-soft">{label}</dt>
                 <dd>
                   {value}
-                  {advice !== null ? (
+                  {advice !== null && !isTooStrong ? (
                     <span className="ml-2 font-normal text-ink-faint">目安 {advice}</span>
                   ) : null}
                 </dd>
@@ -84,16 +86,14 @@ export function StrengthPane({
             ))}
           </dl>
 
-          {balanceReport.violations.map((v) => (
-            <Notice
-              key={`${v.code}_${v.nodeId ?? "card"}_${v.message}`}
-              tone={v.severity === "error" ? "error" : "info"}
-            >
-              {v.message}
-            </Notice>
-          ))}
+          {/* 作れないわけは、ボタンの横に出ている */}
+          {balanceReport.valid
+            ? balanceReport.violations.map((v) => (
+                <Notice key={`${v.code}_${v.nodeId ?? "card"}_${v.message}`}>{v.message}</Notice>
+              ))
+            : null}
 
-          {!isAsAdvised ? (
+          {!isAsAdvised && !isTooStrong ? (
             <Button size="sm" className="w-full" onClick={() => onApplyRecommended(balanceReport)}>
               目安に合わせる
             </Button>

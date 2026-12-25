@@ -7,8 +7,7 @@ const MESSAGES: Record<string, string> = {
   AI_STREAM_ERROR: "AIの応答が途中で途切れました。もう一度送信してください。",
   AI_EMPTY_RESPONSE: "AIから返答がありませんでした。言い回しを変えてお試しください。",
   AUTHENTIK_NOT_CONFIGURED: "このサーバーではアカウントでのログインが設定されていません。",
-  BALANCE_CONSTRAINT_VIOLATION:
-    "カードが強すぎるため保存できません。「強さの目安」の指摘を確認してください。",
+  BALANCE_CONSTRAINT_VIOLATION: "カードが強すぎるため、保存できませんでした。",
   CARD_NOT_FOUND: "カードが見つかりません。削除された可能性があります。",
   HOST_ONLY: "この操作は主催者だけが行えます。",
   INVALID_EFFECT_GRAPH: "効果のつなぎ方に誤りがあります。配線を確認してください。",

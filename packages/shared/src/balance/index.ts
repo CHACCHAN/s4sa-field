@@ -9,6 +9,7 @@ import {
   validateEffectGraph,
 } from "../ir";
 import type { CardCategory, CardTier, Element } from "../types";
+import { adviseFix } from "./advice";
 
 export interface BalanceConfig {
   baseMaxHp: number;
@@ -45,29 +46,35 @@ export type BalanceViolationCode =
   | "CONTAINS_INSTANT_DEFEAT"
   | "NEEDS_GUARD"
   | "EXCEEDS_MAX_STANDARD_POWER"
-  | "EXCEPTION_PROC_RATE_EXCEEDED"
-  | "EXCEPTION_NOT_MIRACLE"
-  | "EXCEPTION_MIN_MP_NOT_MET"
-  | "EXCEPTION_DRAW_WEIGHT_EXCEEDED";
+  | "TOO_STRONG"
+  | "COST_TOO_LOW";
 
 export interface BalanceViolation {
   code: BalanceViolationCode;
   severity: "info" | "warning" | "error";
   message: string;
+  /** わけになった部品 */
   nodeId?: string;
 }
 
-export interface BalanceReport {
-  tier: CardTier;
-  valid: boolean;
+/** 効果を点数にした結果 */
+export interface Strength {
   netPower: number;
   positivePower: number;
   drawbackDiscount: number;
-  hpCapValue: number;
   effectiveProcRate: number;
   hasInstantDefeat: boolean;
   exceedsHpCap: boolean;
   exceedsMaxStandardPower: boolean;
+  /** 例外枠になるわけ。空なら通常のカード */
+  exceptionReasons: string[];
+  violations: BalanceViolation[];
+}
+
+export interface BalanceReport extends Strength {
+  tier: CardTier;
+  valid: boolean;
+  hpCapValue: number;
   costMp: number;
   /** 強さに見合う MP。奇跡でなければ 0 */
   recommendedMp: number;
@@ -75,8 +82,6 @@ export interface BalanceReport {
   recommendedPrice: number;
   recommendedDrawWeight: number;
   effectiveDrawWeight: number;
-  exceptionReasons: string[];
-  violations: BalanceViolation[];
 }
 
 /** 状態ひとつの値打ち。加護は 1 回の番あたり */
@@ -136,6 +141,11 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** 通常のカードが、1 つの効果で動かせる HP の上限 */
+export function hpCapOf(config: BalanceConfig): number {
+  return round2(config.baseMaxHp * config.standardHpRatioCap);
+}
+
 function getScopeMultiplier(mode: TargetSelectMode): number {
   switch (mode) {
     case "all_enemies":
@@ -173,7 +183,7 @@ export function evaluateCardBalance(
   input: BalanceEvaluationInput,
   config: BalanceConfig,
 ): BalanceReport {
-  const hpCapValue = round2(config.baseMaxHp * config.standardHpRatioCap);
+  const hpCapValue = hpCapOf(config);
   const isMiracle = input.category === "miracle";
 
   const validation = validateEffectGraph(input.effectGraph);
@@ -205,36 +215,104 @@ export function evaluateCardBalance(
   }
 
   const { graph, topologicalOrder } = validation;
-  const nodeMap = new Map<string, EffectNode>();
-  for (const node of graph.nodes) {
-    nodeMap.set(node.id, node);
+  const nodeMap = new Map(graph.nodes.map((node) => [node.id, node]));
+  const nodes = topologicalOrder.flatMap((id) => nodeMap.get(id) ?? []);
+  const reachOf = readReach(graph, input.category);
+  const reach = new Map(nodes.map((node) => [node.id, reachOf(node)]));
+  const chances = chancesOf(graph, nodes);
+  /** つなぎ方はこのカードのまま、部品の並びを点数にする */
+  const measure = (parts: readonly EffectNode[]) => tally(parts, chances, reach, input, config);
+  const strength = measure(nodes);
+  const { netPower, violations } = strength;
+
+  const isException = strength.exceptionReasons.length > 0;
+  const rawMp = Math.max(1, Math.ceil(netPower / 2));
+  const recommendedMp = !isMiracle
+    ? 0
+    : isException
+      ? Math.max(config.exceptionMinMp, rawMp)
+      : rawMp;
+  const recommendedPrice = isException
+    ? EXCEPTION_PRICE
+    : clamp(Math.round(netPower * 1.2), 1, EXCEPTION_PRICE);
+  const rawWeight = clamp(Math.round(100 - netPower * 3.2), 20, 100);
+  const recommendedDrawWeight = isException
+    ? Math.min(config.exceptionMaxDrawWeight, rawWeight)
+    : rawWeight;
+  const costMp = isMiracle ? (input.costMp ?? recommendedMp) : 0;
+  const price = input.price ?? recommendedPrice;
+  const effectiveDrawWeight = input.drawWeight ?? recommendedDrawWeight;
+
+  if (isException) {
+    const card = {
+      graph,
+      nodes,
+      reachOf,
+      isMiracle,
+      costMp,
+      recommendedMp,
+      drawWeight: effectiveDrawWeight,
+      recommendedDrawWeight,
+    };
+    const advice = adviseFix(card, measure, config);
+    if (advice) violations.push(advice);
   }
 
-  const incomingFlow = new Map<string, EffectEdge[]>();
+  // 止めはしない。守る部品を足すまで、だれも使えないことだけを知らせる
+  if (!canUseOnTurn(input) && !inferCardMechanics(graph, input.category).guardStyle) {
+    violations.push({
+      code: "NEEDS_GUARD",
+      severity: "warning",
+      message: "守る部品が無いと使えません",
+    });
+  }
 
+  return {
+    ...strength,
+    tier: isException ? "exception" : "standard",
+    valid: violations.every((v) => v.severity !== "error"),
+    hpCapValue,
+    costMp,
+    recommendedMp,
+    price,
+    recommendedPrice,
+    recommendedDrawWeight,
+    effectiveDrawWeight,
+  };
+}
+
+/** 部品ごとの、流れが入ってくる線 */
+export function flowInto(graph: EffectGraphV1): ReadonlyMap<string, EffectEdge[]> {
+  const into = new Map<string, EffectEdge[]>();
   for (const edge of graph.edges) {
-    if (isFlowPort(edge.toPort) || isFlowPort(edge.fromPort)) {
-      const list = incomingFlow.get(edge.to) ?? [];
-      list.push(edge);
-      incomingFlow.set(edge.to, list);
-    }
+    if (!isFlowPort(edge.toPort) && !isFlowPort(edge.fromPort)) continue;
+    const edges = into.get(edge.to);
+    if (edges) edges.push(edge);
+    else into.set(edge.to, [edge]);
   }
+  return into;
+}
+
+/** 部品ごとの、起こる確率。部品は流れの順に渡す */
+function chancesOf(
+  graph: EffectGraphV1,
+  nodes: readonly EffectNode[],
+): ReadonlyMap<string, number> {
+  const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+  const into = flowInto(graph);
 
   // Propagate execution probability along topological order
   const nodeProb = new Map<string, number>();
-  for (const nodeId of topologicalOrder) {
-    const node = nodeMap.get(nodeId);
-    if (!node) continue;
-
+  for (const node of nodes) {
     if (node.type === "trigger.on_event") {
-      nodeProb.set(nodeId, 1);
+      nodeProb.set(node.id, 1);
       continue;
     }
 
-    const edges = incomingFlow.get(nodeId) ?? [];
+    const edges = into.get(node.id) ?? [];
     if (edges.length === 0) {
       // Unlinked action/target helper nodes are treated as probability 0 unless connected
-      nodeProb.set(nodeId, 0);
+      nodeProb.set(node.id, 0);
       continue;
     }
 
@@ -245,10 +323,21 @@ export function evaluateCardBalance(
       if (!srcNode) continue;
       probSum += srcProb * getChanceMultiplier(srcNode, edge.fromPort);
     }
-    nodeProb.set(nodeId, clamp(probSum, 0, 1));
+    nodeProb.set(node.id, clamp(probSum, 0, 1));
   }
 
-  const reachOf = readReach(graph, input.category);
+  return nodeProb;
+}
+
+/** 部品を点数にして、合計する */
+function tally(
+  nodes: readonly EffectNode[],
+  nodeProb: ReadonlyMap<string, number>,
+  reach: ReadonlyMap<string, TargetSelectMode>,
+  input: BalanceEvaluationInput,
+  config: BalanceConfig,
+): Strength {
+  const hpCapValue = hpCapOf(config);
   let positivePower = 0;
   let rawDrawbackDiscount = 0;
   let hasInstantDefeat = false;
@@ -258,12 +347,10 @@ export function evaluateCardBalance(
   const exceptionProcRates: number[] = [];
   const actionProcRates: number[] = [];
 
-  for (const nodeId of topologicalOrder) {
-    const node = nodeMap.get(nodeId);
-    if (!node) continue;
-    const prob = nodeProb.get(nodeId) ?? 0;
+  for (const node of nodes) {
+    const prob = nodeProb.get(node.id) ?? 0;
     if (prob <= 0) continue;
-    const targetMode = reachOf(node);
+    const targetMode = reach.get(node.id) ?? "selected";
 
     switch (node.type) {
       case "action.deal_damage": {
@@ -467,7 +554,6 @@ export function evaluateCardBalance(
     });
   }
 
-  const tier: CardTier = exceptionReasons.length > 0 ? "exception" : "standard";
   const effectiveProcRate = round2(
     exceptionProcRates.length > 0
       ? Math.max(...exceptionProcRates)
@@ -476,82 +562,14 @@ export function evaluateCardBalance(
         : 1,
   );
 
-  const isException = tier === "exception";
-  const rawMp = Math.max(1, Math.ceil(netPower / 2));
-  const recommendedMp = !isMiracle
-    ? 0
-    : isException
-      ? Math.max(config.exceptionMinMp, rawMp)
-      : rawMp;
-  const recommendedPrice = isException
-    ? EXCEPTION_PRICE
-    : clamp(Math.round(netPower * 1.2), 1, EXCEPTION_PRICE);
-  const rawWeight = clamp(Math.round(100 - netPower * 3.2), 20, 100);
-  const recommendedDrawWeight = isException
-    ? Math.min(config.exceptionMaxDrawWeight, rawWeight)
-    : rawWeight;
-  const costMp = isMiracle ? (input.costMp ?? recommendedMp) : 0;
-  const price = input.price ?? recommendedPrice;
-  const effectiveDrawWeight = input.drawWeight ?? recommendedDrawWeight;
-
-  if (isException) {
-    if (effectiveProcRate > config.exceptionMaxProcRate) {
-      violations.push({
-        code: "EXCEPTION_PROC_RATE_EXCEEDED",
-        severity: "error",
-        message: `例外枠の発動率は${round2(config.exceptionMaxProcRate * 100)}%までです（現在${round2(effectiveProcRate * 100)}%）`,
-      });
-    }
-    if (!isMiracle) {
-      violations.push({
-        code: "EXCEPTION_NOT_MIRACLE",
-        severity: "error",
-        message: "例外枠のカードは、分類を「奇跡」にしてください",
-      });
-    } else if (costMp < config.exceptionMinMp) {
-      violations.push({
-        code: "EXCEPTION_MIN_MP_NOT_MET",
-        severity: "error",
-        message: `例外枠のMPは${config.exceptionMinMp}以上にしてください（現在${costMp}）`,
-      });
-    }
-    if (effectiveDrawWeight > config.exceptionMaxDrawWeight) {
-      violations.push({
-        code: "EXCEPTION_DRAW_WEIGHT_EXCEEDED",
-        severity: "error",
-        message: `例外枠の引きやすさは${config.exceptionMaxDrawWeight}までです（現在${effectiveDrawWeight}）`,
-      });
-    }
-  }
-
-  // 止めはしない。守る部品を足すまで、だれも使えないことだけを知らせる
-  if (!canUseOnTurn(input) && !inferCardMechanics(graph, input.category).guardStyle) {
-    violations.push({
-      code: "NEEDS_GUARD",
-      severity: "warning",
-      message: "守る部品が無いと使えません",
-    });
-  }
-
-  const valid = violations.every((v) => v.severity !== "error");
-
   return {
-    tier,
-    valid,
     netPower,
     positivePower: positiveRounded,
     drawbackDiscount,
-    hpCapValue,
     effectiveProcRate,
     hasInstantDefeat,
     exceedsHpCap,
     exceedsMaxStandardPower,
-    costMp,
-    recommendedMp,
-    price,
-    recommendedPrice,
-    recommendedDrawWeight,
-    effectiveDrawWeight,
     exceptionReasons,
     violations,
   };
