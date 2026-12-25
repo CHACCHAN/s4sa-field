@@ -20,7 +20,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { type QueuedVfxEvent, VfxCanvas } from "../battle/VfxCanvas";
 import { LoginActions } from "../components/LoginActions";
 import { Hero, ScenePlate } from "../components/sheet";
-import { Button, Notice } from "../components/ui";
+import { Button, Toast, type ToastMessage } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { AiAssistantPane } from "../editor/AiAssistantPane";
 import { CardDetails } from "../editor/CardDetails";
@@ -54,6 +54,7 @@ import { useBalanceReport, useWiringError } from "../editor/useBalanceReport";
 import { VfxPane } from "../editor/VfxPane";
 import { api, type EditorCatalogResponse } from "../lib/api";
 import { describeError } from "../lib/errors";
+import { useDeleteCard } from "../lib/useDeleteCard";
 
 /** 引き出しに出しているもの。部品はその名前で表す */
 type Panel =
@@ -97,8 +98,8 @@ export function EditorPage() {
   const [arranged, setArranged] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [toast, setToast] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const { deleting, deleteCard } = useDeleteCard((text) => setToast({ kind: "error", text }));
 
   const [panel, setPanel] = useState<Panel | null>(null);
   const [aiOpened, setAiOpened] = useState(false);
@@ -161,13 +162,6 @@ export function EditorPage() {
       setMyCards([]);
     }
   }, [isRegistered, loadEditorData]);
-
-  // Auto-dismiss success toast
-  useEffect(() => {
-    if (toast?.kind !== "success") return;
-    const t = window.setTimeout(() => setToast(null), 4000);
-    return () => window.clearTimeout(t);
-  }, [toast]);
 
   const handleUndo = useCallback(() => {
     setHistory((prev) => {
@@ -244,22 +238,11 @@ export function EditorPage() {
     if (!id) return;
     // 名前を直しかけでも、消えるのは保存してあるカードなので、その名前でたしかめる
     const name = myCards.find((c) => c.id === id)?.name ?? draft.name;
-    if (!window.confirm(`「${name}」を削除しますか？ 元には戻せません。`)) return;
-    setDeleting(true);
-    try {
-      await api.deleteCard(id);
-      setMyCards((prev) => prev.filter((c) => c.id !== id));
-      setOfficialTemplates((prev) => prev.filter((c) => c.id !== id));
-      replaceDraft(createStarterDraft());
-      setToast({ kind: "success", text: `「${name}」を削除しました。` });
-    } catch (err) {
-      setToast({
-        kind: "error",
-        text: describeError(err, "削除できませんでした。もう一度お試しください。"),
-      });
-    } finally {
-      setDeleting(false);
-    }
+    if (!(await deleteCard(id, name))) return;
+    setMyCards((prev) => prev.filter((c) => c.id !== id));
+    setOfficialTemplates((prev) => prev.filter((c) => c.id !== id));
+    replaceDraft(createStarterDraft());
+    setToast({ kind: "success", text: `「${name}」を削除しました。` });
   };
 
   const handleApplyProposal = (proposal: CardPatchProposalData) => {
@@ -555,13 +538,7 @@ export function EditorPage() {
         </EditorSheet>
       ) : null}
 
-      {toast ? (
-        <div className="absolute inset-x-3 top-16 z-40 mx-auto max-w-md">
-          <Notice tone={toast.kind} onDismiss={() => setToast(null)}>
-            {toast.text}
-          </Notice>
-        </div>
-      ) : null}
+      <Toast message={toast} onChange={setToast} />
       <div className="pointer-events-none absolute inset-0 z-30">
         <VfxCanvas events={vfxEvents} />
       </div>

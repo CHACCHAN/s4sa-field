@@ -12,10 +12,11 @@ import { GameCard } from "../cards/GameCard";
 import { HandCard } from "../cards/HandCard";
 import { CelestialChart, ElementGlyph } from "../components/emblems";
 import { Hero } from "../components/sheet";
-import { Button, Dialog, EmptyState } from "../components/ui";
+import { Button, Dialog, EmptyState, Notice, Toast, type ToastMessage } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
 import { cardArt } from "../lib/art";
+import { useDeleteCard } from "../lib/useDeleteCard";
 
 type CategoryFilter = "all" | CardDefinition["category"];
 
@@ -34,7 +35,7 @@ const CARD_GRID =
 
 const NEW_CARD_DAYS = 7;
 
-type CatalogCard = CardDefinition & { createdAt?: string };
+type CatalogCard = CardDefinition & { createdAt?: string; authorId?: string | null };
 
 /** 工房でつくられたカードを新しい順に先頭へ。同梱のカードは元の並びのまま続ける。 */
 function newestFirst(cards: readonly CatalogCard[]): CatalogCard[] {
@@ -49,11 +50,12 @@ function isNew(card: CatalogCard): boolean {
 }
 
 export function CardsPage() {
-  const { navigate } = useApp();
+  const { navigate, user } = useApp();
   const [cards, setCards] = useState<readonly CatalogCard[]>(OFFICIAL_CARDS);
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [element, setElement] = useState<Element | null>(null);
-  const [opened, setOpened] = useState<CardDefinition | null>(null);
+  const [opened, setOpened] = useState<CatalogCard | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -160,13 +162,39 @@ export function CardsPage() {
         <EmptyState>この組み合わせのカードはありません。</EmptyState>
       )}
 
-      {opened ? <CardDialog card={opened} onClose={() => setOpened(null)} /> : null}
+      {opened ? (
+        <CardDialog
+          card={opened}
+          onClose={() => setOpened(null)}
+          onDeleted={
+            user && opened.authorId === user.id
+              ? () => {
+                  setCards((prev) => prev.filter(({ id }) => id !== opened.id));
+                  setOpened(null);
+                  setToast({ kind: "success", text: `「${opened.name}」を削除しました。` });
+                }
+              : undefined
+          }
+        />
+      ) : null}
+      <Toast message={toast} onChange={setToast} />
     </>
   );
 }
 
-function CardDialog({ card, onClose }: { card: CardDefinition; onClose: () => void }) {
+function CardDialog({
+  card,
+  onClose,
+  onDeleted,
+}: {
+  card: CardDefinition;
+  onClose: () => void;
+  /** 自分の作ったカードにだけ渡す */
+  onDeleted?: () => void;
+}) {
   const [plays, setPlays] = useState<Array<{ seq: number; preset: VfxPresetV1 }>>([]);
+  const [error, setError] = useState<string | null>(null);
+  const { deleting, deleteCard } = useDeleteCard(setError);
 
   const facts: Array<[string, string]> = [
     ["種類", CATEGORY_LABELS[card.category]],
@@ -206,6 +234,23 @@ function CardDialog({ card, onClose }: { card: CardDefinition; onClose: () => vo
               演出を見る
             </button>
           </div>
+          {onDeleted ? (
+            <Button
+              variant="danger"
+              className="mt-5 self-end"
+              disabled={deleting}
+              onClick={async () => {
+                if (await deleteCard(card.id, card.name)) onDeleted();
+              }}
+            >
+              削除する
+            </Button>
+          ) : null}
+          {error ? (
+            <Notice tone="error" className="mt-3">
+              {error}
+            </Notice>
+          ) : null}
         </div>
       </div>
     </Dialog>

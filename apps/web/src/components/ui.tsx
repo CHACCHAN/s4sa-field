@@ -171,6 +171,35 @@ export function EmptyState({ children }: { children: ReactNode }) {
   );
 }
 
+export interface ToastMessage {
+  kind: "success" | "error";
+  text: string;
+}
+
+/** 画面の上に浮かべる知らせ。うまくいった知らせは、しばらくすると消える。 */
+export function Toast({
+  message,
+  onChange,
+}: {
+  message: ToastMessage | null;
+  onChange: (message: ToastMessage | null) => void;
+}) {
+  useEffect(() => {
+    if (message?.kind !== "success") return;
+    const timer = window.setTimeout(() => onChange(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [message, onChange]);
+
+  if (!message) return null;
+  return (
+    <div className="fixed inset-x-3 top-16 z-40 mx-auto max-w-md">
+      <Notice tone={message.kind} onDismiss={() => onChange(null)}>
+        {message.text}
+      </Notice>
+    </div>
+  );
+}
+
 /** 画面の上に重ねて開く小窓。Esc キー、右上のボタン、外側を押すことで閉じる。 */
 export function Dialog({
   label,
