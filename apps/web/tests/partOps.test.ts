@@ -3,6 +3,7 @@ import {
   canUseOnTurn,
   createInitialMatchState,
   DEFAULT_MATCH_CONFIG,
+  nextInt,
   OFFICIAL_CARDS,
   OFFICIAL_REGISTRY,
   step,
@@ -19,6 +20,7 @@ import {
   MAX_DESCRIPTION,
   removePart,
   removeWire,
+  rewire,
   setStacking,
   stackingOf,
   updatePart,
@@ -766,6 +768,133 @@ describe("防具に変える", () => {
     const given = applyProposalToDraft(armor, { effectGraph, summary });
     expect(given.effectGraph.nodes).toEqual(effectGraph.nodes);
     expect(given.sides).toBeUndefined();
+  });
+});
+
+describe("運だめしの書き方", () => {
+  type Draft = ReturnType<typeof starter>;
+  const luck = partOf("branch", "chance");
+  /** その部品へつながる流れに、運だめしをはさむ */
+  const luckBefore = (draft: Draft, id: string) => {
+    const wire = draft.effectGraph.edges.find((edge) => edge.to === id && edge.toPort === "flow");
+    return insertPart(draft, luck, here, { edgeId: wire?.id });
+  };
+  const withChance = (draft: Draft, id: string, probability: number) => {
+    const node = draft.effectGraph.nodes.find((one) => one.id === id);
+    if (node?.type !== "cond.chance") throw new Error(id);
+    return updatePart(draft, { ...node, params: { probability } });
+  };
+
+  test("はさむと「50%で」と断り、確率を変えても、抜いても、文が合う", () => {
+    const deadly = insertPart(starter(), partOf("attack", "defeat"), here);
+    expect(deadly.draft.description).toBe("火の8ダメージを与える。相手を倒す。");
+    const { draft, nodeId } = luckBefore(deadly.draft, deadly.nodeId);
+    expect(draft.description).toBe("火の8ダメージを与える。50%で相手を倒す。");
+    const rare = withChance(draft, nodeId, 0.2);
+    expect(rare.description).toBe("火の8ダメージを与える。20%で相手を倒す。");
+    expect(withChance(rare, nodeId, 1).description).toBe(deadly.draft.description);
+    expect(removePart(rare, nodeId).description).toBe(deadly.draft.description);
+  });
+
+  test("外れた先には「外れると」と書き、どちらに進んでも起こることには何も付けない", () => {
+    const { draft, nodeId } = luckBefore(starter(), "dmg1");
+    const miss = { nodeId, port: "false" };
+    expect(insertPart(draft, partOf("attack", "recoil"), here, { from: miss }).draft).toMatchObject(
+      {
+        description: "50%で火の8ダメージを与える。外れると自分も4ダメージを受ける。",
+      },
+    );
+    const { effectGraph: graph } = draft;
+    const wire = { from: nodeId, fromPort: "false", to: "dmg1", toPort: "flow" };
+    expect(rewire(draft, { ...graph, edges: [...graph.edges, wire] }).description).toBe(
+      "火の8ダメージを与える。",
+    );
+    // 運だめしが続くときは、確率を掛ける
+    expect(duplicatePart(draft, nodeId).draft.description).toBe("25%で火の8ダメージを与える。");
+  });
+
+  test("標準カードの言い回しのまま、確率や部品の変化に合わせる", () => {
+    const edited = (name: string) => {
+      const draft = copyOf(cardNamed(name));
+      const { nodes, edges } = draft.effectGraph;
+      const id = nodes.find(({ type }) => type === "cond.chance")?.id ?? "";
+      const after = (port: string) =>
+        edges.find((edge) => edge.from === id && edge.fromPort === port)?.to ?? "";
+      return [
+        withChance(draft, id, 0.1),
+        removePart(draft, after("true")),
+        removePart(draft, after("false")),
+      ].map(({ description }) => description);
+    };
+    expect(edited("日蝕ノヴァ")).toEqual([
+      "10%で火の36ダメージ。外れると火の5ダメージ。",
+      "外れると火の5ダメージ。",
+      "18%で火の36ダメージ。",
+    ]);
+    expect(edited("熾天使の弓")).toEqual([
+      "10%で相手を倒す。外れると光の4ダメージ。",
+      "外れると光の4ダメージ。",
+      "15%で相手を倒す。",
+    ]);
+    expect(edited("運命の涙")).toEqual([
+      "10%で自分のHPが16回復する。外れると6ダメージを受ける。",
+      "外れると6ダメージを受ける。",
+      "50%で自分のHPが16回復する。",
+    ]);
+  });
+
+  test("自分の言葉で書いた文は、数字だけを合わせる。先に何も無い運だめしには合わせない", () => {
+    const { draft, nodeId } = luckBefore(starter(), "dmg1");
+    const own = { ...draft, description: "50%の気まぐれで、炎がほとばしる。" };
+    expect(withChance(own, nodeId, 0.2).description).toBe("20%の気まぐれで、炎がほとばしる。");
+    const both = insertPart(draft, partOf("attack", "defeat"), here);
+    const idle = insertPart(both.draft, luck, here);
+    expect(withChance(idle.draft, idle.nodeId, 0.2).description).toBe(
+      "50%で火の8ダメージを与える。50%で相手を倒す。",
+    );
+  });
+
+  test("でたらめに足し引きしても、説明文はいつも、いまの部品のとおりになる", () => {
+    let dice = { prngState: 20261225, value: 0 };
+    const pick = <T>(items: readonly T[]): T | undefined => {
+      if (items.length === 0) return undefined;
+      dice = nextInt(dice, items.length);
+      return items[dice.value];
+    };
+    const parts = [
+      luck,
+      ...["hit", "recoil", "defeat"].map((key) => partOf("attack", key)),
+      ...["heal", "draw"].map((key) => partOf("gain", key)),
+      partOf("status", "cold"),
+    ];
+    const sentencesOf = (text: string) => text.split("。").toSorted();
+    let lucky = 0;
+    for (let i = 0; i < 300; i += 1) {
+      let { draft } = luckBefore(starter(), "dmg1");
+      for (let step = 0; step < 7; step += 1) {
+        const { nodes, edges } = draft.effectGraph;
+        const chance = pick(nodes.filter(({ type }) => type === "cond.chance"));
+        const acts = nodes.filter(({ type }) => /^(action|status|cond)/.test(type));
+        const act = pick(acts);
+        const wire = pick(edges.filter(({ toPort }) => toPort === "flow"));
+        const isOpen = !edges.some((e) => e.from === chance?.id && e.fromPort === "false");
+        const from = chance && isOpen ? { nodeId: chance.id, port: "false" } : undefined;
+        const part = pick(parts) ?? luck;
+        draft =
+          pick([
+            () => insertPart(draft, part, here).draft,
+            () => insertPart(draft, part, here, { edgeId: wire?.id }).draft,
+            () => insertPart(draft, part, here, { from }).draft,
+            () => (chance ? withChance(draft, chance.id, pick([0.1, 0.35, 0.8]) ?? 1) : draft),
+            () => (act ? duplicatePart(draft, act.id).draft : draft),
+            () => (act && acts.length > 1 ? removePart(draft, act.id) : draft),
+          ])?.() ?? draft;
+        const told = draft.effectGraph.nodes.map((node) => describePart(draft, node)).join("");
+        expect(sentencesOf(draft.description)).toEqual(sentencesOf(told));
+        if (/%で/.test(told)) lucky += 1;
+      }
+    }
+    expect(lucky).toBeGreaterThan(500);
   });
 });
 

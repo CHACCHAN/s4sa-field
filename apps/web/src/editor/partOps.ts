@@ -6,6 +6,7 @@ import {
   type EffectNode,
   type Element,
   type EventHook,
+  flowInto,
   inferCardMechanics,
   isBlessing,
   isHarmful,
@@ -311,8 +312,11 @@ function reshape(draft: Draft, part: Part): { draft: Draft; nodeId: string } | n
   const wordingsOf = readWordings(next);
   const description = attacks
     .map(wordingsOf)
-    .filter(({ wordings }) => wordings.every((words) => placeOf(next.description, words) < 0))
-    .reduce((text, { wordings: [sentence = ""] }) => addSentence(text, sentence), next.description);
+    .filter(({ wordings }) => wordings.every(({ text }) => placeOf(next.description, text) < 0))
+    .reduce(
+      (text, { wordings: [first] }) => addSentence(text, first?.text ?? ""),
+      next.description,
+    );
   return { draft: { ...next, description }, nodeId: first.id };
 }
 
@@ -413,9 +417,9 @@ export function duplicatePart(draft: Draft, nodeId: string): { draft: Draft; nod
       connect(graph, edge.from, edge.fromPort, copy.id, edge.toPort);
     }
   }
-  const next = { ...draft, effectGraph: graph };
+  const next = retold(draft, { ...draft, effectGraph: graph });
   return {
-    draft: { ...next, description: addSentence(draft.description, describePart(next, copy)) },
+    draft: { ...next, description: addSentence(next.description, describePart(next, copy)) },
     nodeId: copy.id,
   };
 }
@@ -507,8 +511,10 @@ export function updatePart(draft: Draft, node: EffectNode): Draft {
     nodes: graph.nodes.map((one) => (one.id === node.id ? node : one)),
   };
   let { description } = retold(draft, { ...draft, effectGraph });
+  // 運だめしの確率は、決まった言い方の文なら、もう合っている
+  const isTold = node.type === "cond.chance" && isSpelledOut(draft);
   // 自分の言葉で書いた文でも、数字だけは合わせる
-  if (description === draft.description) {
+  if (description === draft.description && !isTold) {
     const knobs = effectKnobs(draft);
     const nextKnobs = effectKnobs({ effectGraph });
     const changed = knobs.flatMap((knob) => {
@@ -519,6 +525,15 @@ export function updatePart(draft: Draft, node: EffectNode): Draft {
     if (only) description = syncDescription(description, knobs, only.knob, only.value);
   }
   return { ...draft, effectGraph, description };
+}
+
+/** どの部品のことも、決まった言い方で説明文に書いてあるか */
+function isSpelledOut(draft: Draft): boolean {
+  const wordingsOf = readWordings(draft);
+  return draft.effectGraph.nodes.every((node) => {
+    const text = wordingsOf(node).wordings[0]?.text;
+    return !text || placeOf(draft.description, text) >= 0;
+  });
 }
 
 /** 言葉が最後に出てくるところ。「16ダメージ」の中の「6ダメージ」や、「自分のHP」の中の「HP」は数えない */
@@ -538,7 +553,7 @@ function retold(before: Draft, after: Draft): Draft {
       const kept = nodeOf(after.effectGraph, node.id);
       return { was: wasOf(node), now: kept && nowOf(kept) };
     })
-    .filter(({ was }) => was.wordings[0])
+    .filter(({ was }) => was.wordings[0]?.text)
     // 同じ文が並ぶときは、後ろの部品から探す
     .toReversed();
   const pieces: Array<string | { now: string }> = [before.description];
@@ -551,14 +566,14 @@ function retold(before: Draft, after: Draft): Draft {
     pieces.splice(nth, 1, piece.slice(0, at), { now }, piece.slice(at + was.length));
     return true;
   };
-  for (const nth of [0, 1, 2, 3]) {
-    const lengthOf = ({ was }: (typeof changes)[number]) => was.wordings[nth]?.length ?? 0;
+  const ways = Math.max(0, ...changes.map(({ was }) => was.wordings.length));
+  for (let nth = 0; nth < ways; nth += 1) {
+    const lengthOf = ({ was }: (typeof changes)[number]) => was.wordings[nth]?.text.length ?? 0;
     // 似た文があるときは、長い文から探す
     const found = changes
       .toSorted((a, b) => lengthOf(b) - lengthOf(a))
-      // 「36ダメージ。」のように言い切った文は、前後とつながっているので、部品を消しても残す
-      .filter(({ was, now }) =>
-        replace(was.wordings[nth], now ? now.wordings[nth] : nth < 3 ? "" : undefined),
+      .filter(({ was: { wordings }, now }) =>
+        replace(wordings[nth]?.text, now ? now.wordings[nth]?.text : wordings[nth]?.rest),
       );
     changes = changes.filter((change) => !found.includes(change));
   }
@@ -593,20 +608,62 @@ type DamageParams = Extract<EffectNode, { type: "action.deal_damage" }>["params"
 
 /** 部品 1 つがすることを、カードの説明文と同じ調子の 1 文にする。流れを組むだけの部品は空。 */
 export const describePart = (effect: Effect, node: EffectNode) =>
-  readWordings(effect)(node).wordings[0] ?? "";
+  readWordings(effect)(node).wordings[0]?.text ?? "";
+
+interface Wording {
+  text: string;
+  /** 部品を消したあとに残す言葉。前後とつながっていて消せない文には無い */
+  rest?: string;
+}
 
 /** それぞれの部品がだれに効き、それを説明文でどう言うか。はじめの言い方を、書き足すときに使う */
 function readWordings(effect: Effect) {
   const reachOf = readReach(effect.effectGraph, effect.category);
   const { isPlus } = inferCardMechanics(effect.effectGraph, effect.category);
   const stacked = new Set(isPlus ? strikesOf(effect).map(({ id }) => id) : []);
+  const luckOf = readLuck(effect.effectGraph);
   return (node: EffectNode) => {
     const mode = reachOf(node);
-    const wordings =
-      node.type === "action.deal_damage"
-        ? damageWordings(node.params, mode, stacked.has(node.id))
-        : [sentenceOf(node, mode)];
-    return { mode, wordings };
+    const wordingsWith = (luck: string): Wording[] => {
+      if (node.type === "action.deal_damage") {
+        return damageWordings(node.params, mode, stacked.has(node.id), luck);
+      }
+      const sentence = sentenceOf(node, mode);
+      return [{ text: sentence && `${luck}${sentence}`, rest: "" }];
+    };
+    // 運だめしのことを、自分の言葉で書いた文もある
+    return { mode, wordings: [...wordingsWith(luckOf(node.id)), ...wordingsWith("")] };
+  };
+}
+
+/** 運だめしの先にある部品の前置き。当たれば「20%で」、外れれば「外れると」。必ず起こるなら空 */
+function readLuck(graph: EffectGraphV1) {
+  const into = flowInto(graph);
+  const known = new Map<string, { rate: number; isMiss: boolean }>();
+  const read = (id: string): { rate: number; isMiss: boolean } => {
+    const before = known.get(id);
+    if (before) return before;
+    // 線が輪になっていても止まるように、先に覚えておく
+    known.set(id, { rate: 1, isMiss: false });
+    const ways = (into.get(id) ?? []).map(({ from, fromPort }) => {
+      const way = read(from);
+      const node = nodeOf(graph, from);
+      if (node?.type !== "cond.chance") return way;
+      const isMiss = fromPort === "false";
+      const { probability } = node.params;
+      return { rate: way.rate * (isMiss ? 1 - probability : probability), isMiss };
+    });
+    const [only = { rate: 1, isMiss: false }] = ways;
+    const luck =
+      ways.length > 1
+        ? { rate: ways.reduce((sum, { rate }) => sum + rate, 0), isMiss: false }
+        : only;
+    known.set(id, luck);
+    return luck;
+  };
+  return (id: string): string => {
+    const { rate, isMiss } = read(id);
+    return Math.round(rate * 100) >= 100 ? "" : isMiss ? "外れると" : `${percent(rate)}で`;
   };
 }
 
@@ -615,24 +672,33 @@ function damageWordings(
   { amount, element, kind, hitRate = 1 }: DamageParams,
   mode: TargetSelectMode,
   isStacked: boolean,
-): string[] {
+  luck: string,
+): Wording[] {
   const size = kind === "percent" ? `HPの${percent(amount)}の` : `${amount}`;
+  const ways = (full: string, sentence: string, joined: string, closed: string): Wording[] => [
+    { text: full, rest: "" },
+    { text: sentence, rest: "" },
+    // 続きの文にも、運だめしの前置きは要る
+    { text: joined, rest: luck },
+    // 「36ダメージ。」だけでは、前後とつながっているので、部品を消しても残す
+    { text: closed, rest: luck ? "" : undefined },
+  ];
   if (mode === "self") {
-    const taken = `自分も${size}ダメージを受け`;
-    return [`${taken}る。`, `${taken}る。`, `${taken}、`, `${taken}る。`];
+    const taken = `${luck}自分も${size}ダメージを受け`;
+    return ways(`${taken}る。`, `${taken}る。`, `${taken}、`, `${luck}${size}ダメージを受ける。`);
   }
   const of = ofElement(element);
   const chance = hitRate < 1 ? `${percent(hitRate)}で当たる。` : "";
   if (isStacked) {
-    const grown = `武器に重ねると、${of}${size}ダメージ${of || kind === "percent" ? "が" : ""}増え`;
+    const grown = `武器に重ねると、${luck}${of}${size}ダメージ${of || kind === "percent" ? "が" : ""}増え`;
     // 当たりはずれがあるのは、主になる武器だけ
     const alone = chance && `1枚で使うと、${chance}`;
-    return [`${grown}る。${alone}`, `${grown}る。`, `${grown}、`, `${grown}る。`];
+    return ways(`${grown}る。${alone}`, `${grown}る。`, `${grown}、`, `${grown}る。`);
   }
   const isForAll = mode === "all_enemies" || mode === "all_alive";
-  const damage = `${isForAll ? "全員に" : whomOf(mode)}${of}${size}ダメージ`;
+  const damage = `${luck}${isForAll ? "全員に" : whomOf(mode)}${of}${size}ダメージ`;
   const sentence = isForAll ? `${damage}。` : `${damage}を与える。`;
-  return [`${sentence}${chance}`, sentence, `${damage}を与え、`, `${damage}。`];
+  return ways(`${sentence}${chance}`, sentence, `${damage}を与え、`, `${damage}。`);
 }
 
 function sentenceOf(node: EffectNode, mode: TargetSelectMode): string {
