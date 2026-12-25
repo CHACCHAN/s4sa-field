@@ -23,6 +23,7 @@ import { Hero, ScenePlate } from "../components/sheet";
 import { Button, Toast, type ToastMessage } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { AiAssistantPane } from "../editor/AiAssistantPane";
+import { adviceOf } from "../editor/advice";
 import { CardDetails } from "../editor/CardDetails";
 import { CardPicker } from "../editor/CardPicker";
 import { EditorCanvas } from "../editor/EditorCanvas";
@@ -102,6 +103,13 @@ export function EditorPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const { deleting, deleteCard } = useDeleteCard((text) => setToast({ kind: "error", text }));
+  /** 押して合わせた目安。値段は台に出ていないので、お知らせを消す前に、合ったことを少しだけ見せる */
+  const [matched, setMatched] = useState<string | null>(null);
+  useEffect(() => {
+    if (!matched) return;
+    const timer = window.setTimeout(() => setMatched(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [matched]);
 
   const [panel, setPanel] = useState<Panel | null>(null);
   const [aiOpened, setAiOpened] = useState(false);
@@ -393,7 +401,15 @@ export function EditorPage() {
   const broken = wiringError ?? balanceError;
   const tooStrong = broken ? null : balanceReport?.violations.find((v) => v.severity === "error");
   const blocked = broken ?? tooStrong?.message;
-  const fix = tooStrong?.fix;
+  // 目安は、引き出しをしまっている間だけ見せる
+  const advice = blocked || panel || !balanceReport ? null : adviceOf(draft, balanceReport);
+  const notice = blocked ?? advice?.message;
+  const fix = (tooStrong ?? advice)?.fix;
+  const shown = notice
+    ? { text: fix?.reason ?? notice, action: fix?.action }
+    : matched && !panel
+      ? { text: matched, action: "合わせました" }
+      : null;
   /** お知らせを押したとき。直し方が決まっていればその場で直し、ほかは直すところを開く */
   const answerNotice = () => {
     const id = tooStrong?.nodeId;
@@ -403,6 +419,7 @@ export function EditorPage() {
         const next = applyFix(prev, fix);
         return isReshaped && next !== prev ? prepared(next, vertical) : next;
       });
+      if (!blocked) setMatched(fix.reason);
       if (!isReshaped) return;
       // どんなカードになったかを、台いっぱいに見せる
       setPanel(null);
@@ -414,19 +431,6 @@ export function EditorPage() {
       setPanel({ kind: tooStrong?.code === "TOO_STRONG" ? "card" : "strength" });
     }
   };
-  const adviceOf = (report: BalanceReport): string | null => {
-    const warning = report.violations.find((v) => v.severity === "warning");
-    if (warning) return warning.message;
-    if (draft.category === "miracle" && draft.costMp < report.recommendedMp) {
-      return `MPの目安は${report.recommendedMp}以上`;
-    }
-    return draft.price === report.recommendedPrice
-      ? null
-      : `値段の目安は¥${report.recommendedPrice}`;
-  };
-  // 目安は、引き出しをしまっている間だけ見せる
-  const advice = !balanceReport || panel ? null : adviceOf(balanceReport);
-  const notice = blocked ?? advice;
 
   const show = (kind: Exclude<Panel["kind"], "part">) => () => {
     if (kind === "ai") setAiOpened(true);
@@ -493,18 +497,22 @@ export function EditorPage() {
           role="status"
           className="max-sm:order-last max-sm:w-full max-sm:text-right sm:self-stretch"
         >
-          {notice ? (
+          {shown ? (
             <button
               type="button"
+              disabled={!notice}
               onClick={answerNotice}
               className={`group inline-flex h-full min-h-10 border bg-paper text-left text-[13px] leading-tight [word-break:auto-phrase] ${blocked ? "border-blood text-blood" : "border-gold text-gold"}`}
             >
-              <span className={`self-center px-3 py-1 ${fix ? "shrink-0" : ""}`}>
-                {fix?.reason ?? notice}
+              <span className={`self-center px-3 py-1 ${shown.action ? "shrink-0" : ""}`}>
+                {shown.text}
               </span>
-              {fix ? (
-                <span className="flex items-center bg-ink px-3 py-1 text-paper transition-colors group-hover:bg-ink-soft">
-                  {fix.action}
+              {shown.action ? (
+                // 「合わせました」に変わっても、幅を動かさない
+                <span
+                  className={`flex items-center px-3 py-1 transition-colors ${blocked ? "bg-ink text-paper group-hover:bg-ink-soft" : "min-w-26 justify-center border-gold border-l text-ink group-hover:bg-paper-edge"}`}
+                >
+                  {shown.action}
                 </span>
               ) : null}
             </button>

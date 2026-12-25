@@ -13,6 +13,7 @@ import {
   type TargetSelectMode,
   validateEffectGraph,
 } from "@s4sa-field/shared";
+import { adviceOf } from "../src/editor/advice";
 import { arrange, prepareGraph } from "../src/editor/layout";
 import { changeKind } from "../src/editor/NodeParamEditor";
 import {
@@ -1053,6 +1054,54 @@ describe("強すぎるときのお知らせを押す", () => {
       expect(pressed(back)).toEqual({ ...back, costMp, drawWeight });
       expect(judged(pressed(back))).toBeUndefined();
     });
+  });
+});
+
+describe("作れるカードの目安", () => {
+  type Draft = ReturnType<typeof starter>;
+  const adviceFor = (draft: Draft) =>
+    adviceOf(draft, evaluateCardBalance(draft, DEFAULT_BALANCE_CONFIG));
+  const pressed = (draft: Draft) => {
+    const fix = adviceFor(draft)?.fix;
+    if (!fix) throw new Error(adviceFor(draft)?.message ?? "目安どおり");
+    const made = applyFix(draft, fix);
+    // 続けて2度押しても、「元に戻す」の回数は増えない
+    expect(applyFix(made, fix)).toBe(made);
+    return made;
+  };
+  const healing = insertPart(starter(), partOf("gain", "heal"), here).draft;
+
+  test("値段は、押すと目安に合う", () => {
+    expect(adviceFor(starter())).toBeUndefined();
+    const { message, fix } = adviceFor(healing) ?? {};
+    expect([message, fix?.action]).toEqual(["値段の目安は¥18", "合わせる"]);
+    for (const price of [0, 17, 99]) {
+      expect(pressed({ ...healing, price })).toEqual({ ...healing, price: 18 });
+    }
+    expect(adviceFor(pressed(healing))).toBeUndefined();
+  });
+
+  test("公式カードの写しでも、変わるのは値段だけで、お知らせは1回で消える", () => {
+    let count = 0;
+    for (const card of OFFICIAL_CARDS) {
+      const draft = { ...copyOf(card), price: 0 };
+      const advice = adviceFor(draft);
+      if (!advice?.fix) continue;
+      const made = pressed(draft);
+      expect(made).toEqual({ ...draft, price: made.price });
+      expect(adviceFor(made)).toBeUndefined();
+      count += 1;
+    }
+    expect(count).toBeGreaterThan(200);
+  });
+
+  test("守る部品の無い防具と、MPの足りない奇跡では、先にそのことを伝える", () => {
+    expect(adviceFor({ ...healing, category: "armor" })?.message).toBe(
+      "守る部品が無いと使えません",
+    );
+    const miracle: Draft = { ...healing, category: "miracle", costMp: 7 };
+    expect(adviceFor(miracle)).toEqual({ message: "MPの目安は8以上" });
+    expect(adviceFor({ ...miracle, costMp: 8 })?.message).toBe("値段の目安は¥18");
   });
 });
 

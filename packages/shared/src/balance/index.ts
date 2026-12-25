@@ -51,7 +51,7 @@ export type BalanceViolationCode =
 
 /** お知らせを押すだけで済むときの、直し方 */
 export interface BalanceFix {
-  /** 作れないわけ。「強すぎます。」 */
+  /** 知らせるわけ。「強すぎます。」 */
   reason: string;
   /** 直すと起こること。「ダメージを20まで下げる」 */
   action: string;
