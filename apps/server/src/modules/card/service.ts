@@ -18,7 +18,12 @@ import {
   vfxPresetV1Schema,
 } from "@s4sa-field/shared";
 import type { Env } from "../../config/env";
-import type { CardRecord, CardRepository, CardRevisionRecord } from "./repository";
+import type {
+  CardRecord,
+  CardRepository,
+  CardRevisionRecord,
+  CardWithRevision,
+} from "./repository";
 
 export class CardError extends Error {
   constructor(
@@ -392,11 +397,8 @@ export class CardService {
     return { card: item, revision: created.revision };
   }
 
-  async updateCard(
-    user: SessionUser,
-    cardId: string,
-    input: UpdateCardInput,
-  ): Promise<{ card: CardApiItem; revision: CardRevisionRecord }> {
+  /** 直したり消したりできるのは、作者と管理者だけ。同梱のカードはだれにも変えられない */
+  private async findOwnCard(user: SessionUser, cardId: string): Promise<CardWithRevision> {
     if (this.officialById.has(cardId)) {
       throw new CardError(403, "OFFICIAL_CARD_READONLY", "Official cards cannot be modified");
     }
@@ -409,8 +411,25 @@ export class CardService {
       throw new CardError(403, "OFFICIAL_CARD_READONLY", "Official cards cannot be modified");
     }
     if (existing.card.authorId !== user.id && user.role !== "admin") {
-      throw new CardError(403, "CARD_FORBIDDEN", "Only the owner or an admin can edit this card");
+      throw new CardError(403, "CARD_FORBIDDEN", "Only the owner or an admin can change this card");
     }
+    return existing;
+  }
+
+  /** 始まっている対戦は開始時のカードを控えているので、消しても変わらない */
+  async deleteCard(user: SessionUser, cardId: string): Promise<void> {
+    await this.findOwnCard(user, cardId);
+    if (!(await this.deps.repository.deleteCard(cardId))) {
+      throw new CardError(404, "CARD_NOT_FOUND", "Card not found");
+    }
+  }
+
+  async updateCard(
+    user: SessionUser,
+    cardId: string,
+    input: UpdateCardInput,
+  ): Promise<{ card: CardApiItem; revision: CardRevisionRecord }> {
+    const existing = await this.findOwnCard(user, cardId);
     if (!existing.currentRevision) {
       throw new CardError(404, "CARD_REVISION_NOT_FOUND", "Card has no current revision");
     }

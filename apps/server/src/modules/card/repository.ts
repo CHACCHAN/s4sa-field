@@ -105,6 +105,8 @@ export interface CardRepository {
     card: CardRecord;
     revision: CardRevisionRecord;
   } | null>;
+  /** カードを、直してきた記録ごと消す。もう無ければ false */
+  deleteCard(cardId: string): Promise<boolean>;
 }
 
 const CARD_CATEGORY_SET = new Set<string>(["weapon", "armor", "miracle", "item", "status"]);
@@ -347,11 +349,24 @@ export class PrismaCardRepository implements CardRepository {
       };
     });
   }
+
+  async deleteCard(cardId: string): Promise<boolean> {
+    if (!isUuid(cardId)) {
+      return false;
+    }
+    const { count } = await this.db.card.deleteMany({ where: { id: cardId } });
+    return count > 0;
+  }
 }
 
 export class InMemoryCardRepository implements CardRepository {
   readonly cards = new Map<string, CardRecord>();
   readonly revisions = new Map<string, CardRevisionRecord[]>();
+
+  async deleteCard(cardId: string): Promise<boolean> {
+    this.revisions.delete(cardId);
+    return this.cards.delete(cardId);
+  }
 
   async listVisibleCards(viewerUserId: string | null): Promise<CardWithRevision[]> {
     const items: CardWithRevision[] = [];

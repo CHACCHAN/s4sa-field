@@ -97,6 +97,7 @@ export function EditorPage() {
   const [arranged, setArranged] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -222,15 +223,43 @@ export function EditorPage() {
     [commitDraft],
   );
 
+  const replaceDraft = (next: EditorCardDraft, isDirty = false) => {
+    setHistory({ past: [], present: prepared(next, vertical), future: [] });
+    setDirty(isDirty);
+    setPanel(null);
+    setArranged((n) => n + 1);
+  };
+
   /** 台のカードを入れ替える。直しかけなら、捨ててよいかをたしかめる */
   const openDraft = (next: EditorCardDraft, isDirty = false) => {
     if (dirty && !window.confirm("保存していない変更があります。捨てて別のカードを開きますか？")) {
       return;
     }
-    setHistory({ past: [], present: prepared(next, vertical), future: [] });
-    setDirty(isDirty);
-    setPanel(null);
-    setArranged((n) => n + 1);
+    replaceDraft(next, isDirty);
+  };
+
+  /** 作ったカードを消し、台を新しいカードに戻す */
+  const handleDelete = async () => {
+    const id = draft.persistedId;
+    if (!id) return;
+    // 名前を直しかけでも、消えるのは保存してあるカードなので、その名前でたしかめる
+    const name = myCards.find((c) => c.id === id)?.name ?? draft.name;
+    if (!window.confirm(`「${name}」を削除しますか？ 元には戻せません。`)) return;
+    setDeleting(true);
+    try {
+      await api.deleteCard(id);
+      setMyCards((prev) => prev.filter((c) => c.id !== id));
+      setOfficialTemplates((prev) => prev.filter((c) => c.id !== id));
+      replaceDraft(createStarterDraft());
+      setToast({ kind: "success", text: `「${name}」を削除しました。` });
+    } catch (err) {
+      setToast({
+        kind: "error",
+        text: describeError(err, "削除できませんでした。もう一度お試しください。"),
+      });
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleApplyProposal = (proposal: CardPatchProposalData) => {
@@ -431,7 +460,7 @@ export function EditorPage() {
         <div className="flex max-w-[70%] flex-col items-end gap-2">
           <Button
             variant="primary"
-            disabled={saving || Boolean(blocked) || (inDeck && !dirty)}
+            disabled={saving || deleting || Boolean(blocked) || (inDeck && !dirty)}
             onClick={() => void handleSave("published")}
           >
             {saving
@@ -468,9 +497,10 @@ export function EditorPage() {
           <CardDetails
             draft={draft}
             uploadLimitBytes={publicConfig?.upload.maxBytes}
-            saving={saving}
+            saving={saving || deleting}
             onChange={commitDraft}
             onRemoveFromDeck={inDeck ? () => void handleSave("draft") : undefined}
+            onDelete={draft.persistedId ? () => void handleDelete() : undefined}
             onError={(text) => setToast({ kind: "error", text })}
           />
         </EditorSheet>

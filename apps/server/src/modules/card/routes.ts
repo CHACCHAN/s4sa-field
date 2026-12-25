@@ -154,5 +154,24 @@ export function createCardRoutes(cardService: CardService, logger: Logger) {
     }
   });
 
+  router.delete("/:id", requireRegistered, async (c) => {
+    const user = c.get("user");
+    if (!user) {
+      return c.json(apiError("UNAUTHORIZED", "Authentication required"), 401);
+    }
+
+    const id = c.req.param("id");
+    try {
+      await cardService.deleteCard(user, id);
+      return c.json({ ok: true }, 200);
+    } catch (err) {
+      if (err instanceof CardError) {
+        return c.json(apiError(err.code, err.message, err.details), err.status);
+      }
+      logger.error("Failed to delete card", { cardId: id, error: serializeError(err) });
+      return c.json(apiError("INTERNAL_ERROR", "Failed to delete card"), 500);
+    }
+  });
+
   return router;
 }

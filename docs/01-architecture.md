@@ -113,7 +113,7 @@ sequenceDiagram
 | ログイン | `GET /api/auth/me`、`POST /guest`、`PATCH /profile`、`GET /login`、`GET /callback`、`POST /logout` | `POST /dev-login` は開発用で、本番では使えない |
 | 部屋 | `POST /api/rooms`、`POST /join`、`GET・PATCH /:id`、`POST /:id/ready`、`/start`、`/leave` | 合言葉で集まる。対戦が終わったあとは、同じ合言葉でもう一度集まれる |
 | 対戦 | `POST /api/matches/practice`、`GET /:id/state`、`POST /:id/actions`、`/defenses`、`/leave` | |
-| カード | `GET /api/cards`、`GET /:id`、`GET /:id/revisions`、`POST /`、`PATCH /:id` | |
+| カード | `GET /api/cards`、`GET /:id`、`GET /:id/revisions`、`POST /`、`PATCH・DELETE /:id` | 直す、消すのは作者と管理者だけ |
 | 工房 | `GET /api/editor/catalog`、`POST /validate`、`/evaluate-balance`、`/simulate` | |
 | 助手 | `POST /api/ai/chat` | 途中経過を順に流す（SSE） |
 | 画像 | `POST /api/assets/upload`、`GET /:id` | |

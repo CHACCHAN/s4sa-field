@@ -18,6 +18,7 @@ export function CardDetails({
   saving,
   onChange,
   onRemoveFromDeck,
+  onDelete,
   onError,
 }: {
   draft: EditorCardDraft;
@@ -26,6 +27,8 @@ export function CardDetails({
   onChange: (updater: (prev: EditorCardDraft) => EditorCardDraft) => void;
   /** 山札に入っているカードにだけ渡す */
   onRemoveFromDeck?: () => void;
+  /** 保存してあるカードにだけ渡す */
+  onDelete?: () => void;
   onError: (message: string) => void;
 }) {
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -142,10 +145,17 @@ export function CardDetails({
           </Button>
         ) : null}
       </div>
-      {onRemoveFromDeck ? (
-        <Button variant="danger" className="w-full" disabled={saving} onClick={onRemoveFromDeck}>
-          山札から外す
-        </Button>
+      {onDelete ? (
+        <div className="flex gap-2 border-t border-rule pt-5">
+          {onRemoveFromDeck ? (
+            <Button className="flex-1" disabled={saving} onClick={onRemoveFromDeck}>
+              山札から外す
+            </Button>
+          ) : null}
+          <Button variant="danger" className="flex-1" disabled={saving} onClick={onDelete}>
+            削除する
+          </Button>
+        </div>
       ) : null}
     </div>
   );

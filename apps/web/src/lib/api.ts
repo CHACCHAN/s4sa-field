@@ -294,6 +294,12 @@ export const api = {
     );
   },
 
+  deleteCard(cardId: string): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>(`/api/cards/${encodeURIComponent(cardId)}`, {
+      method: "DELETE",
+    });
+  },
+
   // Editor (Phase 4)
   getEditorCatalog(): Promise<EditorCatalogResponse> {
     return requestJson<EditorCatalogResponse>("/api/editor/catalog");

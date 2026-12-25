@@ -113,6 +113,33 @@ describe("つくったカードは公式カードになる", () => {
     expect(await poolOf(after.view.matchId)).toEqual([]);
   });
 
+  test("削除できるのは作者だけで、始まっている対戦は変わらない", async () => {
+    const { app, matchService, post, cookieOf, poolOf } = setup();
+    const author = cookieOf(await post("/api/auth/dev-login", { sub: "a", displayName: "作者" }));
+    const other = cookieOf(await post("/api/auth/dev-login", { sub: "b", displayName: "ほか" }));
+    const { card } = (await (await post("/api/cards", NEW_CARD, author)).json()) as {
+      card: { id: string };
+    };
+    const remove = async (id: string, cookie = "") =>
+      (await app.request(`/api/cards/${id}`, { method: "DELETE", headers: { Cookie: cookie } }))
+        .status;
+    const before = await matchService.startPracticeMatch(guest("g"), {});
+
+    expect(await remove(card.id)).toBe(401);
+    expect(await remove(card.id, other)).toBe(403);
+    expect(await remove(OFFICIAL_CARDS[0]?.id ?? "", author)).toBe(403);
+    expect((await app.request(`/api/cards/${card.id}`)).status).toBe(200);
+
+    expect(await remove(card.id, author)).toBe(200);
+    expect((await app.request(`/api/cards/${card.id}`)).status).toBe(404);
+    expect(await remove(card.id, author)).toBe(404);
+    expect((await post(`/api/cards/${card.id}`, { name: "幻" }, author, "PATCH")).status).toBe(404);
+
+    const after = await matchService.startPracticeMatch(guest("g"), {});
+    expect(await poolOf(before.view.matchId)).toEqual(["暁の短剣"]);
+    expect(await poolOf(after.view.matchId)).toEqual([]);
+  });
+
   test("カードを読めないときも、同梱のカードで対戦を始められる", async () => {
     const { matchService, poolOf } = setup();
     matchService.setCreatedCardLoader(async () => {
