@@ -3,7 +3,7 @@ import { Handle, type NodeProps, Position } from "@xyflow/react";
 import { ELEMENT_META, getStatusMeta } from "../battle/labels";
 import { ArtImage } from "../components/ArtImage";
 import { statusArt } from "../lib/art";
-import type { IrFlowNode, IrFlowNodeData } from "./flowConverter";
+import type { IrFlowNode } from "./flowConverter";
 import {
   COMPARE_OP_LABELS,
   EVENT_LABELS,
@@ -14,7 +14,7 @@ import {
 import { iconOfNode } from "./parts";
 import { NODE_CATEGORY_META, PORT_TYPE_META, portLabel } from "./types";
 
-function summarizeNodeParams(node: EffectNode, category: IrFlowNodeData["category"]): string {
+function summarizeNodeParams(node: EffectNode, stacks: boolean): string {
   switch (node.type) {
     case "trigger.on_event":
       return EVENT_LABELS[node.params.event];
@@ -39,7 +39,7 @@ function summarizeNodeParams(node: EffectNode, category: IrFlowNodeData["categor
           ? `${Math.round(node.params.amount * 100)}%`
           : `${node.params.amount}`;
       const tags = [
-        node.params.plus && category === "weapon" ? "・重ねる" : "",
+        stacks ? "・重ねる" : "",
         node.params.hitRate !== undefined && node.params.hitRate < 1
           ? `・${Math.round(node.params.hitRate * 100)}%で当たる`
           : "",
@@ -89,7 +89,7 @@ const PORT_CLASS =
 
 /** 台に置いた部品 1 つ。印とひとことだけを見せ、中身は押したときに開く。 */
 export function IrFlowNodeComponent({ data, selected }: NodeProps<IrFlowNode>) {
-  const { effectNode, category, catalogEntry, vertical } = data;
+  const { effectNode, stacks, catalogEntry, vertical } = data;
   const visual = NODE_CATEGORY_META[catalogEntry?.category ?? "action"];
   const Icon = iconOfNode(effectNode);
   const art =
@@ -159,7 +159,7 @@ export function IrFlowNodeComponent({ data, selected }: NodeProps<IrFlowNode>) {
           {effectNode.label ?? catalogEntry?.label ?? effectNode.type}
         </span>
         <span className="block truncate font-serif text-[15px] leading-snug">
-          {summarizeNodeParams(effectNode, category) || "―"}
+          {summarizeNodeParams(effectNode, stacks) || "―"}
         </span>
       </span>
       {renderPorts("out")}

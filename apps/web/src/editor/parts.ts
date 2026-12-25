@@ -1,5 +1,5 @@
-import type { CardCategory, EffectNode, NodeType, TargetSelectMode } from "@s4sa-field/shared";
-import { isBlessing, OFFICIAL_STATUSES } from "@s4sa-field/shared";
+import type { EffectNode, NodeType, TargetSelectMode } from "@s4sa-field/shared";
+import { inferCardMechanics, isBlessing, OFFICIAL_STATUSES } from "@s4sa-field/shared";
 import {
   ArrowDownUp,
   Ban,
@@ -28,6 +28,8 @@ import {
   Users,
   WandSparkles,
 } from "lucide-react";
+import { type Junction, strikesOf } from "./partOps";
+import type { EditorCardDraft } from "./types";
 
 /** 輪から選んで足せる部品 1 つ */
 export interface Part {
@@ -151,11 +153,20 @@ export const PART_GROUPS: readonly PartGroup[] = [
   },
 ];
 
-/** そのカードで選べる部品。その種類では働かないものを除く */
-export function partsFor(group: PartGroup, category: CardCategory): readonly Part[] {
+/** そのカードの、その場所で選べる部品。選んでも何も変わらないものを除く */
+export function partsFor(
+  group: PartGroup,
+  { category, effectGraph }: Pick<EditorCardDraft, "category" | "effectGraph">,
+  junction?: Junction,
+): readonly Part[] {
+  const { isPlus, targetScope } = inferCardMechanics(effectGraph, category);
   return group.parts.filter(({ type, params }) => {
-    // 重ね出しができるのは武器だけ
-    if (params?.plus) return category === "weapon";
+    if (params?.plus) {
+      // 重ね出しができるのは、ひとりを狙う武器だけ
+      if (category !== "weapon" || targetScope === "aoe" || isPlus) return false;
+      // もう攻撃があれば、それを重ねられるようにするだけで、線の先に置くものは無い
+      return !junction || strikesOf(effectGraph).length === 0;
+    }
     // 一撃必殺は自分の攻撃に乗って届くので、防具に付けても何も起きない
     return type !== "action.instant_defeat" || category !== "armor";
   });

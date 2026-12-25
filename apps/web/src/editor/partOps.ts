@@ -4,6 +4,7 @@ import {
   type EffectNode,
   type Element,
   type EventHook,
+  inferCardMechanics,
   isBlessing,
   NODE_CATALOG,
   type NodeCatalogEntry,
@@ -220,6 +221,37 @@ function isCounter(graph: EffectGraphV1, node: EffectNode): boolean {
   return starts.length > 0 && starts.every((one) => isStartOf(one, "defense.resolve"));
 }
 
+/** 自分の番に、相手を攻める部品か。反動や反撃は含めない */
+const isStrike = (graph: EffectGraphV1, node: EffectNode) =>
+  node.type === "action.deal_damage" && aimOf(graph, node) !== "self" && !isCounter(graph, node);
+
+export const strikesOf = (graph: EffectGraphV1) =>
+  graph.nodes.filter((node) => isStrike(graph, node));
+
+/**
+ * その部品の攻撃を、ほかの武器に重ねられるか。重ねようのない部品は null。
+ * 対戦ではカードごとに決まるので、1つでも重ねられるなら、そのカードの攻撃はまとめて重なる。
+ */
+export function stackingOf(
+  { effectGraph: graph, category }: Pick<Draft, "effectGraph" | "category">,
+  node: EffectNode,
+): boolean | null {
+  const { isPlus, targetScope } = inferCardMechanics(graph, category);
+  const canStack = category === "weapon" && targetScope !== "aoe" && isStrike(graph, node);
+  return canStack ? isPlus : null;
+}
+
+/** カードの攻撃を、まとめて重ねられるようにする。または、重ねられなくする */
+export function setStacking(draft: Draft, on: boolean): Draft {
+  const { effectGraph: graph } = draft;
+  const nodes = graph.nodes.map((node): EffectNode => {
+    if (node.type !== "action.deal_damage") return node;
+    const plus = (on && isStrike(graph, node)) || undefined;
+    return { ...node, params: { ...node.params, plus } };
+  });
+  return retold(draft, { ...draft, effectGraph: { ...graph, nodes } });
+}
+
 /** 「選んだ相手」に効く部品を、そのカードではだれに向けるか。標準カードと同じ決まりにする */
 function aimFor(
   graph: EffectGraphV1,
@@ -253,6 +285,19 @@ export function insertPart(
   position: Position,
   { from, edgeId }: Junction = {},
 ): { draft: Draft; nodeId: string } {
+  const strikes = strikesOf(draft.effectGraph);
+  const [strike] = strikes;
+  if (part.params?.plus && strike) {
+    // 新しいダメージは足さず、いまの攻撃を重ねられるようにする
+    const next = setStacking(draft, true);
+    const untold = strikes
+      .map((node) => describePart(next, node))
+      .filter((sentence) => !next.description.includes(sentence));
+    return {
+      draft: { ...next, description: untold.reduce(addSentence, next.description) },
+      nodeId: strike.id,
+    };
+  }
   const graph = editable(draft.effectGraph);
   const params =
     part.type === "action.deal_damage" ? { element: draft.element, ...part.params } : part.params;
@@ -274,9 +319,14 @@ export function insertPart(
   if (node.type === "cond.has_status" && (draft.category === "armor" || isCounter(graph, node))) {
     node.params.target = "attacker";
   }
-  const next = { ...draft, effectGraph: graph };
+  // 重ねられるカードに足した攻撃は、いっしょに重なる
+  const isStacked = (one: EffectNode) => one.type === "action.deal_damage" && one.params.plus;
+  if (node.type === "action.deal_damage" && isStrike(graph, node) && strikes.some(isStacked)) {
+    node.params.plus = true;
+  }
+  const next = retold(draft, { ...draft, effectGraph: graph });
   return {
-    draft: { ...next, description: addSentence(draft.description, describePart(next, node)) },
+    draft: { ...next, description: addSentence(next.description, describePart(next, node)) },
     nodeId: node.id,
   };
 }
@@ -478,14 +528,16 @@ export function describePart(
   const whose = WHOSE[mode] ?? "";
   switch (node.type) {
     case "action.deal_damage": {
-      const { amount, element, kind, plus, hitRate = 1 } = node.params;
+      const { amount, element, kind, hitRate = 1 } = node.params;
       const size = kind === "percent" ? `HPの${percent(amount)}の` : `${amount}`;
       const of = ofElement(element);
       if (mode === "self") return `自分も${size}ダメージを受ける。`;
-      if (plus && category === "weapon") {
-        return `武器に重ねると、${of}${size}ダメージ${of ? "が" : ""}増える。`;
-      }
       const chance = hitRate < 1 ? `${percent(hitRate)}で当たる。` : "";
+      if (stackingOf({ effectGraph: graph, category }, node)) {
+        const grows = `${of}${size}ダメージ${of || kind === "percent" ? "が" : ""}増える。`;
+        // 当たりはずれがあるのは、主になる武器だけ
+        return `武器に重ねると、${grows}${chance && `1枚で使うと、${chance}`}`;
+      }
       if (mode === "all_enemies") return `全員に${of}${size}ダメージ。${chance}`;
       const whom = mode === "attacker" ? "攻撃した人に" : "";
       return `${whom}${of}${size}ダメージを与える。${chance}`;

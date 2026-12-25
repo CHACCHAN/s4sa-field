@@ -18,6 +18,8 @@ import {
   MAX_DESCRIPTION,
   removePart,
   removeWire,
+  setStacking,
+  stackingOf,
   updatePart,
 } from "../src/editor/partOps";
 import { PART_GROUPS, partsFor } from "../src/editor/parts";
@@ -247,6 +249,13 @@ const copyOf = (card: (typeof OFFICIAL_CARDS)[number]) => {
   return { ...draft, effectGraph: prepareGraph(draft.effectGraph, false) };
 };
 
+/** 「攻める」の輪に、その部品が出るか */
+const offers = (
+  draft: ReturnType<typeof starter>,
+  key: string,
+  junction?: Parameters<typeof partsFor>[2],
+) => PART_GROUPS.some((group) => partsFor(group, draft, junction).includes(partOf("attack", key)));
+
 /** 風邪をひいた b が、a の攻撃をこの防具で受けたあとの、3 人のようす */
 const guardWith = (draft: ReturnType<typeof starter>) => {
   const card = { ...draftToCandidateCard(draft), id: "custom" };
@@ -280,7 +289,7 @@ describe("種類ごとに選べる部品", () => {
 
   // 流れを組むだけの部品は、それだけでは何も起こさない
   for (const group of PART_GROUPS.filter(({ key }) => key !== "branch" && key !== "wire")) {
-    for (const part of partsFor(group, "armor")) {
+    for (const part of partsFor(group, armor)) {
       test(`防具に付けた「${group.label} / ${part.label}」は、攻撃を受けたときに働く`, () => {
         const { draft } = insertPart(armor, part, here);
         expect(guardWith(draft)).not.toEqual(guardWith(armor));
@@ -291,21 +300,161 @@ describe("種類ごとに選べる部品", () => {
   test("重ねるは武器でだけ、一撃必殺は防具のほかで選べる", () => {
     const choicesOf = (key: string) =>
       (["weapon", "armor", "miracle", "item"] as const).filter((category) =>
-        PART_GROUPS.some((group) => partsFor(group, category).includes(partOf("attack", key))),
+        offers({ ...starter(), category }, key),
       );
     expect(choicesOf("hit")).toEqual(["weapon", "armor", "miracle", "item"]);
     expect(choicesOf("plus")).toEqual(["weapon"]);
     expect(choicesOf("defeat")).toEqual(["weapon", "miracle", "item"]);
   });
+});
 
-  test("重ねるを付けてから種類を変えると、説明文も変わり、武器に戻すと元どおりになる", () => {
-    const { draft } = insertPart(starter(), partOf("attack", "plus"), here);
-    expect(draft.description).toBe(
-      "火の8ダメージを与える。武器に重ねると、火の4ダメージが増える。",
+describe("重ねる", () => {
+  const plus = partOf("attack", "plus");
+  const stacked = (draft = starter()) => insertPart(draft, plus, here).draft;
+  /** 40 の相手に、1 枚で使ったときと、攻11の武器に重ねたときに届くダメージ */
+  const damagesOf = (draft: ReturnType<typeof starter>) => {
+    const card = { ...draftToCandidateCard(draft), id: "custom" };
+    const club = cardNamed("青銅の棍棒").id;
+    const registry = { ...OFFICIAL_REGISTRY, cards: { ...OFFICIAL_REGISTRY.cards, custom: card } };
+    return [["custom"], [club, "custom"]].map((hand) => {
+      const state = createInitialMatchState({
+        matchId: "test",
+        seed: 7,
+        config: DEFAULT_MATCH_CONFIG,
+        registry,
+        players: ["a", "b"].map((id) => ({ id, name: id })),
+      });
+      for (const { id, hand: held } of state.players) {
+        held.splice(0, held.length, ...(id === "a" ? hand : []).map((one) => ({ id: one })));
+      }
+      const extraCardIndexes = hand.slice(1).map((_, nth) => nth + 1);
+      const command = { type: "play_card", playerId: "a", cardIndex: 0, extraCardIndexes } as const;
+      return step(state, { ...command, targetPlayerId: "b" }, registry).nextState.pendingAttack
+        ?.baseDamage;
+    });
+  };
+
+  test("いまの攻撃が、そのままの大きさで重ねられるようになる。ダメージは増えない", () => {
+    const before = starter();
+    const { draft, nodeId } = insertPart(before, plus, here);
+    expect(nodeId).toBe("dmg1");
+    expect(draft.effectGraph.edges).toEqual(before.effectGraph.edges);
+    expect(draft.effectGraph.nodes).toHaveLength(before.effectGraph.nodes.length);
+    expect(draft.description).toBe("武器に重ねると、火の8ダメージが増える。");
+    expect(draftToCandidateCard(draft)).toMatchObject({ isPlus: true, attack: 8 });
+    expect(damagesOf(draft)).toEqual([8, 11 + 8]);
+  });
+
+  test("ひとりを狙うどの標準武器も、説明どおりの大きさで重ねられるようになる", () => {
+    const weapons = OFFICIAL_CARDS.filter((card) => card.category === "weapon");
+    for (const card of weapons) {
+      const draft = copyOf(card);
+      expect([card.name, offers(draft, "plus")]).toEqual([
+        card.name,
+        card.targetScope === "single" && !card.isPlus,
+      ]);
+      if (!offers(draft, "plus")) continue;
+      const next = stacked(draft);
+      expect(errorsOf(next)).toEqual([]);
+      expect(draftToCandidateCard(next)).toMatchObject({ isPlus: true, attack: card.attack });
+      expect(next.description).toContain(`武器に重ねると、`);
+      expect(next.description).toContain(`${card.attack}ダメージ`);
+    }
+  });
+
+  test("攻撃が無い武器には、重ねられる攻撃を足す", () => {
+    const bare = removePart(starter(), "dmg1");
+    const draft = stacked(bare);
+    expect(draft.description).toBe("武器に重ねると、火の4ダメージが増える。");
+    expect(draftToCandidateCard(draft)).toMatchObject({ isPlus: true, attack: 4 });
+  });
+
+  test("重ねられる武器に足した攻撃も、いっしょに重なる", () => {
+    const { draft, nodeId } = insertPart(stacked(), partOf("attack", "hit"), here);
+    const sentence = "武器に重ねると、火の8ダメージが増える。";
+    expect(draft.description).toBe(sentence + sentence);
+    expect(damagesOf(draft)).toEqual([16, 11 + 16]);
+    // はじめの攻撃を消しても、残りは重ねられるまま
+    const rest = removePart(draft, "dmg1");
+    expect(rest.description).toBe(sentence);
+    expect(draftToCandidateCard(rest).isPlus).toBe(true);
+    // 反動は重ならない
+    const recoil = insertPart(draft, partOf("attack", "recoil"), here);
+    const nodes = recoil.draft.effectGraph.nodes;
+    const stacking = [nodeId, recoil.nodeId].map((id) => {
+      const node = nodes.find((one) => one.id === id);
+      return node && stackingOf(recoil.draft, node);
+    });
+    expect(stacking).toEqual([true, null]);
+  });
+
+  test("前に作った、一部の攻撃だけに印のある武器も、まとめて重なるものとして扱う", () => {
+    const { draft, nodeId } = insertPart(starter(), partOf("attack", "hit"), here);
+    const node = draft.effectGraph.nodes.find((one) => one.id === nodeId);
+    if (node?.type !== "action.deal_damage") throw new Error(nodeId);
+    const mixed = updatePart(draft, { ...node, params: { ...node.params, amount: 4, plus: true } });
+    expect(mixed.description).toBe(
+      "武器に重ねると、火の8ダメージが増える。武器に重ねると、火の4ダメージが増える。",
     );
+    expect(damagesOf(mixed)).toEqual([12, 11 + 12]);
+    // 足した部品を消して「重ねる」を選び直すと、いまの形になる
+    const told = "火の8ダメージを与える。武器に重ねると、火の4ダメージが増える。";
+    const plain = removePart({ ...mixed, description: told }, nodeId);
+    expect(plain.description).toBe("火の8ダメージを与える。");
+    expect(damagesOf(stacked(plain))).toEqual([8, 11 + 8]);
+  });
+
+  test("自分の言葉で書いた説明には、重ねられることを書き足す", () => {
+    const draft = stacked({ ...starter(), description: "燃える剣。" });
+    expect(draft.description).toBe("燃える剣。武器に重ねると、火の8ダメージが増える。");
+  });
+
+  test("当たりはずれは、1枚で使うときのこととして書く", () => {
+    const base = starter();
+    const node = base.effectGraph.nodes.find((one) => one.id === "dmg1");
+    if (node?.type !== "action.deal_damage") throw new Error("dmg1");
+    const unsure = updatePart(base, { ...node, params: { ...node.params, hitRate: 0.75 } });
+    expect(unsure.description).toBe("火の8ダメージを与える。75%で当たる。");
+    const draft = stacked(unsure);
+    expect(draft.description).toBe(
+      "武器に重ねると、火の8ダメージが増える。1枚で使うと、75%で当たる。",
+    );
+    expect(setStacking(draft, false)).toEqual(unsure);
+  });
+
+  test("印を外すと、ふつうの攻撃に戻る", () => {
+    const before = starter();
+    expect(setStacking(stacked(before), false)).toEqual(before);
+  });
+
+  test("全員を狙うようにすると重ならなくなり、やめるとまた重なる", () => {
+    const base = stacked();
+    const { draft, nodeId } = insertPart(base, partOf("attack", "sweep"), here);
+    expect(draft.description).toBe("火の8ダメージを与える。全員に火の5ダメージ。");
+    expect(draftToCandidateCard(draft).isPlus).toBe(false);
+    expect(draft.effectGraph.nodes.map((node) => stackingOf(draft, node)).filter(Boolean)).toEqual(
+      [],
+    );
+    const { description } = removePart(draft, nodeId);
+    expect(description).toBe(base.description);
+  });
+
+  test("選んでも何も変わらないときは、輪に出さない", () => {
+    expect(offers(starter(), "plus")).toBe(true);
+    expect(offers(stacked(), "plus")).toBe(false);
+    const sweep = insertPart(starter(), partOf("attack", "sweep"), here).draft;
+    expect(offers(sweep, "plus")).toBe(false);
+    // 線の先や間には、新しく置く攻撃があるときだけ
+    const from = { nodeId: "t1", port: "flow" };
+    expect(offers(starter(), "plus", { from })).toBe(false);
+    expect(offers(removePart(starter(), "dmg1"), "plus", { from })).toBe(true);
+  });
+
+  test("種類を変えると説明文も変わり、武器に戻すと元どおりになる", () => {
+    const draft = stacked();
     const miracle = changeCategory(draft, "miracle");
-    expect(miracle.description).toBe("火の8ダメージを与える。火の4ダメージを与える。");
-    expect(draftToCandidateCard(miracle)).toMatchObject({ isPlus: false, attack: 12 });
+    expect(miracle.description).toBe("火の8ダメージを与える。");
+    expect(draftToCandidateCard(miracle)).toMatchObject({ isPlus: false, attack: 8 });
     expect(changeCategory(miracle, "weapon")).toEqual(draft);
   });
 });

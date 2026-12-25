@@ -1,12 +1,13 @@
 import type { EffectEdge, EffectGraphV1, EffectNode, NodeCatalogEntry } from "@s4sa-field/shared";
 import { IR_VERSION, NODE_CATALOG } from "@s4sa-field/shared";
 import type { Edge, Node } from "@xyflow/react";
+import { stackingOf } from "./partOps";
 import { type EditorCardDraft, PORT_TYPE_META } from "./types";
 
 export interface IrFlowNodeData extends Record<string, unknown> {
   effectNode: EffectNode;
-  /** カードの種類 */
-  category: EditorCardDraft["category"];
+  /** ほかの武器に重ねられる攻撃か */
+  stacks: boolean;
   catalogEntry?: NodeCatalogEntry;
   /** 縦長の画面では、流れを上から下へ見せる */
   vertical: boolean;
@@ -25,14 +26,20 @@ export function getCatalogEntry(nodeType: string): NodeCatalogEntry | undefined 
 
 /** 効果の図を、台に置く部品と線に直す。 */
 export function effectGraphToFlow(
-  { effectGraph: graph, category }: Pick<EditorCardDraft, "effectGraph" | "category">,
+  draft: Pick<EditorCardDraft, "effectGraph" | "category">,
   vertical: boolean,
 ): { nodes: IrFlowNode[]; edges: IrFlowEdge[] } {
+  const { effectGraph: graph } = draft;
   const nodes: IrFlowNode[] = graph.nodes.map((effectNode) => ({
     id: effectNode.id,
     type: "irNode",
     position: effectNode.position ?? { x: 0, y: 0 },
-    data: { effectNode, category, catalogEntry: getCatalogEntry(effectNode.type), vertical },
+    data: {
+      effectNode,
+      stacks: stackingOf(draft, effectNode) === true,
+      catalogEntry: getCatalogEntry(effectNode.type),
+      vertical,
+    },
   }));
 
   const types = new Map(graph.nodes.map((node) => [node.id, node.type]));

@@ -30,7 +30,7 @@ import { EditorSheet } from "../editor/EditorSheet";
 import { getCatalogEntry } from "../editor/flowConverter";
 import { arrange, prepareGraph } from "../editor/layout";
 import { NodeParamEditor } from "../editor/NodeParamEditor";
-import { changeCategory, updatePart } from "../editor/partOps";
+import { changeCategory, setStacking, stackingOf, updatePart } from "../editor/partOps";
 import type { RadialItem } from "../editor/RadialMenu";
 import { StrengthPane } from "../editor/StrengthPane";
 import { TrialPane } from "../editor/TrialPane";
@@ -492,9 +492,10 @@ export function EditorPage() {
         <EditorSheet title={getCatalogEntry(openPart.type)?.label ?? "部品"} onClose={closePanel}>
           <NodeParamEditor
             node={openPart}
-            category={draft.category}
+            stacking={stackingOf(draft, openPart)}
             catalogEntry={getCatalogEntry(openPart.type)}
             onChange={(node) => commitDraft((prev) => updatePart(prev, node))}
+            onStack={(on) => commitDraft((prev) => setStacking(prev, on))}
           />
         </EditorSheet>
       ) : null}
