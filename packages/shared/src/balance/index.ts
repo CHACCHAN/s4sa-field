@@ -1,4 +1,4 @@
-import { inferCardMechanics, readReach } from "../catalog/mechanics";
+import { isForAll, isGuard, readReach } from "../catalog/mechanics";
 import { DEFAULT_MATCH_CONFIG } from "../engine/config";
 import { canUseOnTurn } from "../engine/rules";
 import { currentStatusId, DEFAULT_BLESSING_TURNS, isBlessing } from "../engine/statuses";
@@ -10,7 +10,7 @@ import {
   validateEffectGraph,
 } from "../ir";
 import type { CardCategory, CardTier, Element } from "../types";
-import { adviseFix } from "./advice";
+import { adviseFix, adviseGuard, type Card } from "./advice";
 
 export interface BalanceConfig {
   baseMaxHp: number;
@@ -50,7 +50,7 @@ export type BalanceViolationCode =
   | "TOO_STRONG"
   | "COST_TOO_LOW";
 
-/** お知らせを押すだけで済むときの、直し方 */
+/** お知らせを押したときの直し方 */
 export interface BalanceFix {
   /** 知らせるわけ。「強すぎます。」 */
   reason: string;
@@ -58,6 +58,12 @@ export interface BalanceFix {
   action: string;
   /** 変える先の種類 */
   category?: "miracle";
+  /** 外す部品 */
+  removes?: string[];
+  /** 全員に届く効果を、ひとりだけに向ける */
+  isForOne?: true;
+  /** 流れのはじめに足す「守」の大きさ */
+  guard?: number;
   /** 手前に運だめしを入れて、起こる確率をここまで下げる部品 */
   chances?: Array<{ nodeId: string; to: number }>;
   numbers: Array<{
@@ -238,13 +244,20 @@ export function evaluateCardBalance(
   const { graph, topologicalOrder } = validation;
   const nodeMap = new Map(graph.nodes.map((node) => [node.id, node]));
   const nodes = topologicalOrder.flatMap((id) => nodeMap.get(id) ?? []);
-  const reachOf = readReach(graph, input.category);
-  const reach = new Map(nodes.map((node) => [node.id, reachOf(node)]));
-  const chances = chancesOf(graph);
-  /** つなぎ方はこのカードのまま、部品の並びを点数にする */
-  const measure = (parts: readonly EffectNode[], rates = chances) =>
-    tally(parts, rates, reach, input, config);
-  const strength = measure(nodes);
+  const measureIn: Card["measureIn"] = (wiring) => {
+    const reachOf = readReach(wiring, input.category);
+    const reach = new Map(wiring.nodes.map((node) => [node.id, reachOf(node)]));
+    const known = chancesOf(wiring);
+    return (parts, { chances = known, isForOne = false } = {}) => {
+      const whom = (id: string) => {
+        const mode = reach.get(id) ?? "selected";
+        return isForOne && isForAll(mode) ? "selected" : mode;
+      };
+      return tally(parts, chances, whom, input, config);
+    };
+  };
+  const card: Card = { ...input, graph, nodes, measure: measureIn(graph), measureIn };
+  const strength = card.measure(nodes);
   const { violations } = strength;
 
   const isException = strength.exceptionReasons.length > 0;
@@ -256,17 +269,11 @@ export function evaluateCardBalance(
   const effectiveDrawWeight = input.drawWeight ?? recommendedDrawWeight;
 
   if (isException) {
-    const advice = adviseFix({ ...input, graph, nodes, reachOf }, measure, config);
+    const advice = adviseFix(card, config);
     if (advice) violations.push(advice);
   }
-
-  // 止めはしない。守る部品を足すまで、だれも使えないことだけを知らせる
-  if (!canUseOnTurn(input) && !inferCardMechanics(graph, input.category).guardStyle) {
-    violations.push({
-      code: "NEEDS_GUARD",
-      severity: "warning",
-      message: "守る部品が無いと使えません",
-    });
+  if (!canUseOnTurn(input) && !nodes.some(isGuard)) {
+    violations.push(adviseGuard(card, config));
   }
 
   return {
@@ -344,7 +351,7 @@ export function costsOf(
 function tally(
   nodes: readonly EffectNode[],
   nodeProb: ReadonlyMap<string, number>,
-  reach: ReadonlyMap<string, TargetSelectMode>,
+  whom: (id: string) => TargetSelectMode,
   input: BalanceEvaluationInput,
   config: BalanceConfig,
 ): Strength {
@@ -361,7 +368,7 @@ function tally(
   for (const node of nodes) {
     const prob = nodeProb.get(node.id) ?? 0;
     if (prob <= 0) continue;
-    const targetMode = reach.get(node.id) ?? "selected";
+    const targetMode = whom(node.id);
 
     switch (node.type) {
       case "action.deal_damage": {

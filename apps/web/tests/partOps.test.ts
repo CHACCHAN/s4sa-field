@@ -6,6 +6,7 @@ import {
   DEFAULT_BALANCE_CONFIG,
   DEFAULT_MATCH_CONFIG,
   evaluateCardBalance,
+  isGuard,
   nextInt,
   OFFICIAL_CARDS,
   OFFICIAL_REGISTRY,
@@ -1055,6 +1056,76 @@ describe("強すぎるときのお知らせを押す", () => {
       expect(judged(pressed(back))).toBeUndefined();
     });
   });
+
+  describe("数を下げても足りないとき", () => {
+    const grown = (draft: Draft, ...parts: Array<ReturnType<typeof partOf>>) =>
+      parts.reduce((made, part) => insertPart(made, part, here).draft, draft);
+    const sweep = partOf("attack", "sweep");
+    const [hell, heaven] = [partOf("status", "hell"), partOf("status", "heaven")];
+    const actionFor = (draft: Draft) => judged(draft)?.fix?.action;
+
+    test("強すぎる部品だけが外れる。残りはつながったまま、並べ直しになる", () => {
+      const draft = grown(starter(), hell, heaven);
+      expect(actionFor(draft)).toBe("「地獄病」を外す");
+      const made = pressed(draft);
+      expect(made.description).toBe("火の8ダメージを与える。相手に天上病をつける。");
+      expect([judged(made), errorsOf(made)]).toEqual([undefined, []]);
+      expect(playedAt(made)).toEqual(["30", "22 heaven", "30", "30"]);
+      expect(made.effectGraph.nodes.some(({ position }) => position)).toBe(false);
+    });
+
+    test("ひとりに向けるときは、いっしょに届く病も、説明文も合わせる", () => {
+      const draft = grown(starter(), sweep, hell);
+      expect(actionFor(draft)).toBe("相手をひとりにし、ダメージを7まで下げる");
+      const made = pressed(draft);
+      expect(made.description).toBe("火の7ダメージを与える。相手に地獄病をつける。");
+      expect(playedAt(made)).toEqual(["30", "23 hell", "30", "30"]);
+      for (const mode of ["all_enemies", "all_alive"] as const) {
+        const own = { ...aimedAt(draft, "sel1", mode), description: "全員を8の炎で包む。" };
+        expect(pressed(own).description).toBe("相手を7の炎で包む。");
+      }
+    });
+
+    test("部品をいくつ足したカードも、1回押せば作れて、説明文もそのとおりになる", () => {
+      let dice = { prngState: 20261226, value: 0 };
+      const pick = <T>(items: readonly T[]): T => {
+        dice = nextInt(dice, items.length);
+        return items[dice.value] as T;
+      };
+      const parts = PART_GROUPS.slice(0, 4).flatMap((group) => group.parts);
+      const effects = parts.filter(({ key }) => key !== "defeat");
+      const fixFor = (draft: Draft) =>
+        evaluateCardBalance(draft, DEFAULT_BALANCE_CONFIG).violations.find(
+          ({ severity }) => severity !== "info",
+        )?.fix;
+      const sentencesOf = (text: string) => text.split("。").toSorted();
+      const seen = { 外す: 0, ひとりに: 0, 守を足す: 0 };
+      for (let i = 0; i < 400; i += 1) {
+        const added = Array.from({ length: 2 + (i % 6) }, () => pick(effects));
+        const category = pick(["weapon", "armor", "miracle", "item"] as const);
+        let draft = grown(changeCategory(starter(), category), ...added);
+        if (i % 2 === 0) {
+          const guards = draft.effectGraph.nodes.filter(isGuard);
+          draft = guards.reduce((rest, { id }) => removePart(rest, id), draft);
+        }
+        const answered = new Set<string>();
+        for (let fix = fixFor(draft); fix; fix = fixFor(draft)) {
+          expect(answered).not.toContain(fix.reason);
+          answered.add(fix.reason);
+          const made = applyFix(draft, fix);
+          expect(applyFix(made, fix)).toBe(made);
+          expect(errorsOf(made)).toEqual([]);
+          const told = made.effectGraph.nodes.map((node) => describePart(made, node)).join("");
+          expect(sentencesOf(made.description)).toEqual(sentencesOf(told));
+          if (fix.removes) seen.外す += 1;
+          if (fix.isForOne) seen.ひとりに += 1;
+          if (fix.guard) seen.守を足す += 1;
+          draft = made;
+        }
+      }
+      for (const count of Object.values(seen)) expect(count).toBeGreaterThan(10);
+    });
+  });
 });
 
 describe("作れるカードの目安", () => {
@@ -1114,10 +1185,20 @@ describe("作れるカードの目安", () => {
     expect(kinds.get("weapon")).toBeGreaterThan(100);
   });
 
-  test("守る部品の無い防具では、先にそのことを伝える", () => {
-    expect(adviceFor({ ...healing, category: "armor" })?.message).toBe(
-      "守る部品が無いと使えません",
-    );
+  test("守る部品の無い防具では、先にそのことを伝え、押すと「守」が付く", () => {
+    const armor = changeCategory(healing, "armor");
+    const guard = armor.effectGraph.nodes.find(({ type }) => type === "action.mitigate");
+    const bare = removePart(armor, guard?.id ?? "");
+    for (const draft of [bare, { ...healing, category: "armor" } as const]) {
+      const { message, fix } = adviceFor(draft) ?? {};
+      expect([message, fix?.action]).toEqual(["守る部品が無いと使えません", "「守」を足す"]);
+      const made = pressed(draft);
+      expect(made.description).toBe(`ダメージを4減らす。${draft.description}`);
+      expect(draftToCandidateCard(made)).toMatchObject({ guard: 4, guardStyle: "block" });
+      expect(errorsOf(made)).toEqual([]);
+    }
+    expect(guardWith(pressed(bare))).toEqual(guardWith(armor));
+    expect(adviceFor(pressed(bare))?.fix?.action).toBe("合わせる");
   });
 });
 

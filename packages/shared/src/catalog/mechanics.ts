@@ -16,6 +16,13 @@ const SCOPE_OF: Record<TargetSelectMode, TargetScope> = {
   all_alive: "aoe",
 };
 
+/** 何人にも届く向け方か */
+export const isForAll = (mode: TargetSelectMode) => SCOPE_OF[mode] === "aoe";
+
+/** 攻撃を防ぐ部品か。これの無い防具は、だれも使えない */
+export const isGuard = ({ type }: EffectNode) =>
+  type === "action.mitigate" || type === "action.reflect" || type === "action.negate";
+
 /** 受けた人が損をする効果か */
 export function isHarmful(node: EffectNode): boolean {
   switch (node.type) {

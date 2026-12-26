@@ -484,6 +484,9 @@ export interface NodeCatalogEntry {
   exceptionOnly?: boolean;
 }
 
+/** 足したばかりの「守」の大きさ */
+export const DEFAULT_GUARD = 4;
+
 /** 工房で選べる部品。売り買いと、以前の版だけの部品は載せない。 */
 export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
   {
@@ -708,7 +711,7 @@ export const NODE_CATALOG: readonly NodeCatalogEntry[] = [
     description: "受けるダメージを減らす。防げる攻撃はカードの属性で決まる",
     inputs: [{ name: "flow", type: "flow" }],
     outputs: [{ name: "flow", type: "flow" }],
-    defaultParams: { amount: 4 },
+    defaultParams: { amount: DEFAULT_GUARD },
   },
   {
     type: "action.reflect",

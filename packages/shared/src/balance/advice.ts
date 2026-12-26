@@ -1,5 +1,7 @@
+import { isGuard } from "../catalog/mechanics";
+import { canUseOnTurn } from "../engine/rules";
 import { currentStatusId, DEFAULT_BLESSING_TURNS, isBlessing } from "../engine/statuses";
-import { type EffectGraphV1, type EffectNode, NODE_CATALOG, type TargetSelectMode } from "../ir";
+import { DEFAULT_GUARD, type EffectGraphV1, type EffectNode, NODE_CATALOG } from "../ir";
 import { OFFICIAL_STATUSES } from "../presets/statuses";
 import type { CardCategory } from "../types";
 import {
@@ -14,26 +16,56 @@ import {
 } from ".";
 
 /*
- * 強すぎて作れないカードの直し方を、画面と同じ呼び名の 1 文にする。
- * 数はどれも、つなぎ方を変えずに測り直して、作れるところを探したもの。
+ * 作れないカードや、だれも使えないカードの直し方を、画面と同じ呼び名の 1 文にする。
+ * どれも、直したあとの強さを測り直して、1 回で済むところを探したもの。
  */
 
-interface Card {
+/** 部品の並びを点数にする。つなぎ方は変えずに、変えたところだけを渡す */
+type Measure = (
+  nodes: readonly EffectNode[],
+  change?: {
+    /** 起こる確率 */
+    chances?: ReadonlyMap<string, number>;
+    /** 全員に届く効果を、ひとりだけに向けるか */
+    isForOne?: boolean;
+  },
+) => Strength;
+
+export interface Card {
   graph: EffectGraphV1;
+  /** 流れの順に並べた部品 */
   nodes: readonly EffectNode[];
-  reachOf: (node: EffectNode) => TargetSelectMode;
   category: CardCategory;
   costMp?: number;
   drawWeight?: number;
+  measure: Measure;
+  /** つなぎ方を変えたときの、点数のつけ方 */
+  measureIn: (graph: EffectGraphV1) => Measure;
 }
 
-/** 部品の並びを点数にする。つなぎ方は、もとのカードのまま。起こる確率は、変えたときにだけ渡す */
-type Measure = (nodes: readonly EffectNode[], chances?: ReadonlyMap<string, number>) => Strength;
-type Advice = Pick<BalanceViolation, "message" | "nodeId" | "fix">;
+type IsFine = (strength: Strength) => boolean;
 type Numbers = BalanceFix["numbers"];
 
 const TOO_STRONG = "強すぎます。";
 const FOR_DEFEAT = "即死を使うには、";
+
+/** 文の途中での言い方と、終わりでの言い方 */
+const VERBS = {
+  足し: "足す",
+  外し: "外す",
+  にし: "にする",
+  下げ: "下げる",
+  上げ: "上げる",
+} as const;
+/** 直すためにすること。「ダメージを20まで」と「下げ」 */
+type Act = readonly [what: string, verb: keyof typeof VERBS];
+
+/** 「MPを8まで上げ、引きやすさを10まで下げる」 */
+const actionOf = (acts: readonly Act[]) =>
+  acts.map(([what, verb], i) => what + (i < acts.length - 1 ? verb : VERBS[verb])).join("、");
+/** 「MPを8まで上げ、引きやすさを10まで下げてください。」 */
+const requestOf = (acts: readonly Act[]) =>
+  `${acts.map(([what, verb]) => what + verb).join("、")}てください。`;
 
 /** 下げればカードが弱くなる数 */
 interface Dial {
@@ -59,6 +91,7 @@ function nameOf(node: EffectNode): string {
     const id = currentStatusId(node.params.statusId);
     return OFFICIAL_STATUSES.find((status) => status.id === id)?.name ?? id;
   }
+  if (node.type === "action.reflect") return node.params.to === "random" ? "弾く" : "はね返す";
   return NODE_CATALOG.find((entry) => entry.type === node.type)?.label ?? node.type;
 }
 
@@ -127,13 +160,13 @@ const numbersOf = (dials: readonly Dial[]): Numbers =>
 const turned = (nodes: readonly EffectNode[], dials: readonly Dial[]) =>
   replaced(nodes, numbersOf(dials));
 
-/** 数の下げ方 */
-interface Lowering {
-  /** 「ダメージを20まで」 */
-  wants: string;
-  /** いちばん強い部品 */
-  nodeId?: string;
-  numbers: Numbers;
+/** 押すところに名前を挙げるのは、この数まで。多いときは、いくつ変わるかだけを言う */
+const MAX_NAMED = 2;
+
+/** 「ダメージを12まで、HP回復を13まで」。most より多ければ「数を6か所」と縮める */
+function wantsOf(lowered: readonly Dial[], most = Number.POSITIVE_INFINITY): string {
+  const wants = new Set(lowered.map(({ name, size, unit }) => `${name}を${size}${unit}まで`));
+  return wants.size > most ? `数を${lowered.length}か所` : [...wants].join("、");
 }
 
 /**
@@ -144,8 +177,8 @@ function lowerNumbers(
   nodes: readonly EffectNode[],
   measure: Measure,
   config: BalanceConfig,
-  isFine: (strength: Strength) => boolean,
-): Lowering | null {
+  isFine: IsFine,
+): Dial[] | null {
   const powerOf = (node: EffectNode, dials: readonly Dial[] = []) =>
     measure(turned([node], dials)).positivePower;
   const dials = nodes
@@ -191,45 +224,114 @@ function lowerNumbers(
     else high = middle;
   }
 
-  const lowered = loweredAt(low);
-  const sizes = new Set(lowered.map(({ name, size, unit }) => `${name}を${size}${unit}まで`));
-  return {
-    wants: [...sizes].join("、"),
-    nodeId: lowered[0]?.nodeId,
-    numbers: numbersOf(lowered),
-  };
+  return loweredAt(low);
 }
 
-const askToLower = ({ wants, nodeId, numbers }: Lowering): Advice => ({
-  message: `${TOO_STRONG}${wants}下げてください。`,
-  nodeId,
-  fix: { reason: TOO_STRONG, action: `${wants}下げる`, numbers },
-});
+/** 弱め方。数を下げるだけで足りるなら、相手も部品もそのまま */
+interface Weakening {
+  isForOne: boolean;
+  dropped: readonly EffectNode[];
+  lowered: readonly Dial[];
+}
 
-const isForAll = (mode: TargetSelectMode) => mode === "all_enemies" || mode === "all_alive";
+/** 部品を外したあとのカード。前後の流れは、つながったままにする */
+function without(card: Card, dropped: readonly EffectNode[]): Card {
+  const ids = new Set(dropped.map(({ id }) => id));
+  const { nodes, edges } = card.graph;
+  const graph: EffectGraphV1 = {
+    ...card.graph,
+    nodes: nodes.map((node) =>
+      ids.has(node.id) ? { id: node.id, type: "vfx.emit", params: { presetRef: "self" } } : node,
+    ),
+    edges: edges.filter(({ to, toPort }) => !ids.has(to) || toPort === "flow"),
+  };
+  const rest = card.nodes.filter(({ id }) => !ids.has(id));
+  return { ...card, graph, nodes: rest, measure: card.measureIn(graph) };
+}
 
-/** 数を下げきってもまだ強すぎるときに、いちばん強い部品をどうするか */
-function dropStrongest({ graph, nodes, reachOf }: Card, measure: Measure): Advice {
+/** 外せる部品を、数を下げきっても残る強さの順に並べる。同じ強さなら、あとから起こるほうを先にする */
+function strongestFirst({ graph, nodes, category, measure }: Card): EffectNode[] {
   const powerOf = (node: EffectNode) => {
     const least = dialsOf(node).map((dial) => ({ ...dial, size: Math.min(1, dial.size) }));
     return measure(turned([node], least)).positivePower;
   };
-  const strongest = nodes.reduce((best, node) => (powerOf(node) > powerOf(best) ? node : best));
-  const everyone = graph.nodes.find(
-    (node) =>
-      node.type === "target.select" &&
-      isForAll(node.params.mode) &&
-      graph.edges.some(({ from }) => from === node.id),
-  );
-  // 病や災いは、何人につくかで強さが変わる
-  if (everyone && strongest.type === "status.apply" && isForAll(reachOf(strongest))) {
-    return { message: `${TOO_STRONG}相手をひとりにしてください。`, nodeId: everyone.id };
-  }
-  return {
-    message: `${TOO_STRONG}「${nameOf(strongest)}」を外してください。`,
-    nodeId: strongest.id,
-  };
+  const strong = nodes
+    .map((node) => ({ node, power: powerOf(node) }))
+    .filter(({ power }) => power > 0)
+    .toReversed()
+    .toSorted((a, b) => b.power - a.power)
+    .map(({ node }) => node);
+  // 守りにしか使えないカードの、最後の守る部品は、いちばんあとに回す
+  const needed = canUseOnTurn({ category, effectGraph: graph }) ? null : strong.findLast(isGuard);
+  return strong.toSorted((a, b) => Number(a === needed) - Number(b === needed));
 }
+
+/**
+ * なるべく数だけを下げて弱める。下げきっても強すぎるカードは、全員に届く効果をひとりだけに向け、
+ * それでも足りなければ、足りるところまで強い部品から外す。
+ */
+function weaken(card: Card, config: BalanceConfig, isFine: IsFine): Weakening {
+  const lower = (nodes: readonly EffectNode[]) => {
+    const lowered = lowerNumbers(nodes, card.measure, config, isFine);
+    if (lowered) return { isForOne: false, lowered };
+    const measureForOne: Measure = (parts) => card.measure(parts, { isForOne: true });
+    const forOne = lowerNumbers(nodes, measureForOne, config, isFine);
+    return forOne && { isForOne: true, lowered: forOne };
+  };
+  const lowered = lower(card.nodes);
+  if (lowered) return { ...lowered, dropped: [] };
+
+  const strong = strongestFirst(card);
+  let [few, enough] = [0, strong.length];
+  while (few < enough) {
+    const middle = Math.floor((few + enough) / 2);
+    const out = new Set(strong.slice(0, middle));
+    if (lower(card.nodes.filter((node) => !out.has(node)))) enough = middle;
+    else few = middle + 1;
+  }
+  const dropped = strong.slice(0, enough);
+  if (dropped.length === 0) return { isForOne: false, dropped, lowered: [] };
+  // 部品を外すと、残りの部品がだれに届くかも変わることがあるので、測り直す
+  const rest = weaken(without(card, dropped), config, isFine);
+  return { ...rest, dropped: [...dropped, ...rest.dropped] };
+}
+
+/**
+ * 「「地獄病」を2個」や「「はね返す」2個と「地獄病」を」。most より多ければ「部品を5個」と縮める。
+ * 同じ呼び名の部品がほかにもあるときは、外す数も言う。
+ */
+function dropsOf(
+  dropped: readonly EffectNode[],
+  { nodes }: Card,
+  most = Number.POSITIVE_INFINITY,
+): string {
+  const countIn = (parts: readonly EffectNode[], name: string) =>
+    parts.filter((node) => nameOf(node) === name).length;
+  const numberOf = (name: string) =>
+    countIn(nodes, name) > 1 ? `${countIn(dropped, name)}個` : "";
+  const names = [...new Set(dropped.map(nameOf))];
+  const [only = ""] = names;
+  if (names.length > most) return `部品を${dropped.length}個`;
+  if (names.length === 1) return `「${only}」を${numberOf(only)}`;
+  return `${names.map((name) => `「${name}」${numberOf(name)}`).join("と")}を`;
+}
+
+/** 弱めるためにすること。most は、名前を挙げる数の上限 */
+function actsOf(card: Card, { isForOne, dropped, lowered }: Weakening, most?: number): Act[] {
+  const acts: Array<Act | false> = [
+    isForOne && ["相手をひとり", "にし"],
+    dropped.length > 0 && [dropsOf(dropped, card, most), "外し"],
+    lowered.length > 0 && [wantsOf(lowered, most), "下げ"],
+  ];
+  return acts.filter((act) => act !== false);
+}
+
+/** 弱めるために、カードのどこを変えるか */
+const editsOf = ({ isForOne, dropped, lowered }: Weakening) => ({
+  ...(dropped.length > 0 ? { removes: dropped.map(({ id }) => id) } : {}),
+  ...(isForOne ? { isForOne } : {}),
+  numbers: numbersOf(lowered),
+});
 
 type Luck = Extract<EffectNode, { type: "cond.chance" }>;
 
@@ -253,10 +355,9 @@ function luckBefore({ graph, nodes }: Card, start: EffectNode): Luck | undefined
  * それだけでは済まないときと、いっしょに起こるほかの効果まで起こりにくくなるときは undefined。
  */
 function rarerLuck(
-  { graph, nodes }: Card,
+  { graph, nodes, measure }: Card,
   luck: Luck,
   defeat: EffectNode,
-  measure: Measure,
   maxChance: number,
 ): Numbers | undefined {
   const { probability: from } = luck.params;
@@ -274,9 +375,11 @@ function rarerLuck(
   const isOther = ({ type }: EffectNode) => type !== defeat.type && /^(action|status)\./.test(type);
   if (nodes.some((node) => isOther(node) && isRarer(node))) return undefined;
   const defeats = nodes.filter(({ type }) => type === defeat.type);
-  return measure(defeats, after).effectiveProcRate > maxChance ? undefined : changeTo(to);
+  const { effectiveProcRate } = measure(defeats, { chances: after });
+  return effectiveProcRate > maxChance ? undefined : changeTo(to);
 }
 
+const isStandard: IsFine = ({ exceptionReasons }) => exceptionReasons.length === 0;
 const rareIn =
   ({ exceptionMaxProcRate }: BalanceConfig) =>
   ({ effectiveProcRate }: Strength) =>
@@ -307,30 +410,27 @@ function costGaps(card: Card, strength: Strength, config: BalanceConfig): CostGa
 /** めったに決まらない奇跡として作れるように、大きすぎる数を下げ、MPと引きやすさを合わせる */
 function settle(
   card: Card,
-  nodes: readonly EffectNode[],
-  measure: Measure,
   config: BalanceConfig,
-): { lowered: Lowering | null; gaps: CostGaps; numbers: Numbers } {
+): { lowered: readonly Dial[]; gaps: CostGaps; numbers: Numbers } {
+  const { nodes, measure } = card;
   const isRare = rareIn(config);
   // 即死がめったに起こらなくても、大きすぎる数がいつも決まるなら、そちらは下げる
-  const lowered = isRare(measure(nodes)) ? null : lowerNumbers(nodes, measure, config, isRare);
-  const gaps = costGaps(card, measure(replaced(nodes, lowered?.numbers ?? [])), config);
-  const numbers = [lowered?.numbers, gaps.mp, gaps.weight].flatMap((one) => one ?? []);
+  const dials = isRare(measure(nodes)) ? null : lowerNumbers(nodes, measure, config, isRare);
+  const lowered = dials ?? [];
+  const gaps = costGaps(card, measure(turned(nodes, lowered)), config);
+  const numbers = [numbersOf(lowered), gaps.mp, gaps.weight].flatMap((one) => one ?? []);
   return { lowered, gaps, numbers };
 }
 
 /** 数を変えることを、「確率を20%まで下げ、MPを11まで上げ、引きやすさを10まで下げる」のようにつなぐ */
-function changesOf(
-  { mp, weight }: CostGaps,
-  ...lowered: ReadonlyArray<string | undefined>
-): string {
+function changesOf({ mp, weight }: CostGaps, ...lowered: readonly string[]): string {
   const wants = lowered.filter(Boolean).join("、");
-  const acts = [
-    wants && `${wants}下げ`,
-    mp && `MPを${mp.to}まで上げ`,
-    weight && `引きやすさを${weight.to}まで下げ`,
+  const acts: Array<Act | false | undefined> = [
+    wants !== "" && [wants, "下げ"],
+    mp && [`MPを${mp.to}まで`, "上げ"],
+    weight && [`引きやすさを${weight.to}まで`, "下げ"],
   ];
-  return `${acts.filter(Boolean).join("、")}る`;
+  return actionOf(acts.filter((act) => act !== false && act !== undefined));
 }
 
 /** 即死のあるカードを、めったに決まらない奇跡にする直し方。1回で済むように、残りの数も一緒に直す */
@@ -338,7 +438,6 @@ function intoMiracle(
   card: Card,
   defeats: readonly EffectNode[],
   rarer: Numbers | undefined,
-  measure: Measure,
   config: BalanceConfig,
 ): BalanceFix {
   const { graph, category } = card;
@@ -348,13 +447,14 @@ function intoMiracle(
   // 運だめしを入れるのは即死の手前だけなので、ほかの部品の確率は変わらない
   const rates = new Map(chancesOf(graph, nodes));
   for (const { nodeId, to } of chances) rates.set(nodeId, to);
-  const settled = settle(card, nodes, (parts) => measure(parts, rates), config);
-  const { lowered, gaps } = settled;
+  const measure: Measure = (parts) => card.measure(parts, { chances: rates });
+  const settled = settle({ ...card, nodes, measure }, config);
+  const { gaps } = settled;
   const numbers = [...(rarer ?? []), ...settled.numbers];
 
   const percent = `${Math.round(maxChance * 100)}%`;
   if (category === "miracle" && rarer) {
-    const action = changesOf(gaps, `確率を${percent}まで`, lowered?.wants);
+    const action = changesOf(gaps, `確率を${percent}まで`, wantsOf(settled.lowered));
     return { reason: FOR_DEFEAT, action, numbers };
   }
   // 形が変わるときは、変える数を並べずに、どんなカードになるかを言う
@@ -364,7 +464,8 @@ function intoMiracle(
     gaps.weight && "めったに引けない",
     gaps.mp && `MP${gaps.mp.to}の`,
   ];
-  const before = lowered ? `${lowered.wants}下げ、` : "";
+  const lowered = wantsOf(settled.lowered, MAX_NAMED);
+  const before = lowered && `${lowered}下げ、`;
   return {
     reason: FOR_DEFEAT,
     action: `${before}${traits.filter(Boolean).join("、")}奇跡にする`,
@@ -375,26 +476,26 @@ function intoMiracle(
 }
 
 /** 通常の上限を超えたカードが作れないとき、何をいくつにすればよいかを知らせる。作れるなら null */
-export function adviseFix(
-  card: Card,
-  measure: Measure,
-  config: BalanceConfig,
-): BalanceViolation | null {
-  const { nodes, category } = card;
+export function adviseFix(card: Card, config: BalanceConfig): BalanceViolation | null {
+  const { nodes, category, measure } = card;
   const isMiracle = category === "miracle";
   const strength = measure(nodes);
   const isRare = rareIn(config);
-  const tooStrong = (advice: Advice): BalanceViolation => ({
+  const tooStrong = (message: string, fix: BalanceFix): BalanceViolation => ({
     code: "TOO_STRONG",
     severity: "error",
-    ...advice,
+    message,
+    fix,
   });
 
   // めったに起こらない奇跡のほかは、通常のカードになるところまで弱める
   if (!strength.hasInstantDefeat && !(isMiracle && isRare(strength))) {
-    const isStandard = ({ exceptionReasons }: Strength) => exceptionReasons.length === 0;
-    const lowered = lowerNumbers(nodes, measure, config, isStandard);
-    return tooStrong(lowered ? askToLower(lowered) : dropStrongest(card, measure));
+    const weakening = weaken(card, config, isStandard);
+    return tooStrong(TOO_STRONG + requestOf(actsOf(card, weakening)), {
+      reason: TOO_STRONG,
+      action: actionOf(actsOf(card, weakening, MAX_NAMED)),
+      ...editsOf(weakening),
+    });
   }
 
   const lead = strength.hasInstantDefeat ? FOR_DEFEAT : TOO_STRONG;
@@ -409,25 +510,21 @@ export function adviseFix(
   const [defeat] = defeats;
   const luck = defeat && luckBefore(card, defeat);
   const maxChance = config.exceptionMaxProcRate;
-  const rarer = luck && rarerLuck(card, luck, defeat, measure, maxChance);
+  const rarer = luck && rarerLuck(card, luck, defeat, maxChance);
   const rarity = ask([
     !isMiracle && "種類を「奇跡」に",
     defeat &&
       `手前${rarer ? "の運だめしで" : "に運だめしを入れて"}確率を${Math.round(maxChance * 100)}%までに`,
   ]);
-  if (rarity) {
-    return tooStrong({
-      message: rarity,
-      // 種類はカードのほうで変えるので、部品は名指ししない
-      nodeId: isMiracle ? (rarer ? luck : defeat)?.id : undefined,
-      fix: intoMiracle(card, defeats, rarer, measure, config),
-    });
-  }
+  if (rarity) return tooStrong(rarity, intoMiracle(card, defeats, rarer, config));
 
-  const { lowered, gaps, numbers } = settle(card, nodes, measure, config);
-  if (lowered) {
-    const action = changesOf(gaps, lowered.wants);
-    return tooStrong({ ...askToLower(lowered), fix: { reason: TOO_STRONG, action, numbers } });
+  const { lowered, gaps, numbers } = settle(card, config);
+  if (lowered.length > 0) {
+    return tooStrong(TOO_STRONG + requestOf([[wantsOf(lowered), "下げ"]]), {
+      reason: TOO_STRONG,
+      action: changesOf(gaps, wantsOf(lowered, MAX_NAMED)),
+      numbers,
+    });
   }
   const { mp, weight } = gaps;
   const cost = ask([mp && `MPを${mp.to}以上に`, weight && `引きやすさを${weight.to}までに`]);
@@ -437,5 +534,60 @@ export function adviseFix(
     severity: "error",
     message: cost,
     fix: { reason: lead, action: changesOf(gaps), numbers },
+  };
+}
+
+/**
+ * 守る部品が無くて、だれも使えないカードへの注意。止めはしない。
+ * 「守」を足すと強すぎるカードになるなら、ほかの部品を弱める。
+ */
+export function adviseGuard(card: Card, config: BalanceConfig): BalanceViolation {
+  const start: EffectNode = {
+    id: "+start",
+    type: "trigger.on_event",
+    params: { event: "defense.resolve" },
+  };
+  const guard: EffectNode = {
+    id: "+guard",
+    type: "action.mitigate",
+    params: { amount: DEFAULT_GUARD },
+  };
+  const graph = {
+    ...card.graph,
+    nodes: [...card.graph.nodes, start, guard],
+    edges: [
+      ...card.graph.edges,
+      { from: start.id, fromPort: "flow", to: guard.id, toPort: "flow" },
+    ],
+  };
+  const guarded: Card = {
+    ...card,
+    graph,
+    nodes: [...card.nodes, guard],
+    measure: card.measureIn(graph),
+  };
+  const isRare = rareIn(config);
+  const weakening = weaken(
+    guarded,
+    config,
+    (strength) => isStandard(strength) || (card.category === "miracle" && isRare(strength)),
+  );
+  const isGuardDial = ({ nodeId }: Dial) => nodeId === guard.id;
+  // 足す「守」の大きさは、言わなくても台に出る
+  const others = {
+    ...weakening,
+    lowered: weakening.lowered.filter((dial) => !isGuardDial(dial)),
+  };
+  const reason = "守る部品が無いと使えません";
+  return {
+    code: "NEEDS_GUARD",
+    severity: "warning",
+    message: reason,
+    fix: {
+      reason,
+      action: actionOf([["「守」を", "足し"], ...actsOf(guarded, others, MAX_NAMED)]),
+      ...editsOf(others),
+      guard: weakening.lowered.find(isGuardDial)?.size ?? DEFAULT_GUARD,
+    },
   };
 }

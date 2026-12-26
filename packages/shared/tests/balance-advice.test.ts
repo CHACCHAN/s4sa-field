@@ -47,6 +47,7 @@ const block = (amount: number): Part => ({ type: "action.mitigate", params: { am
 const luck = (probability: number): Part => ({ type: "cond.chance", params: { probability } });
 const DEFEAT: Part = { type: "action.instant_defeat", params: { bypassDefense: false } };
 const REFLECT: Part = { type: "action.reflect", params: { to: "attacker" } };
+const DEFLECT: Part = { type: "action.reflect", params: { to: "random" } };
 const NEGATE: Part = { type: "action.negate", params: {} };
 
 /** 部品を p0, p1, … の順につなぐ。運だめしの先は、当たったときだけ起こる */
@@ -85,14 +86,18 @@ function judge(card: Card, config: BalanceConfig = DEFAULT_BALANCE_CONFIG) {
   const errors = report.violations.filter(({ severity }) => severity === "error");
   // 作れないわけは、いつも 1 つだけ知らせる
   expect(errors).toHaveLength(report.valid ? 0 : 1);
-  const { message, nodeId, fix } = errors[0] ?? {};
-  return { valid: report.valid, message, nodeId, fix };
+  const { message, fix } = errors[0] ?? {};
+  const warning = report.violations.find(({ severity }) => severity === "warning");
+  return { valid: report.valid, message, fix, warning };
 }
 
-const titleOf = ({ type, params }: Part) =>
-  type === "status.apply"
-    ? OFFICIAL_STATUSES.find(({ id }) => id === params.statusId)?.name
-    : NODE_CATALOG.find((entry) => entry.type === type)?.label;
+const titleOf = ({ type, params }: Part) => {
+  if (type === "status.apply") {
+    return OFFICIAL_STATUSES.find(({ id }) => id === params.statusId)?.name;
+  }
+  if (type === "action.reflect") return params.to === "random" ? "弾く" : "はね返す";
+  return NODE_CATALOG.find((entry) => entry.type === type)?.label;
+};
 
 /** 画面での呼び名が指す値と、その倍率 */
 const NUMBERS: Record<string, [type: string, param: string, scale: number]> = {
@@ -106,12 +111,14 @@ const NUMBERS: Record<string, [type: string, param: string, scale: number]> = {
 /** お知らせの文だけを読んで、言われたとおりにカードを直す。spare は、言われた数よりいくつ上にするか */
 function follow(card: Card, message = "", spare = 0): Card {
   const next = structuredClone(card);
-  const wants = message.replace(/^.*?(、|。)/, "").replace(/(下げて|して)ください。$/, "");
-  for (const want of wants.split("、")) {
-    const [, name = "", number] = want.match(/^(.+)を(\d+)(?:%|回)?まで$/) ?? [];
+  const wants = message
+    .replace(/^.*?(、|。)/, "")
+    .replace(/てください。$/, "")
+    .split("、");
+  for (const want of wants) {
+    const [, name = "", number] = want.match(/^(.+)を(\d+)(?:%|回)?まで(?:下げ)?$/) ?? [];
     const [type, param = "", scale = 1] = NUMBERS[name] ?? [];
-    const chance = want.match(/^手前(に運だめしを入れて|の運だめしで)確率を(\d+)%までに$/);
-    const removed = want.match(/^「(.+)」を外$/)?.[1];
+    const chance = want.match(/^手前(に運だめしを入れて|の運だめしで)確率を(\d+)%までにし$/);
     if (type) {
       const limit = (Number(number) + spare) / scale;
       const lowered = next.parts.filter(
@@ -127,23 +134,30 @@ function follow(card: Card, message = "", spare = 0): Card {
       const isKnown = chance[1] === "の運だめしで";
       if (isKnown) expect(known).toBeGreaterThanOrEqual(0);
       next.parts.splice(isKnown ? known : end, isKnown ? 1 : 0, added);
-    } else if (removed) {
-      const nth = next.parts.findIndex((part) => titleOf(part) === removed);
-      expect(nth).toBeGreaterThanOrEqual(0);
-      next.parts.splice(nth, 1);
-    } else if (want === "種類を「奇跡」に") next.category = "miracle";
-    else if (want === "相手をひとりに") next.aim = "selected";
-    else if (/^MPを\d+以上に$/.test(want)) next.costMp = Number(want.match(/\d+/));
-    else if (/^引きやすさを\d+までに$/.test(want)) next.drawWeight = Number(want.match(/\d+/));
+    } else if (want.endsWith("外し")) {
+      for (const [, title, count = 1] of want.matchAll(/「(.+?)」を?(?:(\d+)個)?/g)) {
+        for (let i = 0; i < Number(count); i += 1) {
+          const nth = next.parts.findLastIndex((part) => titleOf(part) === title);
+          expect(nth).toBeGreaterThanOrEqual(0);
+          next.parts.splice(nth, 1);
+        }
+      }
+    } else if (want === "種類を「奇跡」に" || want === "種類を「奇跡」にし") {
+      next.category = "miracle";
+    } else if (want === "相手をひとりにし") next.aim = "selected";
+    else if (/^MPを\d+以上に/.test(want)) next.costMp = Number(want.match(/\d+/));
+    else if (/^引きやすさを\d+までに/.test(want)) next.drawWeight = Number(want.match(/\d+/));
     else throw new Error(`読めないお知らせ: ${message}`);
   }
   return next;
 }
 
-/** お知らせを押したときと同じように、種類と確率と数を直す */
-function press(card: Card, { category, chances = [], numbers }: BalanceFix): Card {
+/** お知らせを押したときと同じように、カードを直す */
+function press(card: Card, fix: BalanceFix): Card {
+  const { category, removes = [], isForOne, chances = [], numbers, guard } = fix;
   const next = structuredClone(card);
   if (category) next.category = category;
+  if (isForOne) next.aim = "selected";
   const rates = chancesOf(graphOf(card));
   for (const { nodeId, to } of chances) {
     const rate = rates.get(nodeId) ?? 0;
@@ -159,13 +173,15 @@ function press(card: Card, { category, chances = [], numbers }: BalanceFix): Car
       params[param] = to;
     } else Object.assign(next, { [param]: to });
   }
+  next.parts = next.parts.filter((_, i) => !removes.includes(`p${i}`));
+  if (guard !== undefined) next.parts.unshift(block(guard));
   return next;
 }
 
 /** お知らせを押したときに起こること、次のお知らせ、変わったあとのカード */
-function pressed(card: Card): [action?: string, next?: string, card?: Card] {
+function pressed(card: Card): [action: string, next: string, card: Card] {
   const { message, fix } = judge(card);
-  if (!fix) return [message];
+  if (!fix) throw new Error(message ?? "作れるカード");
   expect(message).toStartWith(fix.reason);
   const next = press(card, fix);
   return [`${fix.reason}${fix.action}`, judge(next).message ?? "作れる", next];
@@ -195,62 +211,111 @@ describe("強すぎるカードのお知らせ", () => {
 
   it("いくつもの数は強いものから下げ、同じ呼び名の数はみんな同じところまで下げる", () => {
     const both = { parts: [heal(20), hit(20)] };
-    expect(judge(both)).toMatchObject({
-      message: "強すぎます。ダメージを12まで、HP回復を13まで下げてください。",
-      nodeId: "p1",
-    });
+    expect(judge(both).message).toBe(
+      "強すぎます。ダメージを12まで、HP回復を13まで下げてください。",
+    );
     // 光の攻撃だけを下げればよいとは、文から読み取れない
     const twice = { parts: [hit(11), hit(17, "light")] };
-    expect(judge(twice)).toMatchObject({
-      message: "強すぎます。ダメージを8まで下げてください。",
-      nodeId: "p1",
-    });
+    expect(judge(twice).message).toBe("強すぎます。ダメージを8まで下げてください。");
     for (const card of [both, twice]) {
       expect(judge(follow(card, judge(card).message)).valid).toBe(true);
     }
   });
 
-  it("数を下げても足りないときは、相手を減らすか、部品を外してもらう", () => {
-    const plague = { parts: [hit(5), status("hell")], aim: "all_enemies" as const };
-    expect(judge(plague)).toMatchObject({
-      message: "強すぎます。相手をひとりにしてください。",
-      nodeId: "aim",
-    });
-    expect(judge({ category: "armor", parts: [REFLECT, REFLECT] })).toMatchObject({
-      message: "強すぎます。「はね返す・弾く」を外してください。",
-      nodeId: "p0",
-    });
-    const sick = { parts: [status("fever"), status("hell"), status("fog")] };
-    expect(judge(sick)).toMatchObject({
-      message: "強すぎます。「地獄病」を外してください。",
-      nodeId: "p1",
-    });
+  it("数を下げても足りないときは、相手をひとりにし、それでも足りなければ強い部品から外す", () => {
+    const [fever, hell, heaven] = [status("fever"), status("hell"), status("heaven")];
+    const aim = "all_enemies" as const;
+    const armor = { category: "armor" as const };
+    const cases: Array<[action: string, before: Card, after: Card]> = [
+      ["相手をひとりにする", { parts: [hit(5), hell], aim }, { parts: [hit(5), hell] }],
+      [
+        "相手をひとりにし、ダメージを9まで下げる",
+        { parts: [hit(30), hell], aim },
+        { parts: [hit(9), hell] },
+      ],
+      [
+        "「地獄病」を外す",
+        { parts: [fever, hell, status("fog")] },
+        { parts: [fever, status("fog")] },
+      ],
+      [
+        "「地獄病」を外し、ダメージを12まで下げる",
+        { parts: [hell, hit(20), heaven] },
+        { parts: [hit(12), heaven] },
+      ],
+      // 外せば足りるなら、相手はみんなのままにする
+      ["「地獄病」を外す", { parts: [hell, heaven], aim }, { parts: [heaven], aim }],
+      [
+        "相手をひとりにし、「地獄病」を2個外す",
+        { parts: [hell, hell, hell], aim },
+        { parts: [hell] },
+      ],
+      // 同じ強さなら、あとのほうを外す
+      [
+        "「はね返す」を1個外す",
+        { ...armor, parts: [REFLECT, luck(1), REFLECT] },
+        { ...armor, parts: [REFLECT, luck(1)] },
+      ],
+      [
+        "「地獄病」と「はね返す」1個を外す",
+        { parts: [REFLECT, hell, DEFLECT, REFLECT] },
+        { parts: [REFLECT, DEFLECT] },
+      ],
+    ];
+    for (const [action, before, after] of cases) {
+      const made = { ...after, aim: after.aim ?? (before.aim && "selected") };
+      expect(pressed(before)).toEqual([`強すぎます。${action}`, "作れる", made]);
+      expect(judge(follow(before, judge(before).message)).valid).toBe(true);
+    }
+  });
+
+  it("守りにしか使えないカードからは、守る部品をぜんぶは外さない", () => {
+    const parts = [REFLECT, status("fever"), status("fever")];
+    const armor: Card = { category: "armor", aim: "attacker", parts };
+    expect(pressed(armor)[0]).toBe("強すぎます。「熱病」を1個外す");
+    // 自分の番にも使えるなら、いちばん強いものを外す
+    expect(pressed({ parts })[0]).toBe("強すぎます。「はね返す」を外す");
+  });
+
+  it("押すところでは、変わるものが多ければ数だけを言う。文では、ぜんぶ挙げる", () => {
+    const [hell, heaven] = [status("hell"), status("heaven")];
+    const cases: Array<[want: string, action: string, card: Card]> = [
+      [
+        "ダメージを6まで、HP回復を7まで、守を7まで下げ",
+        "数を4か所下げる",
+        { parts: [hit(30), heal(30), block(9), hit(30)] },
+      ],
+      [
+        "「地獄病」と「はね返す」と「天上病」1個を外し",
+        "部品を3個外す",
+        { parts: [hell, heaven, REFLECT, heaven, DEFLECT] },
+      ],
+    ];
+    for (const [want, action, card] of cases) {
+      const { message, fix } = judge(card);
+      expect([message, fix?.action]).toEqual([`強すぎます。${want}てください。`, action]);
+      expect(pressed(card)[1]).toBe("作れる");
+    }
   });
 
   it("即死は、めったに起こらない奇跡になるまで、次にすることを順に伝える", () => {
     let card: Card = { parts: [hit(8), DEFEAT], costMp: 0, drawWeight: 69 };
     const next = () => {
-      const { message, nodeId } = judge(card);
+      const { message } = judge(card);
       card = follow(card, message);
-      return [message, nodeId];
+      return message;
     };
-    expect(judge({ ...card, category: "miracle" })).toMatchObject({
-      message: "即死を使うには、手前に運だめしを入れて確率を20%までにしてください。",
-      nodeId: "p1",
-    });
-    expect(judge({ category: "miracle", parts: [luck(0.5), DEFEAT] })).toMatchObject({
-      message: "即死を使うには、手前の運だめしで確率を20%までにしてください。",
-      nodeId: "p0",
-    });
-    expect(next()).toEqual([
+    expect(judge({ ...card, category: "miracle" }).message).toBe(
+      "即死を使うには、手前に運だめしを入れて確率を20%までにしてください。",
+    );
+    expect(judge({ category: "miracle", parts: [luck(0.5), DEFEAT] }).message).toBe(
+      "即死を使うには、手前の運だめしで確率を20%までにしてください。",
+    );
+    expect(next()).toBe(
       "即死を使うには、種類を「奇跡」に、手前に運だめしを入れて確率を20%までにしてください。",
-      undefined,
-    ]);
+    );
     // MPと引きやすさは、強さの欄の目安と同じ数を言う
-    expect(next()).toEqual([
-      "即死を使うには、MPを10以上に、引きやすさを10までにしてください。",
-      undefined,
-    ]);
+    expect(next()).toBe("即死を使うには、MPを10以上に、引きやすさを10までにしてください。");
     expect(judge(card).valid).toBe(true);
   });
 
@@ -268,15 +333,6 @@ describe("強すぎるカードのお知らせ", () => {
       "作れる",
       { ...guard, parts: [REFLECT, { ...NEGATE, params: { chance: 0.91 } }] },
     ]);
-  });
-
-  it("相手を減らすときと、部品を外すときは、お知らせを押しても直さない", () => {
-    for (const card of [
-      { parts: [status("hell"), hit(5)], aim: "all_enemies" as const },
-      { category: "armor" as const, parts: [REFLECT, REFLECT] },
-    ]) {
-      expect(judge(card)).toMatchObject({ valid: false, fix: undefined });
-    }
   });
 
   it("即死は、お知らせを1回押すだけで、めったに決まらない奇跡になる", () => {
@@ -348,10 +404,7 @@ describe("強すぎるカードのお知らせ", () => {
 
   it("即死がめったに起こらなくても、いつも決まる大きすぎる数は下げてもらう", () => {
     const card: Card = { category: "miracle", parts: [hit(99), luck(0.2), DEFEAT] };
-    expect(judge(card)).toMatchObject({
-      message: "強すぎます。ダメージを32まで下げてください。",
-      nodeId: "p0",
-    });
+    expect(judge(card).message).toBe("強すぎます。ダメージを32まで下げてください。");
     expect(judge(follow(card, judge(card).message)).valid).toBe(true);
     // 押したときは、MPと引きやすさも一緒に合わせる
     expect(pressed({ ...card, costMp: 0, drawWeight: 69 })).toEqual([
@@ -371,9 +424,12 @@ describe("強すぎるカードのお知らせ", () => {
     const config = { ...DEFAULT_BALANCE_CONFIG, maxStandardPower: 12, exceptionMaxProcRate: 0.05 };
     expect(judge({ parts: [hit(30)] }, config).message).toContain("ダメージを12まで");
     expect(judge({ parts: [DEFEAT] }, config).message).toContain("確率を5%まで");
+    // 1つだけの守る部品も、それだけで強すぎるなら外す
+    const armor: Card = { category: "armor", parts: [REFLECT] };
+    expect(judge(armor, config).message).toBe("強すぎます。「はね返す」を外してください。");
   });
 
-  it("でたらめに組んだカードも、言われたとおりに直していけば必ず作れる", () => {
+  it("でたらめに組んだカードも、お知らせを1回押せば必ず作れる", () => {
     let dice = { prngState: 20261225, value: 0 };
     const below = (max: number) => {
       dice = nextInt(dice, max);
@@ -391,10 +447,11 @@ describe("強すぎるカードのお知らせ", () => {
         () => status("stealth", 1 + below(9)),
         () => luck(below(101) / 100),
         () => ({ ...NEGATE, params: { chance: below(21) / 20 } }),
-        () => REFLECT,
+        () => pick([REFLECT, DEFLECT]),
         () => DEFEAT,
       ])();
-    let fixed = 0;
+    const seen = new Map<string, number>();
+    const count = (what: string) => seen.set(what, (seen.get(what) ?? 0) + 1);
     for (let i = 0; i < 1500; i += 1) {
       let card: Card = {
         parts: Array.from({ length: 1 + below(5) }, anyPart),
@@ -404,21 +461,64 @@ describe("強すぎるカードのお知らせ", () => {
         costMp: below(12),
         drawWeight: 1 + below(100),
       };
-      const from = JSON.stringify(card);
-      let steps = 0;
-      for (let now = judge(card); !now.valid; now = judge(card)) {
-        const byHand = follow(card, now.message);
-        const wasArmor = card.category === "armor" && now.fix?.category !== undefined;
-        card = now.fix ? press(card, now.fix) : byHand;
-        // 数を下げるときは、押しても、文のとおりに手で直しても、同じ部品になる
-        if (now.message?.endsWith("下げてください。")) expect(card.parts).toEqual(byHand.parts);
-        // 防具から奇跡に変えたときのほかは、1回押せば作れる
-        if (now.fix && !wasArmor) expect(judge(card).message).toBeUndefined();
-        steps += 1;
-        if (steps > 8) throw new Error(`直らないカード: ${from} ${now.message}`);
+      const { message = "", fix } = judge(card);
+      if (fix) {
+        const next = press(card, fix);
+        const byHand = follow(card, message);
+        // 数を下げるだけなら、押しても、文のとおりに手で直しても、同じ部品になる
+        if (/^強すぎます。[^「]*下げてください。$/.test(message)) {
+          expect(next.parts).toEqual(byHand.parts);
+        }
+        // 防具から奇跡に変えたときだけは、もとの効果に戻ることがあるので、MPなどを次に合わせる
+        const rest = card.category === "armor" && fix.category ? judge(next).fix : undefined;
+        card = rest ? press(next, rest) : next;
+        if (fix.removes) count("外す");
+        if (fix.isForOne) count("ひとり");
+        count("直す");
       }
-      if (steps > 0) fixed += 1;
+      expect(judge(card).message).toBeUndefined();
+      const { warning } = judge(card);
+      if (!warning?.fix) continue;
+      expect(judge(press(card, warning.fix))).toMatchObject({ valid: true, warning: undefined });
+      count("守");
     }
-    expect(fixed).toBeGreaterThan(500);
+    for (const what of ["直す", "外す", "ひとり", "守"]) {
+      expect(seen.get(what)).toBeGreaterThan(what === "直す" ? 500 : 30);
+    }
+  });
+});
+
+describe("守る部品が無いカードのお知らせ", () => {
+  const adviceFor = (card: Card) => {
+    const { valid, warning } = judge(card);
+    expect(valid).toBe(true);
+    if (!warning?.fix) return undefined;
+    expect(warning.fix.reason).toBe(warning.message);
+    const next = press(card, warning.fix);
+    expect(judge(next)).toMatchObject({ valid: true, warning: undefined });
+    return [`${warning.message}｜${warning.fix.action}`, next.parts];
+  };
+  const lead = "守る部品が無いと使えません｜「守」を足";
+  const [hell, heaven] = [status("hell"), status("heaven")];
+
+  const armor = { category: "armor", aim: "attacker" } as const;
+
+  it("守りにしか使えないカードに守る部品が無ければ、「守」を足す", () => {
+    const parts = [heal(6)];
+    expect(adviceFor({ ...armor, parts })).toEqual([`${lead}す`, [block(4), ...parts]]);
+    expect(adviceFor({ ...armor, parts: [REFLECT] })).toBeUndefined();
+    expect(adviceFor({ parts })).toBeUndefined();
+  });
+
+  it("足すと強すぎるときは、作れるところまで弱める", () => {
+    const cases: Array<[action: string, parts: Part[], left: Part[]]> = [
+      ["し、ダメージを20まで下げる", [hit(24)], [block(4), hit(20)]],
+      // 足す「守」だけを小さくすれば済むなら、ほかは変えない
+      ["す", [hell, status("fever")], [block(3), hell, status("fever")]],
+      ["し、「天上病」を1個外す", [heaven, heaven], [block(4), heaven]],
+    ];
+    for (const [action, parts, left] of cases) {
+      expect(adviceFor({ ...armor, parts })).toEqual([lead + action, left]);
+    }
   });
 });

@@ -16,7 +16,15 @@ import {
   Undo2,
   WandSparkles,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type QueuedVfxEvent, VfxCanvas } from "../battle/VfxCanvas";
 import { LoginActions } from "../components/LoginActions";
 import { Hero, ScenePlate } from "../components/sheet";
@@ -110,6 +118,8 @@ export function EditorPage() {
     const timer = window.setTimeout(() => setMatched(null), 1800);
     return () => window.clearTimeout(timer);
   }, [matched]);
+  /** 最後にお知らせを押した時刻 */
+  const answeredAt = useRef(0);
 
   const [panel, setPanel] = useState<Panel | null>(null);
   const [aiOpened, setAiOpened] = useState(false);
@@ -410,26 +420,27 @@ export function EditorPage() {
     : matched && !panel
       ? { text: matched, action: "合わせました" }
       : null;
-  /** お知らせを押したとき。直し方が決まっていればその場で直し、ほかは直すところを開く */
-  const answerNotice = () => {
-    const id = tooStrong?.nodeId;
-    if (fix) {
-      const isReshaped = Boolean(fix.category ?? fix.chances);
-      commitDraft((prev) => {
-        const next = applyFix(prev, fix);
-        return isReshaped && next !== prev ? prepared(next, vertical) : next;
-      });
-      if (!blocked) setMatched(fix.reason);
-      if (!isReshaped) return;
+  /** お知らせを押したとき。線のつなぎ方のほかは、その場で直す */
+  const answerNotice = ({ timeStamp }: MouseEvent) => {
+    // 続けて2度押したときに、入れかわりに出た次のお知らせまで押したことにしない
+    const isRepeat = timeStamp - answeredAt.current < 600;
+    answeredAt.current = timeStamp;
+    if (isRepeat) return;
+    if (!fix) {
+      setPanel({ kind: "strength" });
+      return;
+    }
+    const { category, removes, isForOne, chances, guard } = fix;
+    const isReshaped = Boolean(category ?? removes ?? isForOne ?? chances ?? guard);
+    commitDraft((prev) => {
+      const next = applyFix(prev, fix);
+      return isReshaped && next !== prev ? prepared(next, vertical) : next;
+    });
+    if (isReshaped) {
       // どんなカードになったかを、台いっぱいに見せる
       setPanel(null);
       setArranged((n) => n + 1);
-    } else if (id && draft.effectGraph.nodes.some((node) => node.id === id)) {
-      setPanel({ kind: "part", id });
-    } else {
-      // 部品のせいでなければ、カードの種類を変えるか、MPなどを目安に合わせる
-      setPanel({ kind: tooStrong?.code === "TOO_STRONG" ? "card" : "strength" });
-    }
+    } else if (!blocked) setMatched(fix.reason);
   };
 
   const show = (kind: Exclude<Panel["kind"], "part">) => () => {
@@ -502,7 +513,7 @@ export function EditorPage() {
               type="button"
               disabled={!notice}
               onClick={answerNotice}
-              className={`group inline-flex h-full min-h-10 border bg-paper text-left text-[13px] leading-tight [word-break:auto-phrase] ${blocked ? "border-blood text-blood" : "border-gold text-gold"}`}
+              className={`group inline-flex h-full min-h-10 border bg-paper text-balance text-left text-[13px] leading-tight [word-break:auto-phrase] ${blocked ? "border-blood text-blood" : "border-gold text-gold"}`}
             >
               <span className={`self-center px-3 py-1 ${shown.action ? "shrink-0" : ""}`}>
                 {shown.text}

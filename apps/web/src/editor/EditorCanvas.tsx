@@ -149,14 +149,31 @@ export function EditorCanvas({
     });
   }, [graph, category, vertical, card, openId]);
 
+  /** 全体が収まるように、台を見せ直す */
+  const showAll = useCallback(() => {
+    const timer = window.setTimeout(() => void flowRef.current?.fitView(FIT), 80);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: 並べ直した合図のときだけ、見せ直す
   useEffect(() => {
     setNodes((prev) =>
       prev.map((node) => (node.id === CARD_ID ? { ...node, position: cardAt.current } : node)),
     );
-    const timer = window.setTimeout(() => void flowRef.current?.fitView(FIT), 80);
-    return () => window.clearTimeout(timer);
+    return showAll();
   }, [layoutKey]);
+
+  // 「元に戻す」で前の並べ方に戻ったときも、見せ直す。引きずって動かせるのは1つずつ
+  const lastGraph = useRef(graph);
+  useEffect(() => {
+    const spots = new Map(lastGraph.current.nodes.map(({ id, position }) => [id, position]));
+    lastGraph.current = graph;
+    const moved = graph.nodes.filter(({ id, position }) => {
+      const from = spots.get(id);
+      return from && position && (from.x !== position.x || from.y !== position.y);
+    });
+    if (moved.length > 1) return showAll();
+  }, [graph, showAll]);
 
   // 引き出しに隠れた部品は、見えるところまで台を動かす
   // biome-ignore lint/correctness/useExhaustiveDependencies: 開いたときだけ動かす。引きずっている間は動かさない

@@ -3,6 +3,7 @@ import {
   type BalanceFix,
   chancesOf,
   countersIn,
+  DEFAULT_GUARD,
   type EffectEdge,
   type EffectGraphV1,
   type EffectNode,
@@ -11,6 +12,8 @@ import {
   flowInto,
   inferCardMechanics,
   isBlessing,
+  isForAll,
+  isGuard,
   isHarmful,
   NODE_CATALOG,
   type NodeCatalogEntry,
@@ -106,12 +109,6 @@ function addSentence(text: string, sentence: string): string {
   return next.length > MAX_DESCRIPTION ? text : next;
 }
 
-const GUARDS: ReadonlySet<NodeType> = new Set([
-  "action.mitigate",
-  "action.reflect",
-  "action.negate",
-]);
-
 /** だれかに働く部品か。だれのことを調べるかの部品は含めない */
 const isAimed = (node: EffectNode) =>
   hasInput(node, "target") && entryOf(node)?.category !== "condition";
@@ -158,8 +155,7 @@ function pushAfter(graph: EffectGraphV1, pushed: EffectNode, before: EffectNode,
 /** 流れの終わりにつなぐ。最後が演出なら、その手前に入れる */
 function appendToFlow(graph: EffectGraphV1, node: EffectNode, category: Draft["category"]) {
   // 防具が働くのは、攻撃されたときだけ
-  const event =
-    category === "armor" || GUARDS.has(node.type) ? "defense.resolve" : "action.declared";
+  const event = category === "armor" || isGuard(node) ? "defense.resolve" : "action.declared";
   let last =
     graph.nodes.find((one) => isStartOf(one, event)) ??
     place(graph, "trigger.on_event", { event }, { x: 0, y: (node.position?.y ?? 0) - ROOM.y });
@@ -282,6 +278,22 @@ function aimFor(
   return isGift ? "selected" : "self";
 }
 
+/** 全員に届く部品を、ひとりだけに向ける */
+function aimAtOne(draft: Draft): Draft {
+  const graph = editable(draft.effectGraph);
+  const wide = graph.nodes.filter((node) => isForAll(aimOf(graph, node)));
+  if (wide.length === 0) return draft;
+  const aims = new Map(wide.map((node) => [node, aimFor(graph, node, draft.category)]));
+  for (const aim of new Set(aims.values())) {
+    aimAt(
+      graph,
+      wide.filter((node) => aims.get(node) === aim),
+      aim,
+    );
+  }
+  return retold(draft, { ...draft, effectGraph: graph });
+}
+
 /** 部品を足して変わったカードの狙いに、「選んだ相手」に向けた部品をそろえる */
 function alignAims(before: Draft, graph: EffectGraphV1) {
   const after = { effectGraph: graph, category: before.category };
@@ -294,7 +306,7 @@ function alignAims(before: Draft, graph: EffectGraphV1) {
   // 自分の番の狙いはカードごとに1つなので、全員を狙う部品があれば、どれも全員に効く
   const toAll = partsOnTurn(after)
     .map((node) => aimOf(graph, node))
-    .find((aim) => aim === "all_enemies" || aim === "all_alive");
+    .find(isForAll);
   if (toAll) aimAt(graph, chosen(), toAll);
 }
 
@@ -458,24 +470,35 @@ function intoArmor(draft: Draft): Draft {
       aimAt(graph, [node], aimFor(graph, node, "armor"));
     }
   }
-  const next = retold(draft, { ...draft, category: "armor", effectGraph: graph });
-  if (!graph.nodes.some((node) => GUARDS.has(node.type))) {
-    // 運だめしなどに左右されないよう、流れのはじめに入れる
-    const guard = place(graph, "action.mitigate", undefined, { x: 0, y: 0 });
-    const start = graph.nodes.find((node) => isStartOf(node, "defense.resolve"));
-    const first = graph.edges.find((edge) => edge.from === start?.id);
-    if (first) splice(graph, first, guard);
-    else appendToFlow(graph, guard, "armor");
-    const description = `${describePart(next, guard)}${next.description}`;
-    if (description.length <= MAX_DESCRIPTION) next.description = description;
-  }
-  if (JSON.stringify(graph) === JSON.stringify(draft.effectGraph)) {
+  if (graph.nodes.some(isGuard) && JSON.stringify(graph) === JSON.stringify(draft.effectGraph)) {
     return { ...draft, category: "armor" };
   }
-  // 流れの形が変わるので、置き場所を決め直してもらう
-  graph.nodes = graph.nodes.map((node) => ({ ...node, position: undefined }));
-  return next;
+  const next = retold(draft, { ...draft, category: "armor", effectGraph: graph });
+  return unplaced(addGuard(next, DEFAULT_GUARD));
 }
+
+/** 守る部品が無ければ、「守」を足す。運だめしなどに左右されないよう、流れのはじめに入れる */
+function addGuard(draft: Draft, amount: number): Draft {
+  if (draft.effectGraph.nodes.some(isGuard)) return draft;
+  const graph = editable(draft.effectGraph);
+  const guard = place(graph, "action.mitigate", { amount }, { x: 0, y: 0 });
+  const start = graph.nodes.find((node) => isStartOf(node, "defense.resolve"));
+  const first = graph.edges.find((edge) => edge.from === start?.id);
+  if (first) splice(graph, first, guard);
+  else appendToFlow(graph, guard, draft.category);
+  const next = { ...draft, effectGraph: graph };
+  const description = `${describePart(next, guard)}${draft.description}`;
+  return unplaced(description.length > MAX_DESCRIPTION ? next : { ...next, description });
+}
+
+/** 流れの形が変わったときに、置き場所を決め直してもらう */
+const unplaced = (draft: Draft): Draft => ({
+  ...draft,
+  effectGraph: {
+    ...draft.effectGraph,
+    nodes: draft.effectGraph.nodes.map((node) => ({ ...node, position: undefined })),
+  },
+});
 
 const effectOf = ({ category, element, description, effectGraph }: Draft): CardEffect => ({
   category,
@@ -558,14 +581,19 @@ function putBehindLuck(draft: Draft, nodeId: string, to: number): Draft {
   const luck = place(graph, "cond.chance", { probability }, { x: 0, y: 0 });
   for (const { from, fromPort } of before) connect(graph, from, fromPort, luck.id, "flow");
   connect(graph, luck.id, "true", nodeId, "flow");
-  // 流れの形が変わるので、置き場所を決め直してもらう
-  graph.nodes = graph.nodes.map((one) => ({ ...one, position: undefined }));
-  return retold(draft, { ...draft, effectGraph: graph });
+  return unplaced(retold(draft, { ...draft, effectGraph: graph }));
 }
 
 /** お知らせのとおりに直す。もう直っているところは変えない */
-export function applyFix(draft: Draft, { category, chances = [], numbers }: BalanceFix): Draft {
+export function applyFix(
+  draft: Draft,
+  { category, removes = [], isForOne, chances = [], numbers, guard }: BalanceFix,
+): Draft {
   let next = category && category !== draft.category ? changeCategory(draft, category) : draft;
+  if (removes.some((nodeId) => nodeOf(next.effectGraph, nodeId))) {
+    next = unplaced(removes.reduce((rest, nodeId) => removePart(rest, nodeId), next));
+  }
+  if (isForOne) next = aimAtOne(next);
   for (const { nodeId, to } of chances) next = putBehindLuck(next, nodeId, to);
   for (const { nodeId, param, from, to } of numbers) {
     const node = nodeId === undefined ? undefined : nodeOf(next.effectGraph, nodeId);
@@ -577,7 +605,7 @@ export function applyFix(draft: Draft, { category, chances = [], numbers }: Bala
       ? updatePart(next, { ...node, params: { ...node.params, [param]: to } } as EffectNode)
       : { ...next, [param]: to };
   }
-  return next;
+  return guard === undefined ? next : addGuard(next, guard);
 }
 
 /** どの部品のことも、決まった言い方で説明文に書いてあるか */
@@ -636,7 +664,7 @@ function retold(before: Draft, after: Draft): Draft {
   const recall = (text: string) =>
     isTurned("selected", "all_enemies")
       ? text.replace(/相手(?=[をにの])/g, "全員")
-      : isTurned("all_enemies", "selected")
+      : isTurned("all_enemies", "selected") || isTurned("all_alive", "selected")
         ? text.replace(/敵?全員(?=[をにの])/g, "相手")
         : text;
   const description = pieces
